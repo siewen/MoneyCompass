@@ -1,7 +1,7 @@
 {
- "Usd": 4.1031,
- "Eur": 4.4732,
- "ExchangeDate": "2026-11-30",
+ "Usd": 4.0779,
+ "Eur": 4.4522,
+ "ExchangeDate": "2026-12-01",
  "ReferenceRate": 3.75,
  "ReferenceSince": "2026-03-05",
  "Bonds": [
@@ -150,6 +150,6 @@
    "Details": "1 000 - 400 000 zł · Nowe środki Aplikacja mobilna"
   }
  ],
- "OffersChecked": "2026-11-30T16:52:22.828Z",
- "Updated": "2026-11-30T16:52:22.828Z"
+ "OffersChecked": "2026-12-01T23:49:43.512Z",
+ "Updated": "2026-12-01T23:49:43.512Z"
 }
