@@ -1,0 +1,6 @@
+Data operacji;Data księgowania;Opis operacji;Tytuł;Nadawca/Odbiorca;Numer rachunku;Kwota;Saldo po operacji
+2026-11-02;2026-11-02;Płatność kartą;ZAKUP KAWA CENTRUM;SYNTH SHOP 1;;-4,50;1000,00
+2026-11-02;2026-11-02;Płatność kartą;ZAKUP KAWA CENTRUM;SYNTH SHOP 1;;-4,50;995,50
+2026-11-03;2026-11-03;Przelew przychodzący;WYNAGRODZENIE;SYNTH EMPLOYER;;7800,00;8795,50
+2026-11-05;2026-11-05;Płatność kartą;BIEDRONKA SYNTH;;;-123,45;8672,05
+2026-11-06;2026-11-06;Odsetki;Kapitalizacja odsetek;;;1,20;8673,25

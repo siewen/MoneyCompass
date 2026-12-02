@@ -1,0 +1,4 @@
+Data operacji;Opis operacji;Tytuł;Kwota
+2026-11-07;Płatność kartą;<img src=x onerror="window.__xss=1">SYNTH;-10,00
+2026-11-08;Płatność kartą;"><script>window.__xss=2</script>;-11,00
+2026-11-09;Płatność kartą;{{constructor.constructor('window.__xss=3')()}};-12,00
