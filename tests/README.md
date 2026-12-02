@@ -48,7 +48,7 @@ Every gate execution has a run id and its own directory `tests/.artifacts/runs/<
 - A test that fails on the baseline because of a *verified* defect is **not skipped**. It keeps its correct expectation and is listed in `known-failures.json` with: finding ID, test ID, expected failure reason, failure **signature**, `failureKind`, severity, evidence classification, responsible milestone, status.
 - A failure is KNOWN only if it is an **assertion** failure whose message contains every part of the registered signature (whitespace-normalised). An exception, a timeout or a different assertion is UNEXPECTED, even if it mentions the finding ID. Infrastructure signatures (connection refused, timeouts, browser closed …) always win over the registry. Signatures that are only a finding identifier, or shorter than 12 characters, make the registry invalid.
 - A changed symptom (a different count, value or text) is therefore reported and needs an explicit registry review.
-- A registered test that **passes** is an unexpected pass (the defect may be fixed – review and remove the entry).
+- A registered test that **passes** is an unexpected pass (the defect may be fixed – review and remove the entry). Resolved entries are listed under `resolved` in the registry file (traceability) and in `tests/scripts/build-known-failures.mjs`.
 - New defects are never silently allow-listed: an entry needs a real finding ID, a reasoned expectation and owner review.
 - The summary separates **confirmed product defects**, **awaiting financial-reference validation (MC-CALC-01, not certified)** and **approved blockers**.
 - `blocked` is limited to approved blockers listed in the registry (`approvedBlockers`). Today there is one: `OWNER_LICENCE_KEY_REQUIRED` (lifted by `MC_TEST_LICENCE_KEY`). The skip reason must carry `BLOCKED[OWNER_LICENCE_KEY_REQUIRED]`; a skip with any other reason, or a skip while the key IS set, is an UNEXPECTED_SKIP. Strict mode fails while any test is blocked. The licence is never bypassed.
@@ -56,7 +56,8 @@ Every gate execution has a run id and its own directory `tests/.artifacts/runs/<
 ## What the suites do and do not prove
 - Synthetic data only; disposable browser contexts; loopback server on `127.0.0.1`; no live banking or ranking website is contacted; the NBP API and CDNs are answered locally.
 - Backup tests use **Origin Private File System** handles in place of the OS file picker: they verify the application's logic, not behaviour with real external drives or permission dialogs. Race tests synchronise on the operation reaching its suspension point (a gate resolved from inside the stubbed browser API), not on timers.
-- **TC-BRW-018 (Compare Offers) and TC-BRW-025 (scheduled backup) have never been executed** (no licence key). Their selectors and wording are reviewed, not verified.
+- **TC-BRW-018 (Compare Offers) has never been executed** (it needs a Pro licence key). Its selectors and wording are reviewed, not verified. TC-BRW-025 (scheduled backup) needed a licence only because backup was a Pro feature; since MC-DATA-HF-01 (DATA-005) backup is free and the test runs and passes without a key.
+- MC-DATA-HF-01 results for the six data-safety findings (DATA-001/002/004/005/014/016) are in the `TC-REC` (Node) and `TC-BRW-030..049` (browser) tests. A Pro user's behaviour of the backup is not tested here (no licence key); the backup code has no licence logic any more. The native file picker with a real user-selected file has **not** been tested by automation (see the MC-DATA-HF-01 physical-verification document).
 - Service-worker logic is verified both on a modelled cache (Node) and in a real Chromium; mixed-version deployments (SW-003) are **not** covered.
 - Chromium only; no real devices.
 - The self-test proves the gate's rules against fixtures; it does not prove the application.
@@ -64,7 +65,7 @@ Every gate execution has a run id and its own directory `tests/.artifacts/runs/<
 ## Layout
 ```
 tests/
-  unit/ regression/ integration/   node:test suites (TC-CAL, TC-TAX, TC-CSV, TC-RAT, TC-SW, TC-STO, TC-BAK, TC-GATE)
+  unit/ regression/ integration/   node:test suites (TC-CAL, TC-TAX, TC-CSV, TC-RAT, TC-SW, TC-STO, TC-BAK, TC-REC, TC-GATE)
   browser/                         Playwright specs (TC-BRW, TC-SWB) + support.mjs
   helpers/                         node-env, collector + fetch-stub, test-server, sw-harness,
                                    gate-result (result schema/validation), registry (rules + signature matching),

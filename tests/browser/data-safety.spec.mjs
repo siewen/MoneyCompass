@@ -94,7 +94,7 @@ test("TC-BRW-019 DATA-016 restoring a profile file keeps a recoverable copy of t
     const text = await crypt.backupFileText(incoming), orig = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = function () { if (this.type === "file") { const dt = new DataTransfer(); dt.items.add(new File([text], "SYNTH.mcbak")); Object.defineProperty(this, "files", { value: dt.files, configurable: true }); setTimeout(() => this.dispatchEvent(new Event("change", { bubbles: true })), 30); return; } return orig.call(this); };
     const done = dlg.loadProfileFile(); await new Promise(r => setTimeout(r, 1200));
-    const ok = [...document.querySelectorAll(".popup-back.open button")].find(b => /^load$/i.test(b.innerText.trim())); ok?.click();
+    const ok = [...document.querySelectorAll(".popup-back.open button")].find(b => /^replace this profile$/i.test(b.innerText.trim())); ok?.click();
     const loaded = await Promise.race([done, new Promise(r => setTimeout(() => r("pending"), 4000))]); HTMLInputElement.prototype.click = orig;
     return { loaded, now: core.State.data.Expenses.map(e => e.Description), dump: Object.keys(localStorage).map(k => localStorage.getItem(k) || "").join("\n") };
   });

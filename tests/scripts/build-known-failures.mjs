@@ -9,22 +9,11 @@ const E = (testId, runner, findingId, severity, milestone, signature, reason, o 
 const D = "MC-DATA-01", R = "MC-RATES-01", C = "MC-CALC-01";
 const TAXREF = { evidence: "Rev2 VERIFIED against auditor-computed reference (hand-derived from official rules); NOT independently certified", status: "reference-pending-validation" };
 const entries = [
-  E("TC-STO-001", "node", "DATA-001", "CRITICAL", D, "DATA-001: the unreadable stored profile was overwritten", "Start-up load treats an unreadable profile as empty and the language save overwrites it"),
-  E("TC-STO-002", "node", "DATA-001", "CRITICAL", D, "DATA-001: the unreadable value was changed by an automatic write", "Same root cause with an empty stored value"),
-  E("TC-STO-003", "node", "DATA-001", "CRITICAL", D, "DATA-001: automatic writes destroyed unreadable data", "No recovery step before writes resume"),
-  E("TC-BRW-010", "playwright", "DATA-001", "CRITICAL", D, "DATA-001: the damaged profile bytes were replaced (", "Real start-up in a browser replaces the damaged profile bytes"),
-  E("TC-STO-004", "node", "DATA-002", "HIGH", D, "DATA-002: 2 stored profile(s) became unreachable after the index was damaged 1 !== 3", "A damaged index is replaced by an empty one and the stored profiles are orphaned"),
-  E("TC-BRW-011", "playwright", "DATA-002", "HIGH", D, "DATA-002: stored expenses not reachable after the index was damaged: []", "Same defect observed through the running application"),
   E("TC-BAK-001", "node", "DATA-003", "HIGH", D, "DATA-003: the built-in backup key opens the file without any user secret", "Automatic backups use a key contained in the public source (obfuscation, not encryption)"),
-  E("TC-BRW-021", "playwright", "DATA-004", "HIGH", D, "DATA-004: profile A's backup file now contains profile PROFILE-B data [\"B-ONLY\"]", "Backup reads State.data after the awaited permission prompt, so a profile switch mixes profiles"),
-  E("TC-BRW-022", "playwright", "DATA-004", "HIGH", D, "DATA-004: file chosen for profile A holds PROFILE-B data; backup registered for B=true, for A=false", "The chosen file is registered for the profile that is current after the picker returns"),
-  E("TC-BRW-014", "playwright", "DATA-005", "HIGH", D, "DATA-005: no profile file was produced for a free user", "Save profile requires Pro; essential backup is paywalled", { evidence: "Rev2 SOURCE-CONFIRMED; executed in browser" }),
-  E("TC-BRW-019", "playwright", "DATA-016", "MEDIUM", "MC-DATA-HF-01", "DATA-016: after restoring a file, nothing in storage still holds the data that was replaced", "Restoring a profile file replaces all data after one confirmation and keeps no safety copy"),
   E("TC-BRW-016", "playwright", "DATA-006", "HIGH", D, "DATA-006: stored expenses after simultaneous edits: [\"TAB2-Y\"]", "Last write wins; one tab's edit is lost"),
   E("TC-BRW-017", "playwright", "DATA-006", "HIGH", D, "DATA-006: an unrelated key change in another tab", "Any mc-* key change reloads the profile and discards unsaved edits"),
   E("TC-BAK-003", "node", "DATA-008", "MEDIUM", D, "DATA-008: the file was decrypted with the key stored in localStorage, without the password true !== false", "The derived file key is stored raw in localStorage"),
   E("TC-STO-011", "node", "DATA-010", "MEDIUM", D, "DATA-010: income total is NaN", "Shallow profile validation lets wrong-typed values propagate"),
-  E("TC-BRW-025", "playwright", "DATA-014", "MEDIUM", "MC-DATA-HF-01", "DATA-014: backup file holds", "After the first automatic-backup error later automatic backups stop", { status: "blocked", blocker: "OWNER_LICENCE_KEY_REQUIRED", evidence: "Rev2 VERIFIED (with an in-memory test-only Pro flag, which MC-TEST-01 does not use); the signature below is provisional because this test has never executed", alt: "Run with a licence key supplied by the owner in MC_TEST_LICENCE_KEY (the test then executes); otherwise reproduce manually with a Pro profile: choose a backup file, make the file unwritable, edit twice, restore access, edit again and compare the file with the profile." }),
   E("TC-STO-012", "node", "DATA-015", "LOW", D, "DATA-015: normalised data inherits attacker-controlled properties 'yes' !== undefined", "__proto__ keys in imported JSON change the prototype of the normalised data"),
   E("TC-CSV-012", "node", "DATA-017", "LOW", D, "DATA-017: 1 of 3 rows were imported without a warning", "An unbalanced quote swallows following rows without a warning"),
   E("TC-RAT-028", "node", "RATES-001", "MEDIUM", R, "RATES-001: Rates.data.LoanOffers is undefined", "The client ignores LoanOffers in rates.json"),
@@ -75,6 +64,15 @@ const entries = [
   E("TC-TAX-010", "node", "TAX-009", "LOW", C, "TAX-009: non-general rates offered: 0.125, 0.02", "The lump-sum rate list offers non-general rates", TAXREF),
 ];
 for (const e of entries) if (e.runner === "playwright-free-node") e.runner = "node";
+// Resolved by MC-DATA-HF-01 (entries removed from the registry; the tests now PASS and guard the corrected behaviour). Kept here for traceability.
+const resolved = {
+  "DATA-001": { tests: ["TC-STO-001", "TC-STO-002", "TC-STO-003", "TC-BRW-010"], by: "MC-DATA-HF-01", note: "unreadable profile data is never overwritten; saving is blocked until an explicit recovery" },
+  "DATA-002": { tests: ["TC-STO-004", "TC-BRW-011"], by: "MC-DATA-HF-01", note: "a damaged or missing profile list is rebuilt from validated records; nothing is deleted" },
+  "DATA-004": { tests: ["TC-BRW-021", "TC-BRW-022"], by: "MC-DATA-HF-01", note: "a backup job is bound to the profile it was started for" },
+  "DATA-005": { tests: ["TC-BRW-014"], by: "MC-DATA-HF-01", note: "saving, restoring and automatic backup are available to free users" },
+  "DATA-014": { tests: ["TC-BRW-025"], by: "MC-DATA-HF-01", note: "was BLOCKED (OWNER_LICENCE_KEY_REQUIRED); now runs without a licence and passes" },
+  "DATA-016": { tests: ["TC-BRW-019"], by: "MC-DATA-HF-01", note: "a restore keeps a verified recovery copy of the replaced data" },
+};
 const approvedBlockers = { OWNER_LICENCE_KEY_REQUIRED: { description: "needs a Pro licence key supplied by the owner (the licence is never bypassed)", liftedByEnv: "MC_TEST_LICENCE_KEY" } };
-writeFileSync(new URL("../known-failures.json", import.meta.url), JSON.stringify({ approvedBlockers, _comment: "MC-TEST-01 known-baseline-failure registry. Generated by tests/scripts/build-known-failures.mjs. Each entry is a test that is EXPECTED to fail on the baseline until the responsible milestone fixes the defect; the gate checks the failure signature.", baselineCommit: "f33968aebe79fdfe093b76a2450824c17beec297", entries }, null, 1) + "\n");
+writeFileSync(new URL("../known-failures.json", import.meta.url), JSON.stringify({ approvedBlockers, resolved, _comment: "MC-TEST-01 known-baseline-failure registry. Generated by tests/scripts/build-known-failures.mjs. Each entry is a test that is EXPECTED to fail on the baseline until the responsible milestone fixes the defect; the gate checks the failure signature.", baselineCommit: "f33968aebe79fdfe093b76a2450824c17beec297", entries }, null, 1) + "\n");
 console.log(entries.length, "entries");

@@ -1,7 +1,7 @@
 // Automatic-backup logic in a real browser. IMPORTANT LIMITATION: the File System Access picker is replaced by a stub that returns handles from the
 // browser's private file system (OPFS). These are sandbox files, NOT physical files in a user folder; results do not prove behaviour with real external
-// drives, cloud folders or OS permission prompts. The Pro-only scheduling path (backupSoon) needs a licence key from the owner and is BLOCKED without one.
-import { test, expect, startFresh, licenceKey } from "./support.mjs";
+// drives, cloud folders or OS permission prompts. Since MC-DATA-HF-01 (DATA-005) automatic backup is free, so the scheduling path (backupSoon) is exercised WITHOUT any licence.
+import { test, expect, startFresh } from "./support.mjs";
 
 const PREP = async page => page.evaluate(async () => {
   window.__t = { core: await import("/app/js/core.js"), bk: await import("/app/js/backup.js"), crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
@@ -62,13 +62,12 @@ test("TC-BRW-024 recovery: after an error the user can choose a file again and t
   expect(r).toEqual({ err: "error", ok: true, status: "on", ex: ["A-ONLY", "A-EDIT"] }); await a.context.close();
 });
 
-test("TC-BRW-025 DATA-014 after one failed automatic backup, later edits are still backed up (needs a Pro licence key from the owner)", async ({ browser, server }) => {
-  test.skip(!licenceKey(), "BLOCKED[OWNER_LICENCE_KEY_REQUIRED]: automatic backup scheduling (backupSoon) is Pro-gated; set MC_TEST_LICENCE_KEY to a licence key supplied by the owner. The licence is not bypassed.");
+test("TC-BRW-025 DATA-014 after one failed automatic backup, later edits are still backed up (free user, no licence)", async ({ browser, server }) => {
   const a = await startFresh(browser, server), { page } = a; await PREP(page);
-  const r = await page.evaluate(async key => { const t = window.__t; await t.core.license.activate(key); t.setA(); const h = await t.root.getFileHandle("A.mcbak", { create: true }); window.showSaveFilePicker = async () => h; await t.bk.startBackup(() => {}); await t.bk.chooseBackupFile();
+  const r = await page.evaluate(async () => { const t = window.__t; t.setA(); const h = await t.root.getFileHandle("A.mcbak", { create: true }); window.showSaveFilePicker = async () => h; await t.bk.startBackup(() => {}); await t.bk.chooseBackupFile();
     const o = FileSystemWritableFileStream.prototype.close; let fail = true; FileSystemWritableFileStream.prototype.close = async function () { if (fail) { await this.abort(); throw new Error("x"); } return o.call(this); };
     t.core.State.data.Expenses.push({ Id: "a2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "A-2", Essential: true }); t.core.save(); await t.poll(() => t.bk.backupInfo().status === "error", 15000); fail = false;
     t.core.State.data.Expenses.push({ Id: "a3", Date: "2026-11-04T00:00:00", Amount: 4, Category: "Food", Description: "A-3", Essential: true }); t.core.save(); await t.poll(async () => (await t.read("A.mcbak"))?.Expenses?.some(e => e.Description === "A-3"), 15000);   // bounded wait for the condition, not a fixed sleep
-    const d = await t.read("A.mcbak"); FileSystemWritableFileStream.prototype.close = o; return d?.Expenses?.map(e => e.Description); }, licenceKey());
+    const d = await t.read("A.mcbak"); FileSystemWritableFileStream.prototype.close = o; return d?.Expenses?.map(e => e.Description); });
   expect(r, "DATA-014: backup file holds " + JSON.stringify(r)).toContain("A-3"); await a.context.close();
 });

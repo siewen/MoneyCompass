@@ -1,13 +1,19 @@
 ﻿// Test-only environment for importing MoneyCompass modules in Node WITHOUT modifying them.
 // It supplies the few browser globals the modules touch at import time. Nothing here is shipped with the app.
 const mem = new Map();
+// Failure injection (all reset by resetStorage): refuse writes (quota), refuse reads (security error), refuse key listing, alter what a write stores
+let writeGuard = null, readGuard = null, enumFails = false, writeMutator = null;
+const quota = () => Object.assign(new Error("QuotaExceededError (simulated)"), { name: "QuotaExceededError" });
 const storage = {
-  getItem: k => (mem.has(k) ? mem.get(k) : null),
-  setItem: (k, v) => { storage.__failWrites ? (() => { throw Object.assign(new Error("QuotaExceededError (simulated)"), { name: "QuotaExceededError" }); })() : mem.set(k, String(v)); },
+  getItem: k => { if (readGuard && readGuard(k)) throw Object.assign(new Error("SecurityError (simulated)"), { name: "SecurityError" }); return mem.has(k) ? mem.get(k) : null; },
+  setItem: (k, v) => {
+    if (storage.__failWrites || (writeGuard && writeGuard(k, String(v)))) throw quota();
+    mem.set(k, writeMutator ? writeMutator(k, String(v)) : String(v));
+  },
   removeItem: k => { mem.delete(k); },
   clear: () => mem.clear(),
   key: i => [...mem.keys()][i] ?? null,
-  get length() { return mem.size; },
+  get length() { if (enumFails) throw Object.assign(new Error("SecurityError (simulated)"), { name: "SecurityError" }); return mem.size; },
   __failWrites: false,
 };
 globalThis.localStorage = storage;
@@ -22,8 +28,16 @@ globalThis.ResizeObserver = Obs; globalThis.MutationObserver = Obs; globalThis.I
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
 
 /** Empty browser storage (every test starts from here). */
-export const resetStorage = () => { storage.__failWrites = false; mem.clear(); };
+export const resetStorage = () => { storage.__failWrites = false; writeGuard = readGuard = writeMutator = null; enumFails = false; mem.clear(); };
 export const failWrites = on => { storage.__failWrites = !!on; };
+/** Refuse the writes for which fn(key, value) is true (a quota error). Pass null to stop. */
+export const guardWrites = fn => { writeGuard = fn; };
+/** Make reads of the keys for which fn(key) is true throw a SecurityError. Pass null to stop. */
+export const guardReads = fn => { readGuard = fn; };
+/** Make listing the stored keys (length / key(i)) throw. */
+export const failEnumeration = on => { enumFails = !!on; };
+/** Store fn(key, value) instead of the written value (simulates a write the browser did not keep as written). Pass null to stop. */
+export const mutateWrites = fn => { writeMutator = fn; };
 export const rawKeys = () => [...mem.keys()];
-export const raw = k => storage.getItem(k);
+export const raw = k => mem.has(k) ? mem.get(k) : null;   // never throws, even while reads are being refused
 export const setRaw = (k, v) => mem.set(k, v);
