@@ -19,7 +19,7 @@ npx playwright install chromium
 | `npm run test:strict` | **strict gate**, full scope: any known failure or blocked check fails (fails on the current baseline *by design*) | ≈ 5.7 min |
 | `npm run test:diagnostic:node` / `test:diagnostic:browser` | **diagnostic** partial runs (Node layers / browser layer). Never a gate verdict: a clean run exits `3`, not `0` | ≈ 3 s / ≈ 5.5 min |
 | `node tests/run-gate.mjs baseline --diagnostic --filter <regex>` | diagnostic run of the tests whose title matches | seconds |
-| `npm run test:gate-selftest` | runs the **real gate** against ~50 disposable fixture projects (stale, missing, malformed, incomplete results, runner faults, classification rules) | ≈ 40 s |
+| `npm run test:gate-selftest` | runs the **real gate** against 52 disposable fixture projects (stale, missing, malformed, incomplete results, runner faults, classification rules) | ≈ 40 s |
 | `npm run test:gate-mutation` | weakens one gate rule at a time and requires the self-test to catch it | ≈ 3 min |
 | `npm run test:unit` / `test:regression` / `test:browser` | raw runners of one layer (no known-failure logic, no verdict) | seconds / seconds / minutes |
 
