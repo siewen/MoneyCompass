@@ -422,3 +422,38 @@ test("TC-REC-069 MC-HF-R04 the authorised paths still work: restore into an unre
   assert.equal(core.State.recovery?.kind, "changed");
   const keep = core.keepScreenData(); assert.equal(keep.ok, true); assert.equal(raw(keep.copy), "{oops");
 });
+
+// ---------------------------------------------------------------- additional safety review: the file password
+
+import * as crypt from "../../docs/app/js/crypt.js";
+
+test("TC-REC-070 additional (file password) the file password is stored for the profile it was set for, even if another profile is current when the key derivation ends", async () => {
+  const A = seed("PW-A", "a1"); core.createProfile("PW-B"); const B = core.State.id; core.switchTo(A);
+  let open, entered; const gate = new Promise(r => open = r), hit = new Promise(r => entered = r);
+  const real = crypto.subtle.deriveKey.bind(crypto.subtle);
+  crypto.subtle.deriveKey = async (...a) => { entered(); await gate; return real(...a); };
+  try {
+    const pending = crypt.setFilePassword("synthetic-password-1");
+    await hit; core.switchTo(B); open();                          // the user switches profile while the (slow) derivation runs
+    assert.equal(await pending, true);
+  } finally { delete crypto.subtle.deriveKey; }
+  assert.equal(crypt.fileProtected(A), true, "the password belongs to profile A");
+  assert.equal(crypt.fileProtected(B), false, "profile B must not become protected by a password that was set for A");
+});
+
+test("TC-REC-071 additional (file password) a file password that the browser could not store is reported as failed, never as protected", async () => {
+  const A = seed("PW-FAIL", "a1");
+  guardWrites(k => k.startsWith("mc-filekey:"));
+  assert.equal(await crypt.setFilePassword("synthetic-password-2"), false);
+  guardWrites(null);
+  assert.equal(crypt.fileProtected(A), false);
+  assert.equal(await crypt.setFilePassword("synthetic-password-2"), true); assert.equal(crypt.fileProtected(A), true);
+  guardWrites(k => k.startsWith("mc-filekey:")); // (removal never needs a write)
+  assert.equal(crypt.removeFilePassword(), true); assert.equal(crypt.fileProtected(A), false);
+});
+
+test("TC-REC-072 additional (file password) setting or removing the file password tells the automatic backup to write the file again", async () => {
+  seed("PW-EVENT", "a1"); events.length = 0;
+  await crypt.setFilePassword("synthetic-password-3"); assert.ok(events.includes("mc-filekey"), "setting the password");
+  events.length = 0; crypt.removeFilePassword(); assert.ok(events.includes("mc-filekey"), "removing the password");
+});

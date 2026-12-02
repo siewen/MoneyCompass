@@ -368,11 +368,13 @@ export function openOptions() {
     if (!(await requirePro(T("Password for profile files")))) return;
     const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it."), true);
     if (!pw) return;
-    await setFilePassword(pw); toast("🔒 " + T("Profile files are now protected."), "good"); p.close(); openOptions();
+    if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return; }
+    toast("🔒 " + T("Profile files are now protected."), "good"); p.close(); openOptions();
   };
   el.querySelector('[data-action="file-pw-off"]')?.addEventListener("click", async () => {
     if (!(await confirmBox(T("Turn off the password?"), T("New profile files will be encrypted with MoneyCompass's own key again (they open without a password). Files you saved before stay protected with the old password."), T("Turn off"), T("Cancel")))) return;
-    removeFilePassword(); p.close(); openOptions();
+    if (!removeFilePassword()) { toast(T("The browser could not remove the password. Your profile files are still protected."), "bad"); return; }
+    p.close(); openOptions();
   });
   el.querySelector('[data-action="bk-on"]')?.addEventListener("click", async () => {
     if (await chooseBackupFile()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }

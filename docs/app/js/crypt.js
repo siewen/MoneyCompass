@@ -18,12 +18,19 @@ async function derive(password, salt) {
 /** Is this profile's file protected with a password? */
 export const fileProtected = (id = State.id) => !!store.get(keyName(id));
 
+/** The backup of the profile has to be written again: its protection changed (backup.js listens). */
+const announceKey = id => { try { window.dispatchEvent(new CustomEvent("mc-filekey", { detail: { id } })); } catch { /* not in a browser */ } };
+/** Protect the files of the current profile with a password. True only when the key was stored (a failed write must not be reported as "protected"). */
 export async function setFilePassword(password) {
+  const id = State.id;                                  // the profile the user was looking at, not whichever is current when the (slow) key derivation ends
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await derive(password, salt);
-  store.set(keyName(), JSON.stringify({ salt: b64(salt), key: b64(await crypto.subtle.exportKey("raw", key)) }));
+  const text = JSON.stringify({ salt: b64(salt), key: b64(await crypto.subtle.exportKey("raw", key)) });
+  const ok = store.set(keyName(id), text) && store.get(keyName(id)) === text;
+  if (ok) announceKey(id);
+  return ok;
 }
-export function removeFilePassword() { store.remove(keyName()); }
+export function removeFilePassword(id = State.id) { store.remove(keyName(id)); announceKey(id); return !store.get(keyName(id)); }
 
 /** The text of the profile file: encrypted when a password is set, plain JSON otherwise. */
 export async function profileFileText(data, id = State.id) {
