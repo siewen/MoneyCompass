@@ -1,0 +1,40 @@
+# MoneyCompass quality gate (MC-TEST-01). TEST ONLY: this workflow never deploys, publishes, commits, pushes, tags,
+# touches rates.json or the rates workflow, and has read-only repository access. It needs no secrets.
+# NOTE: this file was written and verified locally only; it has NOT been run on GitHub Actions. A green local run is not proof of a green Actions run.
+name: Quality gate (test only)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Baseline quality gate (known defects reported; unexpected failures/passes fail the job)
+        run: npm run test:baseline
+      - name: Keep gate results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-gate-results
+          path: |
+            tests/.artifacts/gate-*.json
+            tests/.artifacts/gate-*.md
+            tests/.artifacts/node-results.json
+            tests/.artifacts/playwright-results.json
+            tests/.artifacts/playwright/**
+          retention-days: 14
