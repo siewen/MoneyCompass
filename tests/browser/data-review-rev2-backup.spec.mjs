@@ -267,7 +267,7 @@ const blindStart = (page) => page.evaluate(async () => {
 });
 
 for (const [lang, texts] of [["en", { text: /did not load/, reload: "Reload the page", keep: "Keep what is on the screen", empty: "Start with an empty profile" }], ["pl", { text: /nie wczytało/, reload: "Odśwież stronę", keep: "Zachowaj to, co jest na ekranie", empty: "Zacznij od pustego profilu" }]]) {
-  test(`TC-BRW-061 MC-HF-R02 (${lang}) stored data that this window never loaded is not overwritten by the empty profile on screen, and the recovery window does not offer the empty profile as the real one`, async ({ browser, server }) => {
+  test(`TC-BRW-061${lang === "en" ? "a" : "b"} MC-HF-R02 (${lang}) stored data that this window never loaded is not overwritten by the empty profile on screen, and the recovery window does not offer the empty profile as the real one`, async ({ browser, server }) => {
     const a = await startFresh(browser, server, { lang }), { page } = a;
     await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "p1", Date: "2026-11-01T00:00:00", Amount: 77, Category: "Food", Description: "SYNTH-PRECIOUS", Essential: true }); c.save(); });
     const r = await blindStart(page);
