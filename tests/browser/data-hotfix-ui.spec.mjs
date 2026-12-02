@@ -123,6 +123,7 @@ for (const [lang, L] of [["en", { bar: /could not be read/, title: "Recover your
     const chooser = page.waitForEvent("filechooser", { timeout: 8000 }); await box.getByRole("button", { name: L.file }).click();
     (await chooser).setFiles({ name: "r.mcbak", mimeType: "application/octet-stream", buffer: Buffer.from(text) });
     const confirm = page.locator(".popup-back.open").filter({ has: page.getByRole("button", { name: L.replace }) }); await expect(confirm).toBeVisible();
+    await expect(confirm, "the confirmation text must be in the interface language").toContainText(lang === "en" ? "It contains" : "Zawiera");
     await shot(page, `${SHOTS}/restore-into-unreadable-${lang}.png`);
     await confirm.getByRole("button", { name: L.replace }).click();
     await expect.poll(() => expensesNow(page)).toEqual(["SYNTH-FROM-FILE"]);

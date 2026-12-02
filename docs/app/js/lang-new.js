@@ -2,6 +2,7 @@
 export const NEW = {
 "pl": {
 // MC-DATA-HF-01: recovery, restore and backup texts
+"It contains: {0}.": "Zawiera: {0}.",
 "The automatic backup could not be written. MoneyCompass will try again.": "Nie udało się zapisać automatycznej kopii zapasowej. MoneyCompass spróbuje ponownie.",
 "The browser did not let MoneyCompass read its stored data. Saving is paused so that nothing is overwritten. Reload the page; if this continues, restart the browser.": "Przeglądarka nie pozwoliła MoneyCompass odczytać zapisanych danych. Zapis jest wstrzymany, żeby nic nie nadpisać. Odśwież stronę; jeśli problem się powtarza, uruchom przeglądarkę ponownie.",
 "The saved data of this profile could not be read. Nothing was changed or overwritten, and saving is paused for this profile until you choose how to recover.": "Nie udało się odczytać zapisanych danych tego profilu. Nic nie zostało zmienione ani nadpisane, a zapis tego profilu jest wstrzymany, dopóki nie wybierzesz sposobu odzyskania.",
