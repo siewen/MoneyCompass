@@ -2,15 +2,15 @@
 import { resetHints } from "./page-hints.js";
 import {
   T, State, save, license, LANGS, lang, currentName, initials, picture, setPicture, profiles, switchTo, createProfile, deleteProfile,
-  replaceData, normalise, looksLikeProfile, summary, reset, MODULES, setModule, moduleOn, Calc, Advisor, ChartData, pln, rate, fmtDate,
+  replaceData, normalise, looksLikeProfile, profileProblem, recoveryCopies, recoveryCopyData, readRecoveryCopy, restoreFromCopy, startEmptyProfile, keepScreenData, summary, reset, MODULES, setModule, moduleOn, Calc, Advisor, ChartData, pln, rate, fmtDate,
   parseDate, categoryLabel, monthName, ONE_TIME, store,
   markFileBase, savingsRateText, convertProfile, plnRate } from "./core.js";
 import { esc, card, heading, hint, row, field, textInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
-import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, isEncryptedFile, decryptFile, isBuiltinFile, openBuiltin } from "./crypt.js";
+import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText } from "./crypt.js";
 import { Rates } from "./rates.js";
-import { autoSupported, backupInfo, backupLine, chooseBackupFile, stopBackup, drawBackupBar } from "./backup.js";
+import { autoSupported, backupInfo, backupLine, chooseBackupFile, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
 import { openBankImport } from "./pages-pro.js";
 import { ico } from "./nw.js";
 
@@ -54,7 +54,7 @@ export function openProfile() {
       <div class="nw-g3 q">
         <div class="nw-card"><div class="nw-ch">${ico("user")}<h3>${esc(T("Profiles"))}</h3></div>
           <div class="nw-pl">${list.map(x => `<div class="nw-pr${x.current ? " current" : ""}" data-switch="${x.id}"><span class="nw-mini">${esc(initials(x.name))}</span><div><b>${esc(x.name)}</b><small>${x.current ? esc(T("in use")) : ""}</small></div>${x.current ? `<span class="nw-tag">${esc(T("Active Profile"))}</span>` : `<button class="icon-btn danger" data-del-profile="${x.id}">🗑</button>`}</div>`).join("")}</div>
-          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile") + (pro ? "" : " 🔒")), "save-file", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}</div></div>
+          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile")), "save-file", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}${recoveryCopies().length || State.recovery ? button(ico("shield") + esc(T("Recovery copies")), "recovery", "nw-sm") : ""}</div></div>
         <div class="nw-card"><div class="nw-ch">${ico("cloud", "cy")}<h3>${esc(T("Automatic Backup"))}</h3></div>
           <p class="hint">${esc(backupLine())}</p>
           <p class="nw-sr s">${ico("check")}<span>${esc(T("Automatic Backup"))}</span><em>${esc(bkOn ? T("Enabled") : T("Off"))}</em></p>
@@ -108,7 +108,7 @@ export function openProfile() {
     });
     p.el.querySelectorAll("[data-del-profile]").forEach(b => b.onclick = async () => {
       const x = profiles().find(y => y.id === b.dataset.delProfile);
-      if (await confirmBox(T("Delete profile?"), T("All entries of \"{0}\" are deleted from this browser.", x.name), T("Delete"), T("Cancel"), true)) { deleteProfile(x.id); switchTo(State.id); draw(); }
+      if (await confirmBox(T("Delete profile?"), T("All entries of \"{0}\" are deleted from this browser.", x.name), T("Delete"), T("Cancel"), true)) { if (!deleteProfile(x.id)) { toast(T("The profile could not be deleted because a safety copy of its unreadable data could not be kept."), "bad"); return; } forgetBackup(x.id); switchTo(State.id); draw(); }
     });
     on('[data-action="new-profile"]', async () => {
       if (!license.isPro && profiles().length >= 1) { await requirePro(T("More profiles")); return; }
@@ -119,6 +119,7 @@ export function openProfile() {
     on('[data-action="to-settings"]', () => { p.close(); openOptions(); });
     on('[data-action="save-file"]', saveProfileFile);
     on('[data-action="load-file"]', async () => { if (await loadProfileFile()) p.close(); });
+    on('[data-action="recovery"]', () => { p.close(); openRecovery(); });
   };
   draw();
 }
@@ -137,8 +138,8 @@ function shrinkPicture(file) {
 }
 
 export async function saveProfileFile() {
-  // Backups (profile file, automatic backup, file password) are part of Pro – the free version is a demo
-  if (!(await requirePro(T("Save profile")))) return false;
+  // Saving a profile file is essential data protection and is free for everyone (the file password stays part of Pro)
+  if (State.recovery) { await alertBox(T("Profile not saved"), T("The data of this profile could not be read, so there is nothing reliable to save. Use \"Recover…\" to restore your data first.")); return false; }
   const now = new Date(); D().Settings.LastProfileSaved = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);  // local time
   save();
   const locked = fileProtected();
@@ -171,27 +172,96 @@ function passwordBox(title, text, twice = false) {
     setTimeout(() => f.elements.pw.focus(), 50);
   });
 }
-async function openProtected(x) {
-  for (;;) {
-    const pw = await passwordBox(T("Protected profile file"), T("This profile file is protected. Enter its password to open it."));
-    if (pw === null) return null;
-    const data = await decryptFile(x, pw);
-    if (data) return data;
-    toast(T("Wrong password – the file could not be opened."), "bad");
-  }
+/** Read the text of a profile or backup file: { data } for a profile, { error } with a message for the user, or null when the user cancelled the password. */
+export async function openProfileText(text) {
+  const r = await readBackupText(text, async retry => {
+    if (retry) toast(T("Wrong password – the file could not be opened."), "bad");
+    return passwordBox(T("Protected profile file"), T("This profile file is protected. Enter its password to open it."));
+  });
+  if (r.cancelled) return null;
+  if (r.data) return { data: r.data };
+  return { error: { "not-a-profile": T("This file is not a MoneyCompass profile."), unsupported: T("This file was made by a different version of MoneyCompass and cannot be opened here."),
+    damaged: T("This backup file is damaged and could not be read.") }[r.error] || T("This profile file is damaged: some of its entries are not stored in the expected form, so it was not loaded. Your current data was not changed.") };
+}
+const restoreError = e => ({
+  "recovery-copy": T("MoneyCompass could not keep a safety copy of your current data (the browser storage may be full), so nothing was changed. Save your profile to a file first or free some space, then try again."),
+  storage: T("The browser did not let MoneyCompass read its stored data, so nothing was changed."),
+}[e] || T("The profile could not be stored correctly by the browser. Your previous data was put back and a safety copy was kept."));
+/** What to do with a valid profile file: "replace" (this profile), "new" (a new profile) or null (cancel). */
+function restoreChoice(n) {
+  return new Promise(resolve => {
+    let result = null;
+    const into = State.recovery ? T("Restore into this profile") : T("Replace this profile");
+    const note = State.recovery ? T("The unreadable data stays in this browser as a recovery copy.") : T("Before anything is replaced, MoneyCompass keeps a safety copy of your current data (Profile & Security → Recovery copies).");
+    const p = popup(`<div class="box-head"><span class="box-icon">?</span><h2>${esc(T("Load this profile?"))}</h2></div>
+      <p class="popup-text">${esc(T("It contains: {0}.", summary(n))).replace(/\n/g, "<br>")}<br><br>${esc(note)}</p>
+      <div class="box-buttons"><button class="btn main" data-r="replace">${esc(into)}</button><button class="btn second" data-r="new">${esc(T("Add as a new profile"))}</button><button class="btn second" data-r="">${esc(T("Cancel"))}</button></div>`,
+      { width: 480, cls: "box", onClose: () => resolve(result) });
+    p.el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { result = b.dataset.r || null; p.close(); });
+  });
 }
 export async function loadProfileFile() {
   const f = await pickFile(".json,.mcbak,application/json");
   if (!f) return false;
-  let data;
-  try { data = JSON.parse(await f.text()); } catch { data = null; }
-  if (isBuiltinFile(data)) data = await openBuiltin(data);
-  else if (isEncryptedFile(data)) { data = await openProtected(data); if (!data) return false; }
-  if (!looksLikeProfile(data)) { await alertBox(T("Profile not loaded"), T("This file is not a MoneyCompass profile.")); return false; }
-  const n = normalise(data);
-  if (!(await confirmBox(T("Load this profile?"), T("It contains: {0}.\n\nThis replaces everything you have entered now. Tip: save your current profile first.", summary(n)), T("Load"), T("Cancel")))) return false;
-  replaceData(n); markFileBase(); App.rebuild(); return true;
+  const read = await openProfileText(await f.text());
+  if (!read) return false;
+  if (read.error) { await alertBox(T("Profile not loaded"), read.error); return false; }
+  const n = normalise(read.data);
+  const choice = await restoreChoice(n);
+  if (!choice) return false;
+  if (choice === "new") {
+    if (!license.isPro && profiles().length >= 1) { await requirePro(T("More profiles")); return false; }
+    const name = (n.Settings.ProfileName || T("Restored profile")).trim();
+    if (!createProfile(name, n)) { await alertBox(T("Profile not loaded"), T("The new profile could not be stored by the browser, so nothing was changed.")); return false; }
+    markFileBase(); App.rebuild(); toast(T("The profile was added as a new profile."), "good"); return true;
+  }
+  const r = replaceData(n);
+  if (!r.ok) { await alertBox(T("Profile not loaded"), restoreError(r.error)); return false; }
+  markFileBase(); App.rebuild(); toast(T("Profile restored. A safety copy of the previous data was kept."), "good"); return true;
 }
+
+// ================================================================= Recovery (an unreadable profile, and copies kept before data was replaced)
+
+const COPY_KIND = { unreadable: "Unreadable data", replaced: "Replaced by a restore", deleted: "Deleted profile (unreadable)", damaged: "Damaged profile list" };
+let recoveryBox = null;
+export function openRecovery() {
+  if (recoveryBox && !recoveryBox.closed) return recoveryBox;   // one window is enough, however many times the problem is detected
+  const copies = () => recoveryCopies();
+  const copyRow = c => `<div class="rc-row"><span><b>${esc(T(COPY_KIND[c.kind] || c.kind))}</b> · ${esc(new Date(c.at).toLocaleString())} · ${Math.max(1, Math.round(c.size / 1024))} KB${c.id === State.id ? "" : " · " + esc(c.id.slice(0, 8))}</span>
+    <span>${c.id === State.id && c.kind === "replaced" && recoveryCopyData(c.key) ? `<button class="btn second small" data-restore="${esc(c.key)}">${esc(T("Restore"))}</button>` : ""}<button class="btn second small" data-save="${esc(c.key)}">${esc(T("Save to file"))}</button></span></div>`;
+  const p = recoveryBox = popup("", { width: 640, cls: "box" });
+  const draw = () => {
+    const r = State.recovery, list = copies();
+    const text = !r ? T("This profile can be read normally. Recovery copies kept in this browser are listed below.")
+      : r.kind === "storage" ? T("The browser did not let MoneyCompass read its stored data. Nothing was changed, and saving is paused so that nothing is overwritten. Reload the page; if this continues, restart the browser.")
+      : r.kind === "changed" ? T("The stored data of this profile was changed outside this window and can no longer be read. Nothing was overwritten, and saving is paused. What you see on the screen has not been lost: you can keep it.")
+      : T("The saved data of this profile could not be read. Nothing was changed or overwritten, and saving is paused for this profile. Your original data is still in this browser.");
+    p.el.innerHTML = `<div class="box-head"><span class="box-icon ${r ? "danger" : ""}">${r ? "!" : "i"}</span><h2>${esc(r ? T("Recover your data") : T("Recovery copies"))}</h2></div>
+      <p class="popup-text">${esc(text)}</p>
+      <div class="box-buttons rc-btns">
+        ${r && r.kind !== "storage" ? `<button class="btn main" data-rc="file">${esc(T("Restore from a backup file…"))}</button>` : ""}
+        ${r && r.kind === "changed" ? `<button class="btn main" data-rc="screen">${esc(T("Keep what is on the screen"))}</button>` : ""}
+        ${r && r.raw !== null ? `<button class="btn second" data-rc="raw">${esc(T("Save the unreadable data to a file"))}</button>` : ""}
+        ${r && r.kind !== "storage" && r.kind !== "changed" ? `<button class="btn second" data-rc="empty">${esc(T("Start with an empty profile…"))}</button>` : ""}
+        ${r && r.kind === "storage" ? `<button class="btn main" data-rc="reload">${esc(T("Reload the page"))}</button>` : ""}</div>
+      ${list.length ? `<h3 class="rc-h">${esc(T("Recovery copies"))}</h3><div class="rc-list">${list.map(copyRow).join("")}</div>` : ""}
+      <div class="box-buttons"><button class="btn second" data-close>${esc(T("Close"))}</button></div>`;
+    const on = (sel, fn) => p.el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+    const done = async r2 => { if (!r2.ok) { await alertBox(T("Profile not restored"), restoreError(r2.error)); draw(); return; } markFileBase(); App.rebuild(); p.close(); toast(T("Your data was restored. The previous data was kept as a recovery copy."), "good"); };
+    on('[data-rc="file"]', async () => { if (await loadProfileFile()) p.close(); });
+    on('[data-rc="screen"]', async () => { await done(keepScreenData()); });
+    on('[data-rc="raw"]', () => download(`MoneyCompass-unreadable-data-${stamp()}.txt`, State.recovery.raw, "text/plain"));
+    on('[data-rc="reload"]', () => location.reload());
+    on('[data-rc="empty"]', async () => {
+      if (!(await confirmBox(T("Start with an empty profile?"), T("The unreadable data stays in this browser as a recovery copy, so it is not lost. From now on MoneyCompass saves the new, empty profile."), T("Start empty"), T("Cancel"), true))) return;
+      await done(startEmptyProfile());
+    });
+    on("[data-restore]", async b => { if (await confirmBox(T("Restore this copy?"), T("Your current data is kept as a recovery copy first."), T("Restore"), T("Cancel"))) await done(restoreFromCopy(b.dataset.restore)); });
+    on("[data-save]", b => download(`MoneyCompass-recovery-copy-${stamp()}.txt`, readRecoveryCopy(b.dataset.save) || "", "text/plain"));
+  };
+  draw(); return p;
+}
+App.openRecovery = openRecovery;
 
 // ================================================================= Settings
 
@@ -252,7 +322,7 @@ export function openOptions() {
         ${rowI("cloud", T("Status"), bkOn ? T("Enabled") : T("Off"), bkOn)}
         <p class="backup-line">${esc(backupLine())}</p>
         <p class="hint">🔒 ${esc(fileProtected() ? T("The backup is encrypted with your file password.") : T("The backup is encrypted, so it can't be read in Notepad."))}</p>
-        ${autoSupported() ? `<div class="st-btns">${backupInfo().status === "off" ? `<button class="btn main" data-action="bk-on">${ico("folder")} ${esc(T("Choose where to keep it…") + (license.isPro ? "" : " 🔒"))}</button>`
+        ${autoSupported() ? `<div class="st-btns">${backupInfo().status === "off" ? `<button class="btn main" data-action="bk-on">${ico("folder")} ${esc(T("Choose where to keep it…"))}</button>`
           : `<button class="btn second" data-action="bk-on">${ico("folder")} ${esc(T("Choose another file…"))}</button><button class="btn second" data-action="bk-off">${esc(T("Turn off"))}</button>`}</div>` : ""}
         <p class="hint">${esc(T("A copy of your profile is saved in a file on this computer after every change. Choose a folder like Documents or OneDrive."))}</p></div>
       <div class="nw-card st-c">${hd("lock", T("Password for profile files"))}
@@ -300,7 +370,6 @@ export function openOptions() {
     removeFilePassword(); p.close(); openOptions();
   });
   el.querySelector('[data-action="bk-on"]')?.addEventListener("click", async () => {
-    if (!(await requirePro(T("Automatic backup")))) return;
     if (await chooseBackupFile()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }
   });
   el.querySelector('[data-action="bk-off"]')?.addEventListener("click", async () => {
@@ -397,7 +466,7 @@ export function openHelp(guide = false) {
     start: `<div class="hp-g2">${steps.map((x, i) => `<div class="hp-step"><b>${i + 1}</b><p>${esc(T(x))}</p></div>`).join("")}</div>` + hint(T("Numbers can be typed with a dot or a comma: 1234.50 or 1234,50.")),
     tabs: `<div class="hp-g3">${tabs.map(t => `<div class="hp-tile"><b>${esc(T(t[0]))}</b><span>${esc(T(t[1]))}</span></div>`).join("")}</div>` + hint(T("Loans & Debts, Budget Plan (with savings goals) and Calendar are modules: switch them on in Settings → Modules.")),
     pro: `<p class="hp-p">${esc(T("The free version has all the basics. A license key unlocks:"))}</p><div class="hp-g3">${pro.map(x => `<div class="hp-tile"><b>${esc(T(x[0]))}</b><span>${esc(T(x[1]))}</span></div>`).join("")}</div>` + hint(T("To unlock: click your name → Profile & license, paste your key under Activation and press Activate.")),
-    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet."))}</span><small>${esc(T("Clearing your browser data deletes your entries. With Pro, turn on the automatic encrypted backup (Settings) or save your profile (click your name → Profile). Loading a profile is free."))}</small></div></div>`,
+    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet."))}</span><small>${esc(T("Clearing your browser data deletes your entries. Turn on the automatic encrypted backup (Settings) or save your profile (click your name → Profile). Both, and loading a profile, are free."))}</small></div></div>`,
     note: `<div class="hp-tile big"><b>${esc(T("Please note"))}</b><span>${esc(T("MoneyCompass helps you keep an overview. All results are estimates based on what you enter. They are not financial, investment or tax advice. Interest rates and offers change - always check the bank's own terms."))}</span><small>${esc(T("© {0} MoneyCompass. All rights reserved.", new Date().getFullYear()))}</small><span><a href="../privacy.html#${lang()}" target="_blank">${esc(T("Privacy policy"))}</a> · <a href="../terms.html#${lang()}" target="_blank">${esc(T("Terms of use"))}</a></span></div>`
   };
   const p = popup(`<div class="nw-hd"><span class="nw-hi">${ico("book")}</span><div><h2>${esc(T("Help"))}</h2><p class="nw-sub">${esc(T("Everything you need to get started and get the most from MoneyCompass."))}</p></div><button class="nw-x" data-close aria-label="Close">✕</button></div>

@@ -28,7 +28,7 @@ import { Investments } from "./investments.js";
 import { promoReminder } from "./advice.js";
 import { advisorPanelHtml } from "./assessment.js";
 import { startDemo, leaveDemo, isDemo } from "./demo.js";
-import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage } from "./dialogs.js";
+import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery } from "./dialogs.js";
 
 const ACCENT = { overview: "#0F766E", optcenter: "#0891B2", networth: "#7C3AED", income: "#1D4ED8", expenses: "#C2410C", emergency: "#B45309", portfolio: "#15803D", goals: "#0E7490", loans: "#BE123C", budget: "#4338CA", calendar: "#0369A1", taxes: "#0F766E", investments: "#CA8A04", reports: "#0E7490", savings: "#7E22CE" };
 const MODULE_PAGES = { goals: Goals, loans: Loans, budget: Budget, calendar: Calendar, taxes: Taxes, investments: Investments };
@@ -172,7 +172,8 @@ function notices() {
   const out = [], d = State.data;
   for (const x of duePromos(d)) out.push({ i: "⏰", t: x.p.ended ? T("The promotion at {0} ended on {1}", x.h.Name, fmtDate(x.p.end)) : T("The promotion at {0} ends in {1} days", x.h.Name, x.p.daysLeft), go: "portfolio" });
   const b = backupInfo();
-  if (license.isPro && (b.status === "paused" || b.status === "error")) out.push({ i: "🛡️", t: T(b.status === "paused" ? "Automatic backup is waiting for your browser's permission." : "The automatic backup could not be written."), act: "options" });
+  if (State.recovery) out.push({ i: "⚠️", t: T("The saved data of this profile could not be read. Saving is paused until you recover it."), act: "recovery" });
+  if (b.status === "paused" || b.status === "error") out.push({ i: "🛡️", t: T(b.status === "paused" ? "Automatic backup is waiting for your browser's permission." : "The automatic backup could not be written."), act: "options" });
   if (moduleOn("budget")) for (const bu of (d.Budgets || []).filter(x => x.MonthlyLimit > 0)) {
     const pc = Math.round(Calc.spentThisMonth(bu.Category) / bu.MonthlyLimit * 100);
     if (pc >= 100) out.push({ i: "🔴", t: T("{0} is over its monthly limit ({1}%)", categoryLabel(bu.Category), pc), go: "budget" });
@@ -199,7 +200,7 @@ function bellMenu() {
   const close = () => { shield.remove(); menu.remove(); updateBell(); };
   shield.onclick = close;
   menu.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const n = b.dataset.n === "news" ? { act: "news" } : list[+b.dataset.n]; close();
-    if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "news") openNews(true); });
+    if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "recovery") openRecovery(); else if (n.act === "news") openNews(true); });
   menu.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { const e = restoreFromBin(b.dataset.undo); if (e) { toast(T("Restored: {0}.", binLabel(e).name)); App.refresh(); } close(); updateBell(); });
 }
 const bellSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("mc-bell-seen") || "[]")); } catch { return new Set(); } };
@@ -610,6 +611,17 @@ Object.assign(App, {
   moveTab, resetTabs: () => { delete State.data.Settings.TabOrder; save(); buildShell(); },
 });
 
+/** What loadCurrent() found: an unreadable profile (the recovery dialog opens), a repaired profile list, an unreadable profile elsewhere in storage. */
+function announceLoad() {
+  const say = (t, kind = "bad") => setTimeout(() => toast(t, kind), 600);
+  for (const n of State.notices) {
+    if (n.code === "index-rebuilt" && n.recovered) say(T("The list of profiles was damaged or missing. It was rebuilt from the profiles stored in this browser ({0} found); nothing was deleted.", n.recovered), "good");
+    else if (n.code === "unreadable-profiles") say(T("{0} stored profile(s) could not be read. They were left untouched in this browser.", n.ids.length));
+    else if (n.code === "index-write-failed") say(T("The repaired list of profiles could not be saved. Your profiles are safe; MoneyCompass will repair the list again next time."));
+    else if (n.code === "storage-unavailable") say(T("This browser does not allow MoneyCompass to store data. Save your profile to a file to keep it."));
+  }
+  if (State.recovery) setTimeout(openRecovery, 400);
+}
 async function start() {
   loadCurrent();
   await license.load();
@@ -632,6 +644,8 @@ async function start() {
   });
   startLock(buildShell);
   startBackup(() => drawBackupBar(saveProfileFile));
+  announceLoad();
+  window.addEventListener("mc-recovery", () => { drawBackupBar(saveProfileFile); updateBell(); openRecovery(); });
   // With a PIN the lock screen comes first
   if (hasPin()) lock(() => termsGate(afterTerms)); else termsGate(afterTerms);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
