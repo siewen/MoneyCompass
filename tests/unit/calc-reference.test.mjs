@@ -11,7 +11,8 @@ import * as core from "../../docs/app/js/core.js";
 const { Calc } = core;
 
 const near = (a, b, tol, msg) => assert.ok(Number.isFinite(a) && Math.abs(a - b) <= tol, `${msg || ""} expected ${b} ±${tol}, got ${a}`);
-beforeEach(() => { resetStorage(); core.loadCurrent(); core.State.data.Settings.Language = "en"; mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 2, 12) }); });
+beforeEach(async () => { resetStorage(); await core.startStorage();   // MC-DATA-01: start-up is asynchronous (was core.loadCurrent())
+  core.State.data.Settings.Language = "en"; mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 2, 12) }); });
 afterEach(() => mock.timers.reset());
 
 // ---- independent references -----------------------------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import * as core from "../../docs/app/js/core.js";
 import * as crypt from "../../docs/app/js/crypt.js";
 const legacy = JSON.parse(await readFile(new URL("../fixtures/legacy-profile-v1.json", import.meta.url), "utf8"));
-core.loadCurrent();
+await core.startStorage();   // MC-DATA-01 (was core.loadCurrent())
 const data = core.normalise(legacy);
 await writeFile(new URL("../fixtures/legacy-backup-builtin.mcbak", import.meta.url), await crypt.backupFileText(data));
 await crypt.setFilePassword("synthetic-fixture-pw-1");

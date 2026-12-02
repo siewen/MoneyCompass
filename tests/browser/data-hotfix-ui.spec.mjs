@@ -2,7 +2,9 @@
 // desktop and phone width. Everything is synthetic, no licence is used. Screenshots go to tests/.artifacts/hf-evidence/ (evidence of the message texts).
 // The file chooser is the real browser file chooser (Playwright answers it); the backup file picker is a stub onto the browser's private file
 // system (class A/B evidence, see the physical-verification document).
-import { test, expect, startFresh, clearDialogs, addExpenseUi, profileKey } from "./support.mjs";
+// MC-DATA-01 adaptation: the profiles and the recovery copies are stored in IndexedDB. stored(page, "mc-p:<id>") reads the profile record, damage is written
+// into it with setStoredText(), recoveryRecords() lists the recovery copies, the core API is asynchronous (awaited). What each test asserts is unchanged.
+import { test, expect, startFresh, clearDialogs, addExpenseUi, profileKey, stored, setStoredText, recoveryRecords, currentId } from "./support.mjs";
 import { mkdirSync, readFileSync } from "node:fs";
 
 const SHOTS = "tests/.artifacts/hf-evidence"; mkdirSync(SHOTS, { recursive: true });
@@ -11,7 +13,7 @@ const shot = async (page, path) => { await page.waitForTimeout(700); await page.
 /** the "MoneyCompass Pro" prompt box itself (not a window that merely mentions Pro) */
 const proPrompt = page => page.locator(".popup-back.open").filter({ has: page.locator("h2", { hasText: /^MoneyCompass Pro$/ }) });
 const withExpense = async (browser, server, opts) => { const a = await startFresh(browser, server, opts);
-  if (opts?.lang === "pl") await a.page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "p1", Date: "2026-11-01T00:00:00", Amount: 77, Category: "Food", Description: "SYNTH-PRECIOUS", Essential: false }); c.save(); });   // the add-expense dialog is English-only in the test helper
+  if (opts?.lang === "pl") await a.page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "p1", Date: "2026-11-01T00:00:00", Amount: 77, Category: "Food", Description: "SYNTH-PRECIOUS", Essential: false }); if (!(await c.save())) throw new Error("not saved"); });   // the add-expense dialog is English-only in the test helper
   else await addExpenseUi(a.page, { amount: "77", description: "SYNTH-PRECIOUS" });
   return { ...a, key: await profileKey(a.page) }; };
 const openSettings = async page => { await page.evaluate(async () => (await import("/app/js/dialogs.js")).openOptions()); await page.waitForSelector('[data-action="make-backup"]'); await page.evaluate(() => { document.querySelector("#st-adv").open = true; }); };   // the password and automatic-backup buttons are in the "Advanced Settings" section
@@ -42,9 +44,9 @@ test("TC-BRW-041 DATA-005 / DATA-016 a free user restores a backup file through 
   await shot(page, `${SHOTS}/restore-confirmation-en.png`);
   await box.getByRole("button", { name: "Replace this profile" }).click();
   await expect.poll(() => expensesNow(page)).toEqual(["SYNTH-FROM-FILE"]);
-  const copies = await page.evaluate(async () => (await import("/app/js/core.js")).recoveryCopies().map(c => c.kind));
+  const copies = await page.evaluate(async () => (await (await import("/app/js/core.js")).recoveryCopies()).map(c => c.kind));   // MC-DATA-01 adaptation: recoveryCopies() is async
   expect(copies).toContain("replaced");
-  const dump = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("mc-recovery:")).map(k => localStorage.getItem(k)).join("\n"));
+  const dump = (await recoveryRecords(page)).map(c => c.text || "").join("\n");   // MC-DATA-01 adaptation: localStorage "mc-recovery:*" -> IndexedDB recovery records
   expect(dump.includes("SYNTH-PRECIOUS"), "the replaced data must be kept in the recovery copy").toBe(true);
   await a.context.close();
 });
@@ -72,7 +74,7 @@ test("TC-BRW-043 DATA-005 a free user turns on the automatic backup in Settings 
   await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("free.mcbak", { create: true }); window.showSaveFilePicker = async () => h; });
   await openSettings(page); await page.locator('[data-action="bk-on"]').click();
   await expect.poll(() => page.evaluate(async () => (await import("/app/js/backup.js")).backupInfo().status)).toBe("on");
-  await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "l1", Date: "2026-11-02T00:00:00", Amount: 5, Category: "Food", Description: "SYNTH-LATER", Essential: false }); c.save(); });   // a normal save, as the app does after every edit
+  await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "l1", Date: "2026-11-02T00:00:00", Amount: 5, Category: "Food", Description: "SYNTH-LATER", Essential: false }); await c.save(); });   // a normal save (MC-DATA-01 adaptation: awaited), as the app does after every edit
   const ok = await page.evaluate(async () => { const crypt = await import("/app/js/crypt.js"), root = await navigator.storage.getDirectory(); const end = Date.now() + 20000;
     while (Date.now() < end) { try { const d = await crypt.openBuiltin(JSON.parse(await (await (await root.getFileHandle("free.mcbak")).getFile()).text())); if (d?.Expenses?.some(e => e.Description === "SYNTH-LATER")) return true; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 300)); } return false; });
   expect(ok, "the scheduled backup never wrote the new entry").toBe(true);
@@ -82,7 +84,7 @@ test("TC-BRW-043 DATA-005 a free user turns on the automatic backup in Settings 
 
 test("TC-BRW-044 DATA-005 the backup reminder is shown to a free user who has entries and no backup, and its button starts the backup", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a;
-  await page.evaluate(async () => { const core = await import("/app/js/core.js"); for (let i = 0; i < 10; i++) core.State.data.Expenses.push({ Id: "r" + i, Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "R" + i, Essential: false }); core.save();
+  await page.evaluate(async () => { const core = await import("/app/js/core.js"); for (let i = 0; i < 10; i++) core.State.data.Expenses.push({ Id: "r" + i, Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "R" + i, Essential: false }); await core.save();   // MC-DATA-01 adaptation: awaited
     const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("rem.mcbak", { create: true }); window.__h = h; });
   await page.reload(); await clearDialogs(page, 4);
   await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("rem.mcbak", { create: true }); window.showSaveFilePicker = async () => h; });
@@ -107,19 +109,20 @@ test("TC-BRW-045 DATA-014 the failure message names the last successful backup, 
 
 // ---------------------------------------------------------------- DATA-001 / 002 / 016: the recovery screens
 
-const DAMAGE = page => page.evaluate(() => { const i = JSON.parse(localStorage.getItem("mc-index")), k = "mc-p:" + i.current, g = localStorage.getItem(k), d = g.slice(0, g.length - 40); localStorage.setItem(k, d); return { k, d }; });
+// MC-DATA-01 adaptation: the current profile from "mc-index" and localStorage.setItem -> currentId() and setStoredText() on the IndexedDB record
+const DAMAGE = async page => { const id = await currentId(page), k = "mc-p:" + id, g = await stored(page, k), d = await setStoredText(page, id, g.slice(0, g.length - 40)); return { k, d }; };
 for (const [lang, L] of [["en", { bar: /could not be read/, title: "Recover your data", file: "Restore from a backup file…", empty: "Start with an empty profile…", replace: "Restore into this profile", save: "Save the unreadable data to a file" }],
   ["pl", { bar: /Nie udało się odczytać/, title: "Odzyskaj swoje dane", file: "Przywróć z pliku kopii…", empty: "Zacznij od pustego profilu…", replace: "Przywróć do tego profilu", save: "Zapisz nieczytelne dane do pliku" }]]) {
   test(`TC-BRW-046${lang === "en" ? "a" : "b"} DATA-001/016 unreadable profile (${lang}): not overwritten, plain-language recovery screen, restore from a file keeps the unreadable data`, async ({ browser, server }) => {
     const a = await withExpense(browser, server, { lang }), { page } = a; const text = await fileWith(page, "SYNTH-FROM-FILE"); const { k, d } = await DAMAGE(page);
     await page.reload(); await page.waitForSelector("#backup-bar:not([hidden])", { timeout: 15000 }); await clearDialogs(page, 3);
-    expect(await page.evaluate(k2 => localStorage.getItem(k2), k), "the damaged bytes were overwritten at start-up").toBe(d);
+    expect(await stored(page, k), "the damaged bytes were overwritten at start-up").toBe(d);
     const bar = page.locator("#backup-bar"); await expect(bar).toContainText(L.bar); await shot(page, `${SHOTS}/unreadable-bar-${lang}.png`);
     await bar.locator('[data-bk="go"]').click();
     const box = page.locator(".popup-back.open").filter({ hasText: L.title }); await expect(box).toBeVisible();
     for (const t of [L.file, L.empty, L.save]) await expect(box.getByRole("button", { name: t })).toBeVisible();
     await shot(page, `${SHOTS}/recovery-screen-${lang}.png`);
-    expect(await page.evaluate(k2 => localStorage.getItem(k2), k), "opening the recovery screen changed the stored data").toBe(d);
+    expect(await stored(page, k), "opening the recovery screen changed the stored data").toBe(d);
     const chooser = page.waitForEvent("filechooser", { timeout: 8000 }); await box.getByRole("button", { name: L.file }).click();
     (await chooser).setFiles({ name: "r.mcbak", mimeType: "application/octet-stream", buffer: Buffer.from(text) });
     const confirm = page.locator(".popup-back.open").filter({ has: page.getByRole("button", { name: L.replace }) }); await expect(confirm).toBeVisible();
@@ -127,7 +130,7 @@ for (const [lang, L] of [["en", { bar: /could not be read/, title: "Recover your
     await shot(page, `${SHOTS}/restore-into-unreadable-${lang}.png`);
     await confirm.getByRole("button", { name: L.replace }).click();
     await expect.poll(() => expensesNow(page)).toEqual(["SYNTH-FROM-FILE"]);
-    const kept = await page.evaluate(([d2]) => Object.keys(localStorage).filter(x => x.startsWith("mc-recovery:")).some(x => localStorage.getItem(x) === d2), [d]);
+    const kept = (await recoveryRecords(page)).some(r => r.text === d);   // MC-DATA-01 adaptation: IndexedDB recovery records
     expect(kept, "the unreadable data must stay as a recovery copy").toBe(true);
     await a.context.close();
   });
@@ -152,19 +155,27 @@ test("TC-BRW-048 DATA-001 'Start with an empty profile' needs an explicit confir
   const ask = page.locator(".popup-back.open").filter({ hasText: "Start with an empty profile?" }); await expect(ask).toBeVisible();
   await shot(page, `${SHOTS}/start-empty-confirmation-en.png`);
   await ask.getByRole("button", { name: "Cancel" }).click();
-  expect(await page.evaluate(k2 => localStorage.getItem(k2), k), "cancelling changed the data").toBe(d);
+  expect(await stored(page, k), "cancelling changed the data").toBe(d);
   await box.getByRole("button", { name: "Start with an empty profile…" }).click(); await page.locator(".popup-back.open").filter({ hasText: "Start with an empty profile?" }).getByRole("button", { name: "Start empty" }).click();
   await expect.poll(() => expensesNow(page)).toEqual([]);
-  const kept = await page.evaluate(d2 => Object.keys(localStorage).filter(x => x.startsWith("mc-recovery:")).some(x => localStorage.getItem(x) === d2), d); expect(kept).toBe(true);
+  const kept = (await recoveryRecords(page)).some(r => r.text === d); expect(kept).toBe(true);   // MC-DATA-01 adaptation: IndexedDB recovery records
   await a.context.close();
 });
 
+// MC-DATA-01 adaptation: "mc-index" damaged in a running app -> a browser that still holds the LEGACY layout with a damaged "mc-index" (seeded before the
+// first start), which the migration must rebuild; "mc-index rebuilt" -> the active profile is set; the index text is kept as an IndexedDB recovery record.
+const LEGACY_PROFILE = JSON.stringify({ Settings: { ProfileName: "LEGACY", Currency: "PLN", Language: "en" }, Expenses: [{ Id: "p1", Date: "2026-11-01T00:00:00", Amount: 77, Category: "Food", Description: "SYNTH-PRECIOUS", Essential: false }] });
 test("TC-BRW-049 DATA-002 a damaged profile list is rebuilt from the stored profiles without deleting anything, and the user is told", async ({ browser, server }) => {
-  const a = await withExpense(browser, server), { page } = a; const before = await page.evaluate(k => localStorage.getItem(k), a.key);
-  await page.evaluate(() => localStorage.setItem("mc-index", "{not json")); await page.reload(); await clearDialogs(page, 4);
+  const a = await startFresh(browser, server, { seed: { "mc-index": "{not json", "mc-p:p1": LEGACY_PROFILE } }), { page } = a;
   expect(await expensesNow(page)).toContain("SYNTH-PRECIOUS");
-  expect(await page.evaluate(k => localStorage.getItem(k), a.key)).toBe(before);
-  const idx = await page.evaluate(() => JSON.parse(localStorage.getItem("mc-index"))); expect(idx.current).toBeTruthy();
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("mc-recovery:")).length), "the damaged index text is kept as a recovery copy").toBeGreaterThanOrEqual(1);
+  // the app saves the profile at its first start (monthly history, rates, terms date), so the record is not compared byte for byte with the seed: the
+  // migration's own read-back check (meta "schema": complete, 1 record verified) covers the byte-identical copy, and every seeded value must still be there
+  const schema = await page.evaluate(async () => (await (await import("/app/js/db.js")).getOne("meta", "schema")).value);
+  expect(schema.migration).toMatchObject({ state: "complete", verified: 1 });
+  expect(JSON.parse(await stored(page, "mc-p:p1")), "nothing of the stored profile may be deleted").toMatchObject(JSON.parse(LEGACY_PROFILE));
+  expect(await page.evaluate(() => [localStorage.getItem("mc-index"), localStorage.getItem("mc-p:p1")]), "the legacy records are not changed or deleted").toEqual(["{not json", LEGACY_PROFILE]);
+  expect(await currentId(page), "the active profile must be set").toBeTruthy();
+  const copies = await recoveryRecords(page);
+  expect(copies.some(c => c.reason === "damaged-index" && c.text === "{not json"), "the damaged index text is kept as a recovery copy").toBe(true);
   await a.context.close();
 });

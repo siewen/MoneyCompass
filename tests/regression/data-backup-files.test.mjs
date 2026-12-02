@@ -5,14 +5,16 @@ import "../helpers/node-env.mjs";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { resetStorage, raw } from "../helpers/node-env.mjs";
+import { resetStorage, raw, rawKeys } from "../helpers/node-env.mjs";
+import { stored } from "../helpers/idb-storage.mjs";
 import * as core from "../../docs/app/js/core.js";
 import * as crypt from "../../docs/app/js/crypt.js";
 
 const fx = async n => readFile(new URL("../fixtures/" + n, import.meta.url), "utf8");
 const sample = () => core.normalise({ Incomes: [{ Id: "i1", Name: "SYNTH pay", Amount: 5000, Currency: "PLN", Frequency: "Monthly", Date: "2026-11-01T00:00:00", Active: true }],
   Expenses: [{ Id: "e1", Date: "2026-11-02T00:00:00", Amount: 12.34, Category: "Food", Description: "SYNTH", Essential: true }], Holdings: [], Settings: { ProfileName: "SYNTH-BACKUP", Language: "en" } });
-beforeEach(() => { resetStorage(); core.loadCurrent(); });
+// MC-DATA-01 adaptation: start-up is asynchronous (startStorage); the restored profile is read from IndexedDB (stored) instead of "mc-p:<id>".
+beforeEach(async () => { resetStorage(); await core.startStorage(); });
 
 test("TC-BAK-001 DATA-003 an automatic backup file cannot be opened by anyone who has only the public application source", async () => {
   const x = JSON.parse(await crypt.backupFileText(sample()));
@@ -34,12 +36,17 @@ test("TC-BAK-002 password-protected file round trip restores identical records; 
 test("TC-BAK-003 DATA-008 the key that protects a password file is not kept in browser storage", async () => {
   await crypt.setFilePassword("synthetic-password-123");
   const x = JSON.parse(await crypt.profileFileText(sample()));
-  const stored = JSON.parse(raw("mc-filekey:" + core.State.id));
+  // MC-DATA-01 adaptation: the baseline stored the key under "mc-filekey:<id>"; once it is no longer stored there, every stored value is tried as the key
+  // (a missing key used to make this test throw instead of reporting the property).
+  const candidates = [];
+  for (const k of rawKeys()) { try { const v = JSON.parse(raw(k)); if (v && typeof v.key === "string") candidates.push(v.key); } catch { /* not JSON */ } }
   let opened = false;
-  try {
-    const k = await crypto.subtle.importKey("raw", Buffer.from(stored.key, "base64"), "AES-GCM", false, ["decrypt"]);
-    await crypto.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(x.Iv, "base64") }, k, Buffer.from(x.Data, "base64")); opened = true;
-  } catch { opened = false; }
+  for (const c of candidates) {
+    try {
+      const k = await crypto.subtle.importKey("raw", Buffer.from(c, "base64"), "AES-GCM", false, ["decrypt"]);
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(x.Iv, "base64") }, k, Buffer.from(x.Data, "base64")); opened = true;
+    } catch { /* not the key */ }
+  }
   assert.equal(opened, false, "DATA-008: the file was decrypted with the key stored in localStorage, without the password");
 });
 
@@ -83,12 +90,12 @@ test("TC-BAK-007 invalid and tampered backup files are rejected without throwing
 test("TC-BAK-008 restoring a backup brings back every synthetic record through the app's own replaceData", async () => {
   const d = sample(); d.Loans.push({ Id: "l1", Name: "SYNTH loan", Kind: "other", Remaining: 1000, MonthlyPayment: 100, RatePercent: 6 });
   const x = JSON.parse(await crypt.backupFileText(d));
-  core.State.data.Expenses.push({ Id: "junk", Date: "2026-11-09T00:00:00", Amount: 1, Category: "Food", Description: "to be replaced", Essential: false }); core.save();
-  core.replaceData(await crypt.openBuiltin(x));
+  core.State.data.Expenses.push({ Id: "junk", Date: "2026-11-09T00:00:00", Amount: 1, Category: "Food", Description: "to be replaced", Essential: false }); await core.save();
+  assert.equal((await core.replaceData(await crypt.openBuiltin(x))).ok, true);
   assert.deepEqual(core.State.data.Expenses.map(e => e.Id), ["e1"]);
   assert.deepEqual(core.State.data.Incomes.map(e => e.Id), ["i1"]);
   assert.equal(core.State.data.Loans.length, 1);
-  assert.equal(JSON.parse(raw("mc-p:" + core.State.id)).Expenses.length, 1, "the restored data is persisted");
+  assert.equal(JSON.parse(stored(core.State.id)).Expenses.length, 1, "the restored data is persisted");
 });
 
 test("TC-BAK-009 a file password is per file: two backups of the same data differ (fresh IV) and both decrypt", async () => {
@@ -96,4 +103,71 @@ test("TC-BAK-009 a file password is per file: two backups of the same data diffe
   const a = JSON.parse(await crypt.profileFileText(sample())), b = JSON.parse(await crypt.profileFileText(sample()));
   assert.notEqual(a.Iv, b.Iv); assert.notEqual(a.Data, b.Data);
   assert.ok(await crypt.decryptFile(a, "synthetic-password-123")); assert.ok(await crypt.decryptFile(b, "synthetic-password-123"));
+});
+
+test("TC-BAK-010 DATA-012 the backup reminder counts income entries (the collection is 'Incomes')", async () => {
+  const { reminderEntries } = await import("../../docs/app/js/backup.js");
+  const d = core.newData();
+  for (let i = 0; i < 4; i++) d.Incomes.push({ Id: "i" + i, Name: "SYNTH", Amount: 100, Currency: "PLN", Frequency: "Monthly", Date: "2026-11-01T00:00:00", Active: true });
+  assert.equal(reminderEntries(d), 4, "DATA-012: income entries are not counted by the backup reminder");
+});
+
+test("TC-BAK-011 DATA-008 after a restart a protected profile needs its password: nothing is written unprotected, a wrong password is refused", async () => {
+  await crypt.setFilePassword("synthetic-password-123");
+  crypt.forgetFileKeys();                                                        // MoneyCompass was closed and opened again
+  assert.equal(crypt.fileProtected(), true);
+  assert.equal(crypt.needsFilePassword(), true);
+  assert.equal(await crypt.backupFileText(sample()), null, "a protected profile must never fall back to an unprotected backup");
+  assert.equal(await crypt.unlockFilePassword("synthetic-password-124"), false);
+  assert.equal(await crypt.unlockFilePassword("synthetic-password-123"), true);
+  const x = JSON.parse(await crypt.backupFileText(sample()));
+  assert.equal(x.Kdf, "PBKDF2-SHA256");
+  assert.ok(await crypt.decryptFile(x, "synthetic-password-123"));
+  for (const k of rawKeys()) assert.ok(!/"key"\s*:/.test(raw(k) || ""), "no stored value holds a key: " + k);
+});
+
+test("TC-BAK-012 DATA-008 a key stored by an earlier version keeps working and is replaced by a check record once the password is entered", async () => {
+  // what versions before MC-DATA-01 stored: the derived key itself
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode("synthetic-legacy-pw"), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 300000 }, base, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const k64 = Buffer.from(await crypto.subtle.exportKey("raw", key)).toString("base64"), s64 = Buffer.from(salt).toString("base64");
+  globalThis.localStorage.setItem("mc-filekey:" + core.State.id, JSON.stringify({ salt: s64, key: k64 }));
+  crypt.forgetFileKeys();
+  assert.equal(crypt.legacyKeyStored(), true); assert.equal(crypt.needsFilePassword(), false, "backups keep working after the update");
+  const before = JSON.parse(await crypt.backupFileText(sample()));
+  assert.ok(await crypt.decryptFile(before, "synthetic-legacy-pw"), "files written with the old key open with the password");
+  assert.equal(await crypt.unlockFilePassword("wrong-legacy-pw"), false);
+  assert.equal(crypt.legacyKeyStored(), true, "a wrong password changes nothing");
+  assert.equal(await crypt.unlockFilePassword("synthetic-legacy-pw"), true);
+  assert.equal(crypt.legacyKeyStored(), false, "the stored key is removed once the password was proven");
+  assert.equal(raw("mc-filekey:" + core.State.id), null);
+  assert.ok(raw("mc-fileprot:" + core.State.id));
+  crypt.forgetFileKeys();
+  assert.equal(crypt.needsFilePassword(), true);
+  assert.equal(await crypt.unlockFilePassword("synthetic-legacy-pw"), true, "the same password opens the converted protection");
+});
+
+test("TC-BAK-013 file headers are validated before use: absurd round counts, unknown formats, broken fields and oversized files are refused", async () => {
+  await crypt.setFilePassword("synthetic-password-123");
+  const p = JSON.parse(await crypt.profileFileText(sample()));
+  const ask = async () => "synthetic-password-123";
+  assert.equal((await crypt.readBackupText(JSON.stringify({ ...p, Rounds: 2e9 }), ask)).error, "damaged");
+  assert.equal((await crypt.readBackupText(JSON.stringify({ ...p, Kdf: "scrypt-unknown" }), ask)).error, "unsupported");
+  assert.equal((await crypt.readBackupText(JSON.stringify({ ...p, MoneyCompassEncrypted: 2 }), ask)).error, "unsupported");
+  assert.equal((await crypt.readBackupText(JSON.stringify({ ...p, Iv: "AAAA" }), ask)).error, "damaged");
+  assert.equal((await crypt.readBackupText("x".repeat(crypt.MAX_FILE_BYTES + 1), ask)).error, "too-large");
+  assert.ok((await crypt.readBackupText(JSON.stringify(p), ask)).data, "the valid file still opens");
+});
+
+test("TC-BAK-014 DATA-008 deleting a profile removes its file-password check record (no orphaned protection data stays behind)", async () => {
+  const first = core.State.id;
+  assert.equal(await core.createProfile("SYNTH-DELETE-ME"), true);
+  const gone = core.State.id;
+  assert.equal(await crypt.setFilePassword("synthetic-password-123"), true);
+  assert.notEqual(raw("mc-fileprot:" + gone), null, "the check record exists while the profile exists");
+  assert.equal((await core.switchTo(first)).ok, true);
+  assert.equal(await core.deleteProfile(gone), true);
+  assert.equal(raw("mc-fileprot:" + gone), null, "the check record of a deleted profile must be removed");
+  assert.equal(raw("mc-filekey:" + gone), null);
 });

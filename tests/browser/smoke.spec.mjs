@@ -75,10 +75,11 @@ test("TC-BRW-008 profile switching (core API, because creating a second profile 
   const a = await startFresh(browser, server); const { page } = a;
   await addExpenseUi(page, { amount: "10", description: "SYNTH-A" });
   const ids = await page.evaluate(async () => {
-    const c = await import("/app/js/core.js"); const A = c.State.id; c.createProfile("PROFILE-B"); const B = c.State.id;
-    c.State.data.Expenses.push({ Id: "b1", Date: "2026-12-01T00:00:00", Amount: 20, Category: "Food", Description: "SYNTH-B", Essential: false }); c.save(); c.switchTo(A); return [A, B];
+    // MC-DATA-01 adaptation: the profile functions are asynchronous (they finish when the storage transaction has completed) and are awaited
+    const c = await import("/app/js/core.js"); const A = c.State.id; await c.createProfile("PROFILE-B"); const B = c.State.id;
+    c.State.data.Expenses.push({ Id: "b1", Date: "2026-12-01T00:00:00", Amount: 20, Category: "Food", Description: "SYNTH-B", Essential: false }); await c.save(); await c.switchTo(A); return [A, B];
   });
-  const read = (id) => page.evaluate(async i => { const c = await import("/app/js/core.js"); c.switchTo(i); return c.State.data.Expenses.map(e => e.Description); }, id);
+  const read = (id) => page.evaluate(async i => { const c = await import("/app/js/core.js"); await c.switchTo(i); return c.State.data.Expenses.map(e => e.Description); }, id);
   expect(await read(ids[0])).toEqual(["SYNTH-A"]); expect(await read(ids[1])).toEqual(["SYNTH-B"]); expect(await read(ids[0])).toEqual(["SYNTH-A"]);
   await page.reload(); await page.waitForSelector("#tabs [data-tab]"); await clearDialogs(page, 3);
   expect(await read(ids[1])).toEqual(["SYNTH-B"]); expect(a.errors).toEqual([]); await a.context.close();

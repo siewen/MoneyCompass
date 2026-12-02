@@ -10,7 +10,7 @@ import { resetStorage } from "../helpers/node-env.mjs";
 import * as core from "../../docs/app/js/core.js";
 import * as t from "../../docs/app/js/taxes.js";
 import { TAX } from "../../docs/app/js/tax-rates.js";
-beforeEach(() => { resetStorage(); core.loadCurrent(); });
+beforeEach(async () => { resetStorage(); await core.startStorage(); });   // MC-DATA-01: start-up is asynchronous (was core.loadCurrent())
 const near = (a, b, tol, msg) => assert.ok(Number.isFinite(a) && Math.abs(a - b) <= tol, `${msg || ""} expected ${b} ±${tol}, got ${a}`);
 
 test("TC-TAX-001 statutory constants 2026 match the official figures recorded in the audit (ZUS rates and cap, PIT scale, health, KUP)", () => {

@@ -1,6 +1,8 @@
 // Data-safety scenarios in a real browser (disposable context, synthetic data, free tier). Expected results state the CORRECT behaviour;
 // the baseline defects are registered in tests/known-failures.json.
-import { test, expect, startFresh, openApp, clearDialogs, goTab, stored, profileKey, mainText, addExpenseUi, BAD_TEXT } from "./support.mjs";
+// MC-DATA-01 adaptation: the profiles are stored in IndexedDB. stored(page, "mc-p:<id>") reads the authoritative record (support.mjs); damage is
+// written into that record with setStoredText(); the recovery copies are IndexedDB records. What each test asserts is unchanged.
+import { test, expect, startFresh, openApp, clearDialogs, goTab, stored, profileKey, mainText, addExpenseUi, BAD_TEXT, setStoredText, recoveryRecords } from "./support.mjs";
 
 async function withExpense(browser, server) {
   const a = await startFresh(browser, server); await addExpenseUi(a.page, { amount: "77", description: "SYNTH-PRECIOUS" });
@@ -9,7 +11,7 @@ async function withExpense(browser, server) {
 
 test("TC-BRW-010 DATA-001 an unreadable stored profile is not overwritten by the application's start-up writes", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a;
-  const damaged = await page.evaluate(k => { const g = localStorage.getItem(k), d = g.slice(0, g.length - 40); localStorage.setItem(k, d); return d; }, a.key);
+  const good = await stored(page, a.key), damaged = await setStoredText(page, a.key.slice(5), good.slice(0, good.length - 40));
   await page.reload(); await page.waitForTimeout(3500);
   const after = await stored(page, a.key);
   expect(after === damaged, "DATA-001: the damaged profile bytes were replaced (" + (after || "").length + " vs " + damaged.length + " characters)").toBe(true);
@@ -27,7 +29,7 @@ test("TC-BRW-011 DATA-002 a damaged profile index does not hide the stored profi
 
 test("TC-BRW-012 a stored profile with wrong value types starts without script errors or invalid numbers", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a;
-  await page.evaluate(k => { const d = JSON.parse(localStorage.getItem(k)); d.Expenses = [{ Id: "x", Date: "2026-11-01T00:00:00", Amount: "oops", Category: 7, Description: null }]; d.Incomes = "nonsense"; localStorage.setItem(k, JSON.stringify(d)); }, a.key);
+  { const d = JSON.parse(await stored(page, a.key)); d.Expenses = [{ Id: "x", Date: "2026-11-01T00:00:00", Amount: "oops", Category: 7, Description: null }]; d.Incomes = "nonsense"; await setStoredText(page, a.key.slice(5), JSON.stringify(d)); }
   a.errors.length = 0; await page.reload(); await page.waitForTimeout(2500); await clearDialogs(page, 4);
   for (const t of ["overview", "expenses", "income"]) { await goTab(page, t); await clearDialogs(page, 2); expect(await mainText(page), t).not.toMatch(BAD_TEXT); }
   expect(a.errors, "DATA-010: script errors with wrong-typed stored values").toEqual([]); await a.context.close();
@@ -35,7 +37,7 @@ test("TC-BRW-012 a stored profile with wrong value types starts without script e
 
 test("TC-BRW-013 multiple profiles in storage: an unrelated profile's record is untouched by the app's start-up and saves", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a;
-  const other = await page.evaluate(async () => { const c = await import("/app/js/core.js"); const A = c.State.id; c.createProfile("OTHER"); const B = c.State.id; c.State.data.Expenses.push({ Id: "o1", Date: "2026-12-01T00:00:00", Amount: 9, Category: "Food", Description: "SYNTH-OTHER", Essential: false }); c.save(); c.switchTo(A); return { B, raw: localStorage.getItem("mc-p:" + B) }; });
+  const other = await page.evaluate(async () => { const c = await import("/app/js/core.js"), db = await import("/app/js/db.js"); const A = c.State.id; await c.createProfile("OTHER"); const B = c.State.id; c.State.data.Expenses.push({ Id: "o1", Date: "2026-12-01T00:00:00", Amount: 9, Category: "Food", Description: "SYNTH-OTHER", Essential: false }); await c.save(); await c.switchTo(A); const r = await db.getOne("profiles", B); return { B, raw: r.value.text }; });
   await page.reload(); await page.waitForTimeout(2000); await clearDialogs(page, 3); await addExpenseUi(page, { amount: "5", description: "SYNTH-MORE" });
   expect(await stored(page, "mc-p:" + other.B)).toBe(other.raw); await a.context.close();
 });
@@ -67,7 +69,8 @@ test("TC-BRW-016 DATA-006 two tabs editing at the same moment: no edit is lost",
     const c1 = await f1.contentWindow.eval('import("/app/js/core.js")'), c2 = await f2.contentWindow.eval('import("/app/js/core.js")');
     const e = (id, d) => ({ Id: id, Date: "2026-11-09T00:00:00", Amount: 1, Category: "Food", Description: d, Essential: false });
     c1.State.data.Expenses.push(e("X", "TAB1-X")); c1.save(); c2.State.data.Expenses.push(e("Y", "TAB2-Y")); c2.save(); await sleep(1000);
-    return JSON.parse(localStorage.getItem("mc-p:" + c1.State.id)).Expenses.map(x => x.Description);
+    const db = await import("/app/js/db.js"), rec = await db.getOne("profiles", c1.State.id);
+    return JSON.parse(rec.value.text).Expenses.map(x => x.Description);
   });
   expect(r.includes("TAB1-X") && r.includes("TAB2-Y"), "DATA-006: stored expenses after simultaneous edits: " + JSON.stringify(r)).toBe(true); await a.context.close();
 });
@@ -96,8 +99,9 @@ test("TC-BRW-019 DATA-016 restoring a profile file keeps a recoverable copy of t
     const done = dlg.loadProfileFile(); await new Promise(r => setTimeout(r, 1200));
     const ok = [...document.querySelectorAll(".popup-back.open button")].find(b => /^replace this profile$/i.test(b.innerText.trim())); ok?.click();
     const loaded = await Promise.race([done, new Promise(r => setTimeout(() => r("pending"), 4000))]); HTMLInputElement.prototype.click = orig;
-    return { loaded, now: core.State.data.Expenses.map(e => e.Description), dump: Object.keys(localStorage).map(k => localStorage.getItem(k) || "").join("\n") };
+    return { loaded, now: core.State.data.Expenses.map(e => e.Description) };
   });
+  r.dump = (await recoveryRecords(page)).map(c => c.text || "").join("\n");
   expect(r.loaded, "restore did not complete: " + r.loaded).toBe(true); expect(r.now).toEqual(["SYNTH-FROM-FILE"]);
   expect(r.dump.includes("SYNTH-PRECIOUS"), "DATA-016: after restoring a file, nothing in storage still holds the data that was replaced").toBe(true); await a.context.close();
 });

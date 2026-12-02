@@ -45,8 +45,19 @@ export async function clearDialogs(page, max = 12) {
 export const startFresh = async (browser, server, opts) => { const a = await openApp(browser, server, opts); await a.page.waitForSelector('[name="agree"]'); await clearDialogs(a.page); await a.page.waitForSelector("#tabs [data-tab]"); return a; };
 export const goTab = async (page, tab) => { await page.click(`#tabs [data-tab="${tab}"]`); await page.waitForTimeout(700); };
 export const tabIds = page => page.evaluate(() => [...document.querySelectorAll("#tabs [data-tab]")].map(b => b.dataset.tab));
-export const stored = (page, key) => page.evaluate(k => localStorage.getItem(k), key);
-export const profileKey = page => page.evaluate(() => { const i = JSON.parse(localStorage.getItem("mc-index") || "{}"); return "mc-p:" + (i.current || i.Current || ""); });
+// MC-DATA-01 adaptation: the financial data is stored in IndexedDB. A key "mc-p:<id>" (the name of the record before MC-DATA-01) is read from the
+// authoritative store, so specs that check "what is stored for this profile" keep checking exactly that; every other key is read from localStorage.
+export const stored = (page, key) => page.evaluate(async k => {
+  if (!k.startsWith("mc-p:")) return localStorage.getItem(k);
+  const db = await import("/app/js/db.js"), r = await db.getOne("profiles", k.slice(5));
+  return r.ok && r.value ? r.value.text : null;
+}, key);
+/** "mc-p:<id of the open profile>" (read with stored()). */
+export const profileKey = page => page.evaluate(async () => "mc-p:" + (await import("/app/js/core.js")).State.id);
+/** In the page: the stored text of a profile from IndexedDB, or null. */
+export const storedText = (page, id) => stored(page, "mc-p:" + id);
+/** In the page: every recovery record { rid, profileId, reason, status, valid, text }. */
+export const recoveryRecords = page => page.evaluate(async () => { const db = await import("/app/js/db.js"), r = await db.getEntries("recovery"); return r.ok ? r.value.map(([, v]) => v) : []; });
 export const mainText = page => page.innerText("main");
 export const BAD_TEXT = /\b(NaN|undefined|Infinity|\[object Object\])\b/;
 /** Record an expense through the Expenses page UI. */
@@ -54,6 +65,8 @@ export async function addExpenseUi(page, { amount, description }) {
   await goTab(page, "expenses");
   const setup = page.getByRole("button", { name: "Add an expense" }); if (await setup.count()) await setup.click(); else await page.getByRole("button", { name: /Add Expense/ }).first().click();
   const pop = page.locator(".popup-back.open").last();
+  // the dialog moves the focus to the amount 80 ms after it opens (pages-main.js); typing before that could land in the wrong field under load
+  await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 });
   await pop.locator('[name="amount"]').fill(amount); await pop.locator('[name="description"]').fill(description);
   await pop.getByRole("button", { name: /Add expense/ }).click(); await page.waitForTimeout(500);
 }
@@ -61,6 +74,15 @@ export async function addIncomeUi(page, { name, amount }) {
   await goTab(page, "income");
   const setup = page.getByRole("button", { name: "Add an income source" }); if (await setup.count()) await setup.click(); else await page.getByRole("button", { name: /Add Income Source/ }).first().click();
   const pop = page.locator(".popup-back.open").last();
+  await page.waitForTimeout(250);   // let the dialog's own initial focus happen first (ui.js popup), so typing cannot be redirected
   await pop.locator('[name="name"]').fill(name); await pop.locator('[name="amount"]').fill(amount);
   await pop.getByRole("button", { name: /Save Income/ }).click(); await page.waitForTimeout(600);
 }
+/** In the page: replace what is stored for a profile in IndexedDB, as a damaged write or another program would (the revision moves on). Returns the text written. */
+export const setStoredText = (page, id, text) => page.evaluate(async ([i, t]) => {
+  const db = await import("/app/js/db.js");
+  const r = await db.run(["profiles"], "readwrite", tx => { const s = tx.objectStore("profiles"), g = s.get(i); g.onsuccess = () => s.put({ ...(g.result || { id: i, rev: 0 }), rev: ((g.result && g.result.rev) | 0) + 1, text: t }, i); });
+  if (!r.ok) throw new Error("could not write the test record: " + r.reason); return t;
+}, [id, text]);
+/** The id of the open profile. */
+export const currentId = page => page.evaluate(async () => (await import("/app/js/core.js")).State.id);

@@ -11,7 +11,7 @@ import * as Csv from "../../docs/app/js/csv.js";
 const fx = n => readFile(new URL("../fixtures/csv/" + n, import.meta.url), "utf8");
 const run = text => { const f = Csv.parse(text); return { file: f, tx: Csv.transactions(f, f.columns) }; };
 const iso = d => core.isoDate(d).slice(0, 10);
-beforeEach(() => { resetStorage(); core.loadCurrent(); });
+beforeEach(async () => { resetStorage(); await core.startStorage(); });   // MC-DATA-01: start-up is asynchronous (was core.loadCurrent())
 
 test("TC-CSV-001 a valid statement yields every transaction with exact dates and amounts", async () => {
   const { tx } = run(await fx("statement-normal.csv"));

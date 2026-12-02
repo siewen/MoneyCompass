@@ -1,5 +1,6 @@
 ﻿// Test-only environment for importing MoneyCompass modules in Node WITHOUT modifying them.
 // It supplies the few browser globals the modules touch at import time. Nothing here is shipped with the app.
+import { fakeIndexedDB, resetIdb } from "./fake-idb.mjs";
 const mem = new Map();
 // Failure injection (all reset by resetStorage): refuse writes (quota), refuse reads (security error), refuse key listing, alter what a write stores
 let writeGuard = null, readGuard = null, enumFails = false, writeMutator = null;
@@ -17,6 +18,10 @@ const storage = {
   __failWrites: false,
 };
 globalThis.localStorage = storage;
+// IndexedDB (MC-DATA-01): an in-memory implementation with failure injection (fake-idb.mjs). BroadcastChannel is left out on purpose: the app must
+// work without it (it is an optional coordination aid; the revision check in the storage transaction is what protects the data).
+globalThis.indexedDB = fakeIndexedDB;
+globalThis.BroadcastChannel = undefined;
 const noop = () => {};
 const el = () => new Proxy(function () {}, { get: (t, p) => (p === Symbol.toPrimitive ? () => "" : p === "length" ? 0 : el()), apply: () => el(), set: () => true });
 globalThis.document = el();
@@ -28,7 +33,7 @@ globalThis.ResizeObserver = Obs; globalThis.MutationObserver = Obs; globalThis.I
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
 
 /** Empty browser storage (every test starts from here). */
-export const resetStorage = () => { storage.__failWrites = false; writeGuard = readGuard = writeMutator = null; enumFails = false; mem.clear(); };
+export const resetStorage = () => { resetIdb(); storage.__failWrites = false; writeGuard = readGuard = writeMutator = null; enumFails = false; mem.clear(); };
 export const failWrites = on => { storage.__failWrites = !!on; };
 /** Refuse the writes for which fn(key, value) is true (a quota error). Pass null to stop. */
 export const guardWrites = fn => { writeGuard = fn; };

@@ -13,7 +13,8 @@ const base = J("baseline-rates.json"), off = J("official-snapshot-2026-12-02.jso
 const all = [...base.SavingsOffers, ...base.DepositOffers];
 const pristine = structuredClone(Rates.data);
 const realFetch = globalThis.fetch;
-beforeEach(() => { resetStorage(); core.loadCurrent(); core.State.data.Settings.OnlineRates = true; Rates.data = structuredClone(pristine); Rates.updating = false; globalThis.fetch = realFetch; });
+beforeEach(async () => { resetStorage(); await core.startStorage();   // MC-DATA-01: start-up is asynchronous (was core.loadCurrent())
+  core.State.data.Settings.OnlineRates = true; Rates.data = structuredClone(pristine); Rates.updating = false; globalThis.fetch = realFetch; });
 const serve = file => { globalThis.fetch = async u => { u = String(u); if (u.startsWith("rates.json")) return new Response(JSON.stringify(file)); throw new Error("closed network " + u); }; };
 const toDate = s => { const m = /(\d{2})\.(\d{2})\.(\d{4})/.exec(s); return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); };
 
