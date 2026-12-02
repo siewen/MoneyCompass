@@ -172,7 +172,7 @@ function notices() {
   const out = [], d = State.data;
   for (const x of duePromos(d)) out.push({ i: "⏰", t: x.p.ended ? T("The promotion at {0} ended on {1}", x.h.Name, fmtDate(x.p.end)) : T("The promotion at {0} ends in {1} days", x.h.Name, x.p.daysLeft), go: "portfolio" });
   const b = backupInfo();
-  if (State.recovery) out.push({ i: "⚠️", t: T("The saved data of this profile could not be read. Saving is paused until you recover it."), act: "recovery" });
+  if (State.recovery) out.push({ i: "⚠️", t: State.recovery.kind === "stale" ? T("This profile has stored data that this window did not load (it could not be read when the window opened, or another window changed it). Nothing was overwritten, and saving is paused. Reload the page to continue with the stored data.") : T("The saved data of this profile could not be read. Saving is paused until you recover it."), act: "recovery" });
   if (b.status === "paused" || b.status === "error") out.push({ i: "🛡️", t: T(b.status === "paused" ? "Automatic backup is waiting for your browser's permission." : "The automatic backup could not be written."), act: "options" });
   if (moduleOn("budget")) for (const bu of (d.Budgets || []).filter(x => x.MonthlyLimit > 0)) {
     const pc = Math.round(Calc.spentThisMonth(bu.Category) / bu.MonthlyLimit * 100);
@@ -615,7 +615,9 @@ Object.assign(App, {
 function announceLoad() {
   const say = (t, kind = "bad") => setTimeout(() => toast(t, kind), 600);
   for (const n of State.notices) {
-    if (n.code === "index-rebuilt" && n.recovered) say(T("The list of profiles was damaged or missing. It was rebuilt from the profiles stored in this browser ({0} found); nothing was deleted.", n.recovered), "good");
+    if (n.code === "index-rebuilt" && n.recovered) say(n.state === "ok" ? T("The list of profiles did not include {0} profile(s) stored in this browser. They were added to it; nothing was deleted.", n.recovered) : T("The list of profiles was damaged or missing. It was rebuilt from the profiles stored in this browser ({0} found); nothing was deleted.", n.recovered), "good");
+    else if (n.code === "index-stale") say(T("{0} item(s) in the list of profiles pointed to profiles that are not stored in this browser. They were ignored; no empty profile was made in their place.", n.ids.length));
+    else if (n.code === "index-copy-failed") say(T("The list of profiles is damaged and a copy of it could not be kept, so it was left as it is. Your profiles are safe in this browser. Free some space and reload the page."));
     else if (n.code === "unreadable-profiles") say(T("{0} stored profile(s) could not be read. They were left untouched in this browser.", n.ids.length));
     else if (n.code === "index-write-failed") say(T("The repaired list of profiles could not be saved. Your profiles are safe; MoneyCompass will repair the list again next time."));
     else if (n.code === "storage-unavailable") say(T("This browser does not allow MoneyCompass to store data. Save your profile to a file to keep it."));
@@ -646,6 +648,9 @@ async function start() {
   startBackup(() => drawBackupBar(saveProfileFile));
   announceLoad();
   window.addEventListener("mc-recovery", () => { drawBackupBar(saveProfileFile); updateBell(); openRecovery(); });
+  // A save that was refused because the browser would not say what is stored (nothing was overwritten): tell the user, at most every 10 seconds
+  let refusedAt = 0;
+  window.addEventListener("mc-save-refused", () => { if (Date.now() - refusedAt < 10000) return; refusedAt = Date.now(); toast(T("Not saved: the browser would not say what is stored, so nothing was overwritten. Your changes are still on the screen; save your profile to a file to be safe."), "bad"); });
   // With a PIN the lock screen comes first
   if (hasPin()) lock(() => termsGate(afterTerms)); else termsGate(afterTerms);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);

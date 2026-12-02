@@ -184,6 +184,10 @@ export async function openProfileText(text) {
     damaged: T("This backup file is damaged and could not be read.") }[r.error] || T("This profile file is damaged: some of its entries are not stored in the expected form, so it was not loaded. Your current data was not changed.") };
 }
 const restoreError = e => ({
+  invalid: T("This profile file is damaged: some of its entries are not stored in the expected form, so it was not loaded. Your current data was not changed."),
+  "unreadable-copy": T("This recovery copy is not a complete MoneyCompass profile, so it was not restored. Nothing was changed."),
+  "target-changed": T("The stored data of this profile changed while you were deciding (another window or a program changed it), so nothing was replaced. The recovery window shows what is stored now; look at it and decide again."),
+  "rollback-failed": T("The new data could not be stored correctly and the previous data could not be put back with certainty. A safety copy of the previous data was kept (Recovery copies). Saving is paused: save the copy to a file before you close this window."),
   "recovery-copy": T("MoneyCompass could not keep a safety copy of your current data (the browser storage may be full), so nothing was changed. Save your profile to a file first or free some space, then try again."),
   storage: T("The browser did not let MoneyCompass read its stored data, so nothing was changed."),
 }[e] || T("The profile could not be stored correctly by the browser. Your previous data was put back and a safety copy was kept."));
@@ -231,19 +235,20 @@ export function openRecovery() {
     <span>${c.id === State.id && c.kind === "replaced" && recoveryCopyData(c.key) ? `<button class="btn second small" data-restore="${esc(c.key)}">${esc(T("Restore"))}</button>` : ""}<button class="btn second small" data-save="${esc(c.key)}">${esc(T("Save to file"))}</button></span></div>`;
   const p = recoveryBox = popup("", { width: 640, cls: "box" });
   const draw = () => {
-    const r = State.recovery, list = copies();
+    const r = State.recovery, list = copies(), screenHasData = ["Incomes", "Expenses", "Holdings", "Loans", "Goals", "Offers", "Received"].some(k => State.data[k]?.length);
     const text = !r ? T("This profile can be read normally. Recovery copies kept in this browser are listed below.")
       : r.kind === "storage" ? T("The browser did not let MoneyCompass read its stored data. Nothing was changed, and saving is paused so that nothing is overwritten. Reload the page; if this continues, restart the browser.")
       : r.kind === "changed" ? T("The stored data of this profile was changed outside this window and can no longer be read. Nothing was overwritten, and saving is paused. What you see on the screen has not been lost: you can keep it.")
+      : r.kind === "stale" ? T("This profile has stored data that this window did not load (it could not be read when the window opened, or another window changed it). Nothing was overwritten, and saving is paused. Reload the page to continue with the stored data.")
       : T("The saved data of this profile could not be read. Nothing was changed or overwritten, and saving is paused for this profile. Your original data is still in this browser.");
     p.el.innerHTML = `<div class="box-head"><span class="box-icon ${r ? "danger" : ""}">${r ? "!" : "i"}</span><h2>${esc(r ? T("Recover your data") : T("Recovery copies"))}</h2></div>
       <p class="popup-text">${esc(text)}</p>
       <div class="box-buttons rc-btns">
         ${r && r.kind !== "storage" ? `<button class="btn main" data-rc="file">${esc(T("Restore from a backup file…"))}</button>` : ""}
-        ${r && r.kind === "changed" ? `<button class="btn main" data-rc="screen">${esc(T("Keep what is on the screen"))}</button>` : ""}
-        ${r && r.raw !== null ? `<button class="btn second" data-rc="raw">${esc(T("Save the unreadable data to a file"))}</button>` : ""}
-        ${r && r.kind !== "storage" && r.kind !== "changed" ? `<button class="btn second" data-rc="empty">${esc(T("Start with an empty profile…"))}</button>` : ""}
-        ${r && r.kind === "storage" ? `<button class="btn main" data-rc="reload">${esc(T("Reload the page"))}</button>` : ""}</div>
+        ${r && (r.kind === "changed" || (r.kind === "stale" && screenHasData)) ? `<button class="btn ${r.kind === "changed" ? "main" : "second"}" data-rc="screen">${esc(T("Keep what is on the screen"))}</button>` : ""}
+        ${r && r.raw !== null && r.kind !== "stale" ? `<button class="btn second" data-rc="raw">${esc(T("Save the unreadable data to a file"))}</button>` : ""}
+        ${r && r.kind !== "storage" && r.kind !== "changed" && r.kind !== "stale" ? `<button class="btn second" data-rc="empty">${esc(T("Start with an empty profile…"))}</button>` : ""}
+        ${r && (r.kind === "storage" || r.kind === "stale") ? `<button class="btn main" data-rc="reload">${esc(T("Reload the page"))}</button>` : ""}</div>
       ${list.length ? `<h3 class="rc-h">${esc(T("Recovery copies"))}</h3><div class="rc-list">${list.map(copyRow).join("")}</div>` : ""}
       <div class="box-buttons"><button class="btn second" data-close>${esc(T("Close"))}</button></div>`;
     const on = (sel, fn) => p.el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
