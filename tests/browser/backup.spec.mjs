@@ -7,7 +7,10 @@ const PREP = async page => page.evaluate(async () => {
   window.__t = { core: await import("/app/js/core.js"), bk: await import("/app/js/backup.js"), crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
   const t = window.__t;
   t.read = async n => { try { const f = await (await t.root.getFileHandle(n)).getFile(); return await t.crypt.openBuiltin(JSON.parse(await f.text())); } catch { return null; } };
-  t.gate = () => { let open; const p = new Promise(r => open = r); return { p, open }; };
+  t.gate = () => { let open, enter; const p = new Promise(r => open = r), entered = new Promise(r => enter = r); return { p, open, entered, enter }; };
+  // explicit synchronisation: resolves only when the awaited operation has REACHED its suspension point; fails loudly (not silently) if it never does
+  t.poll = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  t.until = (promise, label) => Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error("SYNC: suspension point not reached: " + label)), 10000))]);
   t.setA = () => { const c = t.core; c.State.data.Settings.ProfileName = "PROFILE-A"; c.State.data.Expenses = [{ Id: "a1", Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "A-ONLY", Essential: true }]; c.save(); return c.State.id; };
   t.mkB = () => { const c = t.core; c.createProfile("PROFILE-B"); c.State.data.Expenses = [{ Id: "b1", Date: "2026-11-02T00:00:00", Amount: 2, Category: "Food", Description: "B-ONLY", Essential: true }]; c.save(); return c.State.id; };
 });
@@ -23,8 +26,8 @@ test("TC-BRW-021 DATA-004 a profile switch while the permission prompt is pendin
   const a = await startFresh(browser, server), { page } = a; await PREP(page);
   const r = await page.evaluate(async () => { const t = window.__t, A = t.setA(); const h = await t.root.getFileHandle("A.mcbak", { create: true }); window.showSaveFilePicker = async () => h; await t.bk.chooseBackupFile();
     const B = t.mkB(); t.core.switchTo(A); await t.bk.backupProfileChanged();
-    const g = t.gate(), orig = FileSystemFileHandle.prototype.requestPermission; FileSystemFileHandle.prototype.requestPermission = async function () { await g.p; return "granted"; };   // deterministic latency, no timers
-    const pending = t.bk.resumeBackup(); await new Promise(r => setTimeout(r, 50));
+    const g = t.gate(), orig = FileSystemFileHandle.prototype.requestPermission; FileSystemFileHandle.prototype.requestPermission = async function () { g.enter(); await g.p; return "granted"; };   // signals arrival, then suspends until released: no timers
+    const pending = t.bk.resumeBackup(); await t.until(g.entered, "resumeBackup is suspended inside requestPermission");
     t.core.switchTo(B); await t.bk.backupProfileChanged(); g.open(); await pending; FileSystemFileHandle.prototype.requestPermission = orig;
     const d = await t.read("A.mcbak"); return { name: d?.Settings?.ProfileName, ex: d?.Expenses?.map(e => e.Description) }; });
   expect(r.name === "PROFILE-A", "DATA-004: profile A's backup file now contains profile " + r.name + " data " + JSON.stringify(r.ex)).toBe(true); await a.context.close();
@@ -33,8 +36,8 @@ test("TC-BRW-021 DATA-004 a profile switch while the permission prompt is pendin
 test("TC-BRW-022 DATA-004 a file chosen while profile A is current is not registered for, or filled with the data of, profile B", async ({ browser, server }) => {
   const a = await startFresh(browser, server), { page } = a; await PREP(page);
   const r = await page.evaluate(async () => { const t = window.__t, A = t.setA(); const B = t.mkB(); t.core.switchTo(A);
-    const h = await t.root.getFileHandle("PICK.mcbak", { create: true }), g = t.gate(); window.showSaveFilePicker = async () => { await g.p; return h; };
-    const pending = t.bk.chooseBackupFile(); await new Promise(r => setTimeout(r, 50)); t.core.switchTo(B); g.open(); await pending;
+    const h = await t.root.getFileHandle("PICK.mcbak", { create: true }), g = t.gate(); window.showSaveFilePicker = async () => { g.enter(); await g.p; return h; };
+    const pending = t.bk.chooseBackupFile(); await t.until(g.entered, "chooseBackupFile is suspended inside showSaveFilePicker"); t.core.switchTo(B); g.open(); await pending;
     const d = await t.read("PICK.mcbak"); return { name: d?.Settings?.ProfileName, metaA: localStorage.getItem("mc-backup:" + A), metaB: localStorage.getItem("mc-backup:" + B) }; });
   const ok = (r.name === "PROFILE-A" || r.name === undefined) && !r.metaB;
   expect(ok, "DATA-004: file chosen for profile A holds " + r.name + " data; backup registered for B=" + !!r.metaB + ", for A=" + !!r.metaA).toBe(true); await a.context.close();
@@ -60,12 +63,12 @@ test("TC-BRW-024 recovery: after an error the user can choose a file again and t
 });
 
 test("TC-BRW-025 DATA-014 after one failed automatic backup, later edits are still backed up (needs a Pro licence key from the owner)", async ({ browser, server }) => {
-  test.skip(!licenceKey(), "BLOCKED: automatic backup scheduling (backupSoon) is Pro-gated; set MC_TEST_LICENCE_KEY to a licence key supplied by the owner. The licence is not bypassed.");
+  test.skip(!licenceKey(), "BLOCKED[OWNER_LICENCE_KEY_REQUIRED]: automatic backup scheduling (backupSoon) is Pro-gated; set MC_TEST_LICENCE_KEY to a licence key supplied by the owner. The licence is not bypassed.");
   const a = await startFresh(browser, server), { page } = a; await PREP(page);
   const r = await page.evaluate(async key => { const t = window.__t; await t.core.license.activate(key); t.setA(); const h = await t.root.getFileHandle("A.mcbak", { create: true }); window.showSaveFilePicker = async () => h; await t.bk.startBackup(() => {}); await t.bk.chooseBackupFile();
     const o = FileSystemWritableFileStream.prototype.close; let fail = true; FileSystemWritableFileStream.prototype.close = async function () { if (fail) { await this.abort(); throw new Error("x"); } return o.call(this); };
-    t.core.State.data.Expenses.push({ Id: "a2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "A-2", Essential: true }); t.core.save(); await new Promise(r => setTimeout(r, 3600)); fail = false;
-    t.core.State.data.Expenses.push({ Id: "a3", Date: "2026-11-04T00:00:00", Amount: 4, Category: "Food", Description: "A-3", Essential: true }); t.core.save(); await new Promise(r => setTimeout(r, 3600));
+    t.core.State.data.Expenses.push({ Id: "a2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "A-2", Essential: true }); t.core.save(); await t.poll(() => t.bk.backupInfo().status === "error", 15000); fail = false;
+    t.core.State.data.Expenses.push({ Id: "a3", Date: "2026-11-04T00:00:00", Amount: 4, Category: "Food", Description: "A-3", Essential: true }); t.core.save(); await t.poll(async () => (await t.read("A.mcbak"))?.Expenses?.some(e => e.Description === "A-3"), 15000);   // bounded wait for the condition, not a fixed sleep
     const d = await t.read("A.mcbak"); FileSystemWritableFileStream.prototype.close = o; return d?.Expenses?.map(e => e.Description); }, licenceKey());
   expect(r, "DATA-014: backup file holds " + JSON.stringify(r)).toContain("A-3"); await a.context.close();
 });

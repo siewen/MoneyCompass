@@ -45,8 +45,10 @@ test("TC-BRW-005 overview after entering income and an expense shows valid figur
   await goTab(page, "overview"); const t = await mainText(page); expect(t).not.toMatch(BAD_TEXT); expect(t).toMatch(/5[\s ]?000/); expect(a.errors).toEqual([]); await a.context.close();
 });
 
+let v6 = 0;
 for (const lang of ["en", "pl"]) for (const theme of ["dark", "hell"]) {
-  test(`TC-BRW-006 language ${lang} and theme ${theme}: every default page renders without errors; the theme and language are applied`, async ({ browser, server }) => {
+  const sfx = "abcd"[v6++];   // unique identifier per variant: TC-BRW-006a … 006d
+  test(`TC-BRW-006${sfx} language ${lang} and theme ${theme}: every default page renders without errors; the theme and language are applied`, async ({ browser, server }) => {
     const a = await startFresh(browser, server, { lang, theme }); const { page } = a;
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
     const labels = await page.evaluate(() => [...document.querySelectorAll("#tabs [data-tab]")].map(b => b.innerText.trim().replace(/\s+/g, " ")));
@@ -59,8 +61,10 @@ for (const lang of ["en", "pl"]) for (const theme of ["dark", "hell"]) {
   });
 }
 
+let v7 = 0;
 for (const [name, viewport] of [["small desktop 1024x700", { width: 1024, height: 700 }], ["mobile 390x844", { width: 390, height: 844 }]]) {
-  test(`TC-BRW-007 ${name}: first run, navigation and overview fit the viewport without page-level horizontal scrolling`, async ({ browser, server }) => {
+  const id7 = "TC-BRW-007" + "ab"[v7++];
+  test(`${id7} ${name}: first run, navigation and overview fit the viewport without page-level horizontal scrolling`, async ({ browser, server }) => {
     const a = await startFresh(browser, server, { viewport }); const { page } = a; const wide = [];
     for (const t of await tabIds(page)) { await goTab(page, t); await clearDialogs(page, 3); const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); if (o > 1) wide.push(t + "+" + o); }
     expect(wide, "pages wider than the viewport: " + wide.join(", ")).toEqual([]); expect(a.errors).toEqual([]); await a.context.close();
