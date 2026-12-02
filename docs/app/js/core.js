@@ -11,6 +11,10 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } },
   remove(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } },
+  /** Like get(), but tells "nothing stored" ({ ok: true, value: null }) from "the browser refused to answer" ({ ok: false }). */
+  read(key) { try { return { ok: true, value: localStorage.getItem(key) }; } catch (error) { return { ok: false, value: null, error }; } },
+  /** Every stored key, or null when the browser refuses to list them. */
+  keys() { try { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k !== null) out.push(k); } return out; } catch { return null; } },
 };
 export { store };
 
@@ -58,10 +62,11 @@ export function newData() {
            Transfers: [], Categories: [], Budgets: [], Recurring: [], Deleted: [], SavingsChecks: [], Investments: [], Settings: newSettings() };
 }
 /** Fills in anything missing (older profile files). */
+export const COLLECTIONS = ["Incomes", "Expenses", "Holdings", "Offers", "Loans", "Goals", "Received", "Transfers", "Categories", "Budgets", "Recurring", "Deleted", "SavingsChecks", "Investments"];
 export function normalise(d) {
   const base = newData();
   const out = Object.assign(base, d || {});
-  for (const k of ["Incomes", "Expenses", "Holdings", "Offers", "Loans", "Goals", "Received", "Transfers", "Categories", "Budgets", "Recurring", "Deleted", "SavingsChecks", "Investments"])
+  for (const k of COLLECTIONS)
     if (!Array.isArray(out[k])) out[k] = [];
   out.Settings = Object.assign(newSettings(), out.Settings || {});
   if (!Array.isArray(out.Settings.Modules)) out.Settings.Modules = [];
@@ -73,37 +78,135 @@ export function normalise(d) {
 }
 export const looksLikeProfile = d => d && typeof d === "object" && d.Settings && typeof d.Settings === "object"
   && ["Incomes", "Expenses", "Holdings"].some(k => Array.isArray(d[k]));
+/** Why a profile read from a file must not replace stored data: "" (fine), "not-a-profile", or "bad-collection:<name>" (a list that is present but is not a list: normalise() would silently drop it). */
+export function profileProblem(d) {
+  if (!looksLikeProfile(d)) return "not-a-profile";
+  for (const k of COLLECTIONS) if (k in d && !Array.isArray(d[k])) return "bad-collection:" + k;
+  return "";
+}
 
 // ---------------------------------------------------------------- profiles in this browser
 
-const INDEX = "mc-index";
-function readIndex() {
-  try { const i = JSON.parse(store.get(INDEX)); if (i && Array.isArray(i.ids)) return i; } catch { /* new */ }
-  return { current: "", ids: [] };
-}
-function writeIndex(i) { store.set(INDEX, JSON.stringify(i)); }
+// Safety rules (MC-DATA-HF-01):
+//  * A stored profile that cannot be read is never replaced by an empty one. The application enters a recovery state (State.recovery)
+//    in which save() writes nothing until the user explicitly restores a file or a recovery copy, or starts an empty profile.
+//  * Before stored data is replaced by anything else, a copy is kept under "mc-recovery:<id>:<time>:<kind>" and read back; if that fails, nothing is replaced.
+//  * A damaged or missing profile index is rebuilt from the stored profile records. Nothing is deleted; a damaged index is kept as "mc-recovery:index:<time>:damaged".
+const INDEX = "mc-index", RECOVERY = "mc-recovery:", KEEP_REPLACED_COPIES = 3;
 
-export const State = { data: newData(), id: "", listeners: [] };
+/** The index and what is wrong with it: state "ok" | "missing" | "damaged" | "error" (the browser refused to answer). */
+function inspectIndex() {
+  const r = store.read(INDEX);
+  if (!r.ok) return { state: "error", raw: null, idx: { current: "", ids: [] } };
+  if (r.value === null) return { state: "missing", raw: null, idx: { current: "", ids: [] } };
+  try {
+    const i = JSON.parse(r.value);
+    if (i && Array.isArray(i.ids)) return { state: "ok", raw: r.value, idx: { current: typeof i.current === "string" ? i.current : "", ids: [...new Set(i.ids.filter(x => typeof x === "string" && x))] } };
+  } catch { /* damaged */ }
+  return { state: "damaged", raw: r.value, idx: { current: "", ids: [] } };
+}
+const readIndex = () => inspectIndex().idx;
+function writeIndex(i) { return store.set(INDEX, JSON.stringify(i)); }
+export const profileExists = id => !!id && readIndex().ids.includes(id);
+
+export const State = { data: newData(), id: "", listeners: [], recovery: null, notices: [] };
+
+/** What is stored for a profile: kind "ok" (data), "missing" (nothing stored), "unreadable" (not JSON), "invalid" (JSON but not a profile) or "storage" (the browser refused to answer). */
+export function readStoredProfile(id) {
+  const r = store.read("mc-p:" + id);
+  if (!r.ok) return { kind: "storage" };
+  if (r.value === null) return { kind: "missing" };
+  let parsed;
+  try { parsed = JSON.parse(r.value); } catch { return { kind: "unreadable", raw: r.value }; }
+  if (!looksLikeProfile(parsed)) return { kind: "invalid", raw: r.value };
+  try { return { kind: "ok", data: normalise(parsed), raw: r.value }; } catch { return { kind: "invalid", raw: r.value }; }
+}
+// The text this tab last read from or wrote to each profile record (to notice that someone else has changed it since)
+const lastKnown = new Map();
+
+function enterRecovery(id, kind, raw) {
+  State.recovery = { id, kind, raw: raw ?? null };
+  try { window.dispatchEvent(new Event("mc-recovery")); } catch { /* not in a browser */ }
+}
+/** Keep a verified copy of stored text under a recovery key; the key, or null when it could not be kept. */
+function keepCopy(id, kind, raw) {
+  const key = `${RECOVERY}${id}:${Date.now()}:${kind}`;
+  if (!store.set(key, raw) || store.get(key) !== raw) { store.remove(key); return null; }
+  return key;
+}
+
+/** Rebuild the index from the stored records ("mc-p:*"). Valid records are registered; unreadable ones are left untouched and reported. */
+function rebuildIndex(found) {
+  const keys = store.keys();
+  if (keys === null) return null;
+  const stored = keys.filter(k => k.startsWith("mc-p:") && k.length > 5).map(k => k.slice(5));
+  const valid = [], unreadable = [];
+  for (const id of stored) { const r = readStoredProfile(id); if (r.kind === "ok") valid.push({ id, name: r.data.Settings.ProfileName || "" }); else unreadable.push(id); }
+  valid.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const ids = [...found.idx.ids];                        // a readable index keeps everything it lists (only its current-profile reference was wrong)
+  for (const v of valid) if (!ids.includes(v.id)) ids.push(v.id);
+  const usable = id => valid.some(v => v.id === id);
+  let current = found.idx.current && ids.includes(found.idx.current) ? found.idx.current : "";
+  if (!current) current = ids.find(usable) || ids[0] || "";
+  let fresh = false;
+  if (!current) { current = uuid(); ids.push(current); fresh = true; }
+  if (found.state === "damaged" && !keepCopy("index", "damaged", found.raw)) State.notices.push({ code: "index-copy-failed" });
+  if (!writeIndex({ current, ids })) State.notices.push({ code: "index-write-failed" });
+  if (found.state !== "ok" || valid.length) State.notices.push({ code: "index-rebuilt", recovered: valid.length, state: found.state });
+  if (unreadable.length) State.notices.push({ code: "unreadable-profiles", ids: unreadable });
+  return { idx: { current, ids }, fresh };
+}
+
+/** The browser can't be read: if it can't be written either there is no storage at all (work in memory, as before); otherwise stop writing. */
+function storageUnreadable(id) {
+  const writable = store.set("mc-probe", "1"); if (writable) store.remove("mc-probe");
+  State.id = id || uuid(); State.data = newData();
+  if (!writable) State.notices.push({ code: "storage-unavailable" }); else enterRecovery(id, "storage", null);
+  markFileBase();
+}
 
 export function loadCurrent() {
-  const idx = readIndex();
-  if (!idx.current || !idx.ids.includes(idx.current)) {
-    const id = uuid();
-    idx.ids.push(id); idx.current = id; writeIndex(idx);
-    State.id = id; State.data = newData(); save(); markFileBase(); return;
+  State.recovery = null; State.notices = [];
+  const found = inspectIndex();
+  if (found.state === "error") return storageUnreadable("");
+  let idx = found.idx, fresh = false;
+  if (found.state !== "ok" || !idx.ids.length || !idx.current || !idx.ids.includes(idx.current)) {
+    const r = rebuildIndex(found);
+    if (!r) return storageUnreadable("");
+    idx = r.idx; fresh = r.fresh;
   }
   State.id = idx.current;
-  try { State.data = normalise(JSON.parse(store.get("mc-p:" + idx.current))); }
-  catch { State.data = newData(); }
+  if (fresh) { State.data = newData(); save(); markFileBase(); return; }
+  const rec = readStoredProfile(idx.current);
+  if (rec.kind === "ok") { State.data = rec.data; lastKnown.set(idx.current, rec.raw); }
+  else if (rec.kind === "missing") State.data = newData();              // nothing is stored: nothing to protect; the first save creates the record
+  else if (rec.kind === "storage") return storageUnreadable(idx.current);
+  else { State.data = newData(); enterRecovery(idx.current, rec.kind, rec.raw); }   // the stored bytes stay exactly as they are
   markFileBase();
 }
 let saveFailed = false;
-export function save() {
-  noteHoldingAmounts();
-  const ok = store.set("mc-p:" + State.id, JSON.stringify(State.data));
-  saveFailed = !ok;
-  try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ }
+/** Has someone else (another tab, a crash, manual editing) made the stored record unreadable since this tab last read or wrote it? Then stop writing. */
+function storedChangedUnderUs() {
+  const id = State.id; if (!id) return false;
+  const r = store.read("mc-p:" + id);
+  if (!r.ok || r.value === null || r.value === lastKnown.get(id)) return false;
+  let readable = false; try { readable = looksLikeProfile(JSON.parse(r.value)); } catch { /* not JSON */ }
+  if (readable) return false;
+  enterRecovery(id, "changed", r.value); return true;
 }
+function persist(announce) {
+  if (State.recovery || storedChangedUnderUs()) return false;      // recovery required: nothing is written and nothing is announced as saved
+  noteHoldingAmounts();
+  const json = JSON.stringify(State.data);
+  const ok = store.set("mc-p:" + State.id, json);
+  saveFailed = !ok;
+  if (ok) lastKnown.set(State.id, json);
+  if (announce) { try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ } }
+  return ok;
+}
+export const save = () => persist(true);
+/** Like save(), without telling the rest of the app (the backup uses it after stamping the time of the last backup). */
+export const saveQuiet = () => persist(false);
 export const lastSaveFailed = () => saveFailed;
 // Each savings entry keeps the amounts it had over time (one per day, the last one counts) for the Savings chart
 function noteHoldingAmounts() {
@@ -133,24 +236,90 @@ export function profiles() {
     return { id, name: id === State.id ? currentName() : (s.ProfileName || T("Demo User")), current: id === State.id };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
-export function switchTo(id) { save(); const idx = readIndex(); idx.current = id; writeIndex(idx); loadCurrent(); }
+/** The index, repaired first if it is damaged or missing (so that a change never writes a one-profile index over the others). */
+function goodIndex() { if (inspectIndex().state !== "ok") loadCurrent(); return readIndex(); }
+export function switchTo(id) { save(); const idx = goodIndex(); idx.current = id; const ok = writeIndex(idx); loadCurrent(); return ok; }
+/** Create a profile (from `data`, or empty) and open it. False, with nothing changed, when it could not be stored and read back. */
 export function createProfile(name, data) {
   save();
-  const idx = readIndex(); const id = uuid();
+  const idx = goodIndex(); const id = uuid();
   const d = normalise(data || newData());
   if (!data) { d.Settings.Language = State.data.Settings.Language; d.Settings.Design = State.data.Settings.Design; }
   d.Settings.ProfileName = name;
-  store.set("mc-p:" + id, JSON.stringify(d));
-  idx.ids.push(id); idx.current = id; writeIndex(idx); loadCurrent();
+  const json = JSON.stringify(d);
+  if (!store.set("mc-p:" + id, json) || store.get("mc-p:" + id) !== json) { store.remove("mc-p:" + id); saveFailed = true; return false; }
+  idx.ids.push(id); idx.current = id;
+  if (!writeIndex(idx)) { store.remove("mc-p:" + id); saveFailed = true; return false; }
+  loadCurrent(); return true;
 }
+/** Delete a profile. An unreadable record is kept first as a recovery copy; if that is impossible nothing is deleted (false). */
 export function deleteProfile(id) {
-  const idx = readIndex();
+  const rec = readStoredProfile(id);
+  if ((rec.kind === "unreadable" || rec.kind === "invalid") && !keepCopy(id, "deleted", rec.raw)) return false;
+  const idx = goodIndex();
   idx.ids = idx.ids.filter(x => x !== id);
   store.remove("mc-p:" + id); store.remove("mc-pic:" + id); store.remove("mc-filekey:" + id); store.remove("mc-bio:" + id); store.remove("mc-backup:" + id); store.remove("mc-backup-later:" + id);
   if (idx.current === id) idx.current = idx.ids[0] || "";
-  writeIndex(idx); loadCurrent();
+  writeIndex(idx); loadCurrent(); return true;
 }
-export function replaceData(d) { const name = State.data.Settings.ProfileName; State.data = normalise(d); if (!State.data.Settings.ProfileName) State.data.Settings.ProfileName = name; save(); }
+
+// ---------- recovery: what the user can do when a profile cannot be read, and replacing stored data safely ----------
+/** Recovery copies kept in this browser, newest first: { key, id, at, kind ("unreadable" | "replaced" | "deleted" | "damaged"), size }. */
+export function recoveryCopies() {
+  return (store.keys() || []).filter(k => k.startsWith(RECOVERY)).map(key => {
+    const [id, at, kind] = key.slice(RECOVERY.length).split(":");
+    return { key, id, at: +at || 0, kind: kind || "", size: (store.get(key) || "").length };
+  }).sort((a, b) => b.at - a.at);
+}
+export const readRecoveryCopy = key => (key.startsWith(RECOVERY) ? store.get(key) : null);
+/** The profile data held in a recovery copy, or null when the copy is not a readable profile. */
+export function recoveryCopyData(key) {
+  const raw = readRecoveryCopy(key); if (raw === null) return null;
+  try { const d = JSON.parse(raw); return looksLikeProfile(d) ? d : null; } catch { return null; }
+}
+/**
+ * Replace the stored data of the current profile (restoring a file or a recovery copy, or starting empty after a failed load).
+ * Order: (1) validate (the caller has), (2) keep a copy of what is stored now and read it back, (3) write, (4) read the write back.
+ * Anything wrong before the write leaves the stored data untouched; a failed write puts the previous text back.
+ * Returns { ok: true, copy } or { ok: false, error: "no-profile" | "storage" | "recovery-copy" | "write" | "verify", copy }.
+ */
+export function replaceData(d) {
+  const id = State.id, key = "mc-p:" + id;
+  if (!id) return { ok: false, error: "no-profile" };
+  const incoming = normalise(d);
+  if (!incoming.Settings.ProfileName) incoming.Settings.ProfileName = State.data.Settings.ProfileName;
+  const json = JSON.stringify(incoming);
+  if (!State.recovery) save();                                       // what is on screen goes to storage first (this can also discover that storage was damaged meanwhile)
+  let raw;
+  if (State.recovery) { if (State.recovery.kind === "storage") return { ok: false, error: "storage" }; raw = State.recovery.raw; }
+  else { const r = store.read(key); if (!r.ok) return { ok: false, error: "storage" }; raw = r.value; }
+  let copy = null;
+  if (raw !== null && raw !== undefined) {
+    copy = keepCopy(id, State.recovery ? "unreadable" : "replaced", raw);
+    if (!copy) return { ok: false, error: "recovery-copy" };         // nothing was changed
+  }
+  const undo = () => { if (raw !== null && raw !== undefined) store.set(key, raw); else store.remove(key); };
+  if (!store.set(key, json)) { undo(); return { ok: false, error: "write", copy }; }
+  if (store.get(key) !== json) { undo(); return { ok: false, error: "verify", copy }; }
+  State.recovery = null; State.data = incoming; lastKnown.set(id, json); saveFailed = false;
+  // keep only the newest few copies of replaced data (copies of unreadable or deleted data are never removed automatically)
+  recoveryCopies().filter(c => c.id === id && c.kind === "replaced").slice(KEEP_REPLACED_COPIES).forEach(c => store.remove(c.key));
+  try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ }
+  return { ok: true, copy };
+}
+/** After a failed load: an empty profile with the same language, theme and name (the unreadable text is kept as a recovery copy). */
+export function startEmptyProfile() {
+  const d = newData(), s = State.data.Settings;
+  Object.assign(d.Settings, { Language: s.Language, Design: s.Design, ProfileName: s.ProfileName });
+  return replaceData(d);
+}
+/** Put a recovery copy back as the current profile (what is stored now is kept as a recovery copy first). */
+export function restoreFromCopy(key) {
+  const d = recoveryCopyData(key); if (!d) return { ok: false, error: "unreadable-copy" };
+  return replaceData(d);
+}
+/** Write what is on screen to storage after "changed" recovery (the stored text that was found is kept as a recovery copy). */
+export const keepScreenData = () => replaceData(State.data);
 
 export const picture = () => store.get("mc-pic:" + State.id);
 export const setPicture = url => url ? store.set("mc-pic:" + State.id, url) : store.remove("mc-pic:" + State.id);
