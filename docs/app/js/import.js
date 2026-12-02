@@ -100,6 +100,7 @@ export async function smartImport(fileObj = null) {
   try { file = Csv.parse(raw); }
   catch (e) { await alertBox(T("Import bank statement"), T("The file could not be read: {0}", e.message)); return; }
   if (!file.rows.length) { await alertBox(T("Import bank statement"), T("No transactions found in this file. Please choose the CSV export of your account history.")); return; }
+  if (file.warning === "unbalanced-quote") await alertBox(T("Import bank statement"), T("A quotation mark in this file is never closed. Each line was read as one row; check the entries before you import them."));
   let { kind } = statementKind(file, fileObj.name);
   if (kind === "unsure") kind = await askKind(fileObj.name);
   if (!kind) return;

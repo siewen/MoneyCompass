@@ -1,7 +1,7 @@
 // MoneyCompass web: the window, the tabs and starting up.
 import "./glossary.js";
 import "./alive.js";
-import { store, T, State, loadCurrent, license, moduleOn, MODULES, lang, currentName, save, lastSaveFailed, summary, fmtDate, changedSinceFile, LANGS, duePromos } from "./core.js";
+import { store, T, State, startStorage, reloadCurrent, saveStatus, storageReady, hasUnsavedChanges, flush, license, moduleOn, MODULES, lang, currentName, save, lastSaveFailed, summary, fmtDate, changedSinceFile, LANGS, duePromos } from "./core.js";
 import { esc, popup, toast } from "./ui.js";
 import { Calc, pln, restoreFromBin, binLabel, categoryLabel, today, addDays } from "./core.js";
 import { startLock, lock, hasPin } from "./lock.js";
@@ -28,7 +28,7 @@ import { Investments } from "./investments.js";
 import { promoReminder } from "./advice.js";
 import { advisorPanelHtml } from "./assessment.js";
 import { startDemo, leaveDemo, isDemo } from "./demo.js";
-import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery } from "./dialogs.js";
+import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery, openConflict } from "./dialogs.js";
 
 const ACCENT = { overview: "#0F766E", optcenter: "#0891B2", networth: "#7C3AED", income: "#1D4ED8", expenses: "#C2410C", emergency: "#B45309", portfolio: "#15803D", goals: "#0E7490", loans: "#BE123C", budget: "#4338CA", calendar: "#0369A1", taxes: "#0F766E", investments: "#CA8A04", reports: "#0E7490", savings: "#7E22CE" };
 const MODULE_PAGES = { goals: Goals, loans: Loans, budget: Budget, calendar: Calendar, taxes: Taxes, investments: Investments };
@@ -121,6 +121,7 @@ function buildShell() {
       <label class="tb-search">${I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}<input type="search" id="tb-search" placeholder="${esc(T("Search transactions, categories, goals…"))}" autocomplete="off"></label>
       <button class="tb-btn" data-act="import" title="${esc(T("Import a bank statement (CSV) – current or savings account. You can also drop the file onto the app."))}">${I('<path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Import"))}${license.isPro ? "" : " 🔒"}</span></button>
       <button class="tb-btn" data-act="export" title="${esc(T("Export"))}">${I('<path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Export"))}</span></button>
+      <button class="tb-save" id="tb-save" data-act="savestate" role="status" aria-live="polite"></button>
       <button class="tb-bell" data-act="bell" title="${esc(T("Notifications"))}" aria-label="${esc(T("Notifications"))}">${I('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21h4"/>')}<span class="bell-n" id="bell-n" hidden></span></button>
       <button class="me-row profile-btn" data-act="me" title="${esc(T("Profile: {0}", currentName()))}">${avatar(36)}
         <span class="me-text"><b>${esc(currentName())}</b><small class="me-badge ${license.isPro ? "pro" : "demo"}">${esc(license.isPro ? T("Pro Plan") : T("Demo"))}</small></span>
@@ -141,12 +142,12 @@ function buildShell() {
     b.addEventListener("dragleave", () => b.classList.remove("drop-tab"));
     b.addEventListener("drop", e => { const r = e.dataTransfer.getData("text/mc-tab"); b.classList.remove("drop-tab"); if (r) { e.preventDefault(); e.stopPropagation(); moveTab(r, b.dataset.tab); } });
   });
-  const acts = { import: () => openImportCenter(), options: () => openOptions(), add: addTransaction, bell: bellMenu, delete: openDelete, export: openExport, profile: openProfile, install, exit: closeApp, lang: () => openLanguage(), data: dataMenu, side: toggleSide, me: meMenu };
+  const acts = { savestate: explainSaveState, import: () => openImportCenter(), options: () => openOptions(), add: addTransaction, bell: bellMenu, delete: openDelete, export: openExport, profile: openProfile, install, exit: closeApp, lang: () => openLanguage(), data: dataMenu, side: toggleSide, me: meMenu };
   document.querySelectorAll("[data-act]:not(.help-fab)").forEach(b => b.onclick = ev => { ev.preventDefault(); acts[b.dataset.act](); });
   document.querySelectorAll("[data-nav]").forEach(b => b.onclick = () => App.go(b.dataset.nav));
   const sb = document.getElementById("tb-search");
   if (sb) sb.onkeydown = e => { if (e.key !== "Enter" || !sb.value.trim()) return; setSearch(sb.value.trim()); if (current === "expenses") App.refresh(); else App.go("expenses"); sb.blur(); };
-  updateBell();
+  updateBell(); drawSaveState();
   setupHelpButton();
   // Another profile now? Read its backup state; otherwise only draw the bar again
   if (shellProfile !== State.id) { shellProfile = State.id; backupProfileChanged(); } else drawBackupBar(saveProfileFile);
@@ -172,6 +173,8 @@ function notices() {
   const out = [], d = State.data;
   for (const x of duePromos(d)) out.push({ i: "⏰", t: x.p.ended ? T("The promotion at {0} ended on {1}", x.h.Name, fmtDate(x.p.end)) : T("The promotion at {0} ends in {1} days", x.h.Name, x.p.daysLeft), go: "portfolio" });
   const b = backupInfo();
+  if (State.conflict) out.push({ i: "⚠️", t: T("Two versions of this profile: choose which one to keep."), act: "conflict" });
+  if (saveStatus() === "failed") out.push({ i: "⚠️", t: T("Your latest changes are not saved yet. MoneyCompass keeps trying."), act: "savestate" });
   if (State.recovery) out.push({ i: "⚠️", t: State.recovery.kind === "stale" ? T("This profile has stored data that this window did not load (it could not be read when the window opened, or another window changed it). Nothing was overwritten, and saving is paused. Reload the page to continue with the stored data.") : T("The saved data of this profile could not be read. Saving is paused until you recover it."), act: "recovery" });
   if (b.status === "paused" || b.status === "error") out.push({ i: "🛡️", t: T(b.status === "paused" ? "Automatic backup is waiting for your browser's permission." : "The automatic backup could not be written."), act: "options" });
   if (moduleOn("budget")) for (const bu of (d.Budgets || []).filter(x => x.MonthlyLimit > 0)) {
@@ -200,7 +203,7 @@ function bellMenu() {
   const close = () => { shield.remove(); menu.remove(); updateBell(); };
   shield.onclick = close;
   menu.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const n = b.dataset.n === "news" ? { act: "news" } : list[+b.dataset.n]; close();
-    if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "recovery") openRecovery(); else if (n.act === "news") openNews(true); });
+    if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "recovery") openRecovery(); else if (n.act === "conflict") openConflict(); else if (n.act === "savestate") explainSaveState(); else if (n.act === "news") openNews(true); });
   menu.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { const e = restoreFromBin(b.dataset.undo); if (e) { toast(T("Restored: {0}.", binLabel(e).name)); App.refresh(); } close(); updateBell(); });
 }
 const bellSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("mc-bell-seen") || "[]")); } catch { return new Set(); } };
@@ -481,8 +484,8 @@ function savedThenClose() {
 }
 
 let closing = false;
-function finishClose(fileSaved) {
-  save();
+async function finishClose(fileSaved) {
+  save(); await flush();
   closing = true;
   const tryClose = () => { try { window.close(); } catch { /* not allowed */ } try { window.open("", "_self").close(); } catch { /* not allowed */ } };
   tryClose();
@@ -551,12 +554,13 @@ function render() {
   }
   const el = document.getElementById("page");
   const y = window.scrollY;
+  if (blockedView(el)) return;
   page.render(el);
   const ADV_PAGE = { portfolio: "savings", loans: "debt", emergency: "safety", networth: "wealth", investments: "investment", budget: "goal" };   // the advisor that speaks at the top of the page
   if (ADV_PAGE[page.route]) { try { el.insertAdjacentHTML("afterbegin", advisorPanelHtml(ADV_PAGE[page.route])); } catch (e) { console.warn(e); } }
   if (isDemo()) el.insertAdjacentHTML("afterbegin", `<div class="demo-bar"><b>🧪 ${esc(T("Demo profile"))}</b><span>${esc(T("Made-up numbers to show how MoneyCompass advises you. Your own data is not touched."))}</span><button class="sv-btn" data-leave-demo>${esc(T("Start with my own data"))} →</button></div>`);
-  el.querySelectorAll("[data-demo]").forEach(b => b.onclick = () => { startDemo(); App.rebuild(); });
-  el.querySelectorAll("[data-leave-demo]").forEach(b => b.onclick = () => { leaveDemo(); App.rebuild(); });
+  el.querySelectorAll("[data-demo]").forEach(b => b.onclick = async () => { await startDemo(); App.rebuild(); });
+  el.querySelectorAll("[data-leave-demo]").forEach(b => b.onclick = async () => { await leaveDemo(); App.rebuild(); });
   el.querySelectorAll("[data-tour]").forEach(b => b.onclick = () => openTour());
   el.querySelectorAll("[data-import-start]").forEach(b => b.onclick = () => smartImport());
   shorten(el);
@@ -586,6 +590,50 @@ function render() {
   try { maybeHint(page.route, { smartImport, startDemo, openSavingsCheck }); } catch (e) { console.warn(e); }
   window.scrollTo(0, y);
   if (lastSaveFailed()) toast(T("Could not save in this browser. Save your profile to a file to keep your data."), "bad");
+}
+
+// ---------- Storage state (MC-DATA-01): what the user sees when the data cannot be used, and whether the latest changes are stored ----------
+/** Why the browser storage cannot be used, in words for the user. */
+function storageProblemText(s) {
+  return ({
+    unsupported: T("This browser does not offer the storage MoneyCompass needs. Nothing was changed. Use a current browser in a normal (not private) window."),
+    unavailable: T("The browser does not allow MoneyCompass to store data here (for example in a private window, or with site data turned off). Nothing was changed."),
+    blocked: T("MoneyCompass is open in another tab with an older version, which keeps the storage busy. Close the other MoneyCompass tabs; this page continues by itself."),
+    newer: T("A newer version of MoneyCompass has already updated the storage in this browser. Reload the page to use the newer version; this copy writes nothing."),
+    quota: T("The browser storage is full, so MoneyCompass could not open your data. Nothing was changed. Free some space, then reload the page."),
+    migration: T("Your data could not be moved safely to the new storage, so nothing was moved and nothing was deleted: it is unchanged in this browser. Reload the page to try again."),
+  })[s.reason] || T("The browser storage could not be opened. Nothing was changed. Reload the page; if this continues, restart the browser.");
+}
+/** Instead of a page: an explanation, when there is no data that can be shown (never an empty dashboard as if it were the user's data). True when shown. */
+function blockedView(el) {
+  const s = State.storage, r = State.recovery;
+  let title, text, buttons;
+  if (s.state === "starting" || s.state === "migrating") { title = T("Opening your data…"); text = s.state === "migrating" ? T("MoneyCompass is moving your data to safer storage in this browser. This happens once; nothing is deleted.") : ""; buttons = ""; }
+  else if (!storageReady()) { title = T("Your data is not available right now"); text = storageProblemText(s); buttons = s.reason === "blocked" ? "" : `<button class="btn main" data-bv="reload">${esc(T("Reload the page"))}</button>`; }
+  else if (r && r.kind !== "stale" && r.kind !== "changed") { title = T("Recover your data"); text = r.kind === "storage" ? T("The browser did not let MoneyCompass read its stored data. Nothing was changed, and saving is paused so that nothing is overwritten.") : T("The saved data of this profile could not be read. Nothing was changed or overwritten, and saving is paused for this profile. Your original data is still in this browser."); buttons = `<button class="btn main" data-bv="recovery">${esc(T("Recover…"))}</button>`; }
+  else return false;
+  el.innerHTML = `<div class="storage-block card" role="alert"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<div class="box-buttons">${buttons}</div></div>`;
+  el.querySelector('[data-bv="reload"]')?.addEventListener("click", () => location.reload());
+  el.querySelector('[data-bv="recovery"]')?.addEventListener("click", () => openRecovery());
+  return true;
+}
+const SAVE_STATE = { saved: ["✓", "Saved", ""], unsaved: ["…", "Saving…", ""], saving: ["…", "Saving…", ""], failed: ["!", "Not saved", "bad"], conflict: ["!", "Two versions", "bad"],
+  recovery: ["!", "Saving paused", "bad"], unavailable: ["!", "Storage unavailable", "bad"], starting: ["…", "Opening…", ""] };
+function drawSaveState() {
+  const b = document.getElementById("tb-save"); if (!b) return;
+  const st = saveStatus(), [ic, label, cls] = SAVE_STATE[st] || SAVE_STATE.saved;
+  b.className = "tb-save" + (cls ? " " + cls : ""); b.dataset.state = st;
+  b.innerHTML = `<span aria-hidden="true">${ic}</span><span class="tb-l">${esc(T(label))}</span>`;
+  b.title = T(label);
+}
+function explainSaveState() {
+  const st = saveStatus();
+  if (st === "conflict") return openConflict();
+  if (st === "recovery") return openRecovery();
+  const text = { saved: T("Your changes are stored in this browser."), unsaved: T("Your latest changes are being stored."), saving: T("Your latest changes are being stored."),
+    failed: T("Your latest changes could not be stored by the browser yet. They are still on the screen and MoneyCompass tries again. To be safe, save your profile to a file."),
+    unavailable: storageProblemText(State.storage), starting: T("Opening your data…") }[st];
+  toast(text, st === "failed" || st === "unavailable" ? "bad" : "");
 }
 
 Object.assign(App, {
@@ -621,11 +669,13 @@ function announceLoad() {
     else if (n.code === "unreadable-profiles") say(T("{0} stored profile(s) could not be read. They were left untouched in this browser.", n.ids.length));
     else if (n.code === "index-write-failed") say(T("The repaired list of profiles could not be saved. Your profiles are safe; MoneyCompass will repair the list again next time."));
     else if (n.code === "storage-unavailable") say(T("This browser does not allow MoneyCompass to store data. Save your profile to a file to keep it."));
+    else if (n.code === "migrated") say(T("Your data now uses safer storage in this browser ({0} profile(s)). The copy kept by the previous version stays unchanged.", n.count), "good");
+    else if (n.code === "legacy-changed") say(T("An older version of MoneyCompass changed data after the update. Those changes were not applied; they are kept in Recovery copies (Profile & Security)."));
   }
   if (State.recovery) setTimeout(openRecovery, 400);
 }
 async function start() {
-  loadCurrent();
+  await startStorage();
   await license.load();
   const hash = location.hash.slice(1);
   if (hash) current = hash === "goals" ? "budget" : hash;
@@ -637,8 +687,8 @@ async function start() {
   let wantDemo = false;
   try { wantDemo = isNew && new URLSearchParams(location.search).get("demo") === "1"; } catch { /* ignore */ }
   // Order at start: Terms (once) → Welcome back (continue, load a profile or start fresh) → What's new → guide or promotion reminder
-  const afterTerms = () => welcome(() => {
-    if (wantDemo) { wantDemo = false; try { startDemo(); history.replaceState(null, "", location.pathname + location.hash); App.rebuild(); } catch { /* ignore */ } return; }
+  const afterTerms = () => storageReady() && welcome(() => {
+    if (wantDemo) { wantDemo = false; startDemo().then(() => { history.replaceState(null, "", location.pathname + location.hash); App.rebuild(); }).catch(() => { /* ignore */ }); return; }
     const guideOrPromo = () => { if (shouldShowGuide()) openGuide(); else promoReminder(); };
     const afterNews = () => shouldTour() ? openTour(guideOrPromo) : guideOrPromo();
     if (hasNews(isNew)) openNews(false, () => { if (shouldTour()) openTour(() => { if (shouldShowGuide()) openGuide(); }); else if (shouldShowGuide()) openGuide(); });
@@ -649,8 +699,24 @@ async function start() {
   announceLoad();
   window.addEventListener("mc-recovery", () => { drawBackupBar(saveProfileFile); updateBell(); openRecovery(); });
   // A save that was refused because the browser would not say what is stored (nothing was overwritten): tell the user, at most every 10 seconds
-  let refusedAt = 0;
+  let refusedAt = 0, failedAt = 0, fullShown = false;
   window.addEventListener("mc-save-refused", () => { if (Date.now() - refusedAt < 10000) return; refusedAt = Date.now(); toast(T("Not saved: the browser would not say what is stored, so nothing was overwritten. Your changes are still on the screen; save your profile to a file to be safe."), "bad"); });
+  // MC-DATA-01: every outcome of a save is shown; nothing is overwritten silently
+  const noDialog = () => !document.querySelector(".popup-back.open");
+  window.addEventListener("mc-save-state", drawSaveState);
+  window.addEventListener("mc-save-failed", e => {
+    updateBell(); if (Date.now() - failedAt < 10000) return; failedAt = Date.now();
+    toast(e.detail?.reason === "quota" ? T("Not saved: the browser storage is full. Your changes are still on the screen. Free some space or save your profile to a file.") : T("Not saved: the browser could not store your latest changes. They are still on the screen and MoneyCompass tries again. Save your profile to a file to be safe."), "bad");
+  });
+  window.addEventListener("mc-conflict", () => { buildShell(); openConflict(); });
+  window.addEventListener("mc-merged", () => { if (noDialog()) render(); });
+  window.addEventListener("mc-remote-change", async () => { if (noDialog() && !hasUnsavedChanges() && await reloadCurrent()) buildShell(); });   // otherwise the next save merges
+  window.addEventListener("mc-profiles-changed", () => { if (noDialog()) buildShell(); });
+  window.addEventListener("mc-profile-gone", () => { buildShell(); toast(T("This profile was deleted in another window. Another profile is open now; the deleted one is kept in Recovery copies (Profile & Security)."), "bad"); });
+  window.addEventListener("mc-storage", () => buildShell());
+  window.addEventListener("mc-storage-nearly-full", () => { if (fullShown) return; fullShown = true; toast(T("The browser storage for MoneyCompass is nearly full. Save your profile to a file and remove recovery copies you no longer need."), "bad"); });
+  window.addEventListener("mc-db-ready", async () => { await startStorage(); buildShell(); announceLoad(); });   // the other tab that blocked the storage was closed
+  window.addEventListener("mc-db-lost", e => { if (e.detail?.reason === "versionchange") toast(T("MoneyCompass was updated in another tab. Reload this page to continue; your stored data is safe."), "bad"); });
   // With a PIN the lock screen comes first
   if (hasPin()) lock(() => termsGate(afterTerms)); else termsGate(afterTerms);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
@@ -661,11 +727,19 @@ async function start() {
   // Closed with the X of the window or tab: a page can't show its own box there, only the browser's
   // "Leave?" question – asked when there are changes that are not in a profile file yet
   window.addEventListener("beforeunload", e => {
-    save();
+    const pending = hasUnsavedChanges() || lastSaveFailed();     // the browser storage is asynchronous: changes still on their way are worth a question
+    if (pending) save();
     const c = State.data.Settings.CloseChoice || "";
+    if (pending && storageReady()) { e.preventDefault(); e.returnValue = ""; return; }
     if (closing || !license.isPro || c === "without" || c === "none" || !changedSinceFile()) return;
     e.preventDefault(); e.returnValue = "";
   });
-  window.addEventListener("storage", e => { if (e.key && e.key.startsWith("mc-")) { loadCurrent(); buildShell(); } });
+  // The financial data is no longer in localStorage, so a change there never reloads the profile (DATA-006). An OLDER MoneyCompass still writing its
+  // records in another tab is reported once; its changes are kept as a recovery copy at the next start (never applied silently).
+  let olderShown = false;
+  window.addEventListener("storage", e => {
+    if (olderShown || !e.key || !(e.key.startsWith("mc-p:") || e.key === "mc-index")) return;
+    olderShown = true; toast(T("An older version of MoneyCompass is open in another tab and changed data there. Those changes are not used here. Close that tab and reload this page."), "bad");
+  });
 }
 start();

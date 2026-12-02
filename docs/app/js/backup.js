@@ -12,8 +12,9 @@
 // another profile already uses is refused (isSameEntry); turning the backup off or deleting the profile cancels what is still pending.
 import { T, State, store, fmtDate, markFileBase, profileExists, readStoredProfile, saveQuiet } from "./core.js";
 import { esc, toast } from "./ui.js";
-import { backupFileText } from "./crypt.js";
+import { backupFileText, needsFilePassword } from "./crypt.js";
 import { App } from "./app.js";
+import { run } from "./db.js";
 
 export const autoSupported = () => typeof window.showSaveFilePicker === "function" && window.isSecureContext;
 const metaKey = id => "mc-backup:" + id, laterKey = id => "mc-backup-later:" + id;
@@ -21,20 +22,12 @@ const meta = (id = State.id) => { try { return JSON.parse(store.get(metaKey(id))
 /** Store (or, with null, remove) the bookkeeping of a profile's backup. True when it was stored as given. */
 const setMeta = (id, m) => { if (!m) { store.remove(metaKey(id)); return true; } const t = JSON.stringify(m); return store.set(metaKey(id), t) && store.get(metaKey(id)) === t; };
 
-// ---------- IndexedDB: one store "handles", key = profile id ----------
-function db() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open("moneycompass", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("handles");
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-}
+// ---------- IndexedDB: the store "handles" of the one MoneyCompass database (db.js), key = profile id ----------
+// (MC-DATA-01: this used to open the database itself at version 1, which fails once the database is at version 2)
 async function idb(mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    try { const t = d.transaction("handles", mode); const q = fn(t.objectStore("handles")); t.oncomplete = () => res(q?.result); t.onerror = t.onabort = () => rej(t.error || new Error("IndexedDB transaction failed")); }
-    catch (e) { rej(e); }
-  });
+  const r = await run(["handles"], mode, t => { const q = fn(t.objectStore("handles")); return () => q?.result; });
+  if (!r.ok) throw r.error || new Error("IndexedDB transaction failed: " + (r.reason || ""));
+  return r.value;
 }
 /** The stored link to the backup file of a profile: { ok: true, handle } (handle null: the store answered and holds none) or { ok: false } (the store did not answer). */
 const lookupHandle = id => idb("readonly", s => s.get(id)).then(h => ({ ok: true, handle: h || null }), error => ({ ok: false, handle: null, error }));
@@ -42,14 +35,13 @@ const putHandle = (id, h) => idb("readwrite", s => s.put(h, id));
 const delHandle = id => idb("readwrite", s => s.delete(id)).then(() => true, () => false);
 /** Every stored link: [{ id, handle }]. Rejects when the store does not answer. */
 async function allHandles() {
-  const d = await db();
-  return new Promise((res, rej) => {
-    try {
-      const t = d.transaction("handles", "readonly"), out = [], q = t.objectStore("handles").openCursor();
-      q.onsuccess = () => { const c = q.result; if (c) { out.push({ id: c.key, handle: c.value }); c.continue(); } };
-      t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error || new Error("IndexedDB transaction failed"));
-    } catch (e) { rej(e); }
+  const r = await run(["handles"], "readonly", t => {
+    const out = [], q = t.objectStore("handles").openCursor();
+    q.onsuccess = () => { const c = q.result; if (c) { out.push({ id: c.key, handle: c.value }); c.continue(); } };
+    return () => out;
   });
+  if (!r.ok) throw r.error || new Error("IndexedDB transaction failed");
+  return r.value;
 }
 
 // ---------- state, one entry per profile ----------
@@ -64,7 +56,7 @@ const RETRY_AFTER = [30000, 120000, 600000];   // automatic retries after the 1s
 /** Automatic backup of the current profile: { status, file, at (last successful backup), failure, failures }. */
 export function backupInfo() {
   const id = State.id, s = stateOf(id), m = meta(id), at = s.at && (!m?.at || s.at > m.at) ? s.at : (m?.at || "");
-  return { status: s.status, file: m?.file || "", at, failure: s.fail?.kind || "", failures: s.fail?.count || 0 };
+  return { status: s.status, file: m?.file || "", at, failure: s.fail?.kind || "", failures: s.fail?.count || 0, why: s.why || "" };
 }
 
 // What can go wrong besides the file itself
@@ -72,6 +64,8 @@ class Skip extends Error {}          // nothing to write for this profile (it is
 class StoreFailed extends Error {}   // the browser's store of file handles (IndexedDB) did not answer: the settings are unknown, not gone
 class NoHandle extends Error {}      // the store answered: it holds no link to a backup file for this profile
 class Shared extends Error { constructor(other) { super("shared"); this.other = other; } }   // another profile uses the same file: { id, unverified }
+class NeedsPassword extends Error {}  // the profile is protected and its file password was not entered in this session (MC-DATA-01, DATA-008): never written unprotected
+class LooksEmpty extends Error {}     // the profile is empty but its last backup was not: an empty state is not written over a good backup (MC-DATA-01, DATA-009)
 
 async function refresh(id = State.id) {
   const m = meta(id);
@@ -82,6 +76,7 @@ async function refresh(id = State.id) {
   const h = look.handle;
   let perm; try { perm = await h.queryPermission({ mode: "readwrite" }); } catch { perm = "prompt"; }
   const fail = m.fail || null;
+  if (perm === "granted" && needsFilePassword(id)) { live.set(id, { status: "paused", fail, why: "password" }); return; }
   live.set(id, perm !== "granted" ? { status: "paused", fail } : fail ? { status: "error", fail } : { status: "on", fail: null });
   if (perm === "granted" && fail) retryLater(id, fail.count);   // a failure that was still open when the app was closed: try again now
 }
@@ -100,16 +95,17 @@ const retryLater = (id, count) => { if (count >= 1 && count <= RETRY_AFTER.lengt
 const epochs = new Map(), epochOf = id => epochs.get(id) || 0, endPending = id => { epochs.set(id, epochOf(id) + 1); clearTimeout(timers.get(id)); timers.delete(id); };
 
 /** The data of profile `id` right now: the live data when it is the current profile, otherwise what is stored (switching saves first). */
-function snapshotOf(id) {
+async function snapshotOf(id) {
   if (State.id === id) return State.recovery ? null : State.data;
-  const r = readStoredProfile(id); return r.kind === "ok" ? r.data : null;
+  const r = await readStoredProfile(id); return r.kind === "ok" ? r.data : null;
 }
 /** Does another profile use the same file? null, or { id, unverified }. Two files with the same NAME are different files; only the same entry counts.
  *  When the comparison itself fails, the same name is taken as "possibly the same" and refused (a different name cannot be the same file). */
 async function sharedWith(id, h) {
   let all; try { all = await allHandles(); } catch { throw new StoreFailed(); }
   for (const o of all) {
-    if (o.id === id || !o.handle || !profileExists(o.id)) continue;
+    if (o.id === id || !o.handle) continue;
+    if (!profileExists(o.id) && (await readStoredProfile(o.id)).kind === "missing") continue;   // a profile created in another window counts too; only a deleted one does not
     try { if (await h.isSameEntry(o.handle)) return { id: o.id, unverified: false }; }
     catch { if (o.handle.name === h.name) return { id: o.id, unverified: true }; }
   }
@@ -123,18 +119,21 @@ function markSaved(id, at) { if (State.id === id && !State.recovery) { State.dat
  * Returns the time of the backup, or null when it no longer applies (the profile was deleted, or the backup was turned off meanwhile: no bookkeeping is made then).
  * `bookkeeping: false` leaves the bookkeeping to the caller (setting up the file: the settings change only when everything worked).
  */
-async function writeOnce(id, h, { stale = () => false, bookkeeping = true } = {}) {
+async function writeOnce(id, h, { stale = () => false, bookkeeping = true, allowEmpty = false } = {}) {
   if (!profileExists(id)) throw new Skip("the profile was deleted");
   const other = await sharedWith(id, h); if (other) throw new Shared(other);   // never write into a file another profile backs up to
-  const data = snapshotOf(id); if (!data) throw new Skip("the profile cannot be read");
+  const data = await snapshotOf(id); if (!data) throw new Skip("the profile cannot be read");
+  const count = reminderEntries(data), before = meta(id);
+  if (count === 0 && before?.n > 0 && !allowEmpty) throw new LooksEmpty();
   const text = await backupFileText(data, id);          // data, password key and id are fixed here, before any further await
+  if (text === null) throw new NeedsPassword();
   if (stale()) throw new Skip("the backup was turned off");
   const w = await h.createWritable();
   if (stale()) { try { await w.abort(); } catch { /* nothing to undo */ } throw new Skip("the backup was turned off"); }
   try { await w.write(text); await w.close(); } catch (e) { try { await w.abort(); } catch { /* already closed */ } throw e; }
   if (!profileExists(id) || stale()) return null;        // deleted or turned off while writing: don't recreate its bookkeeping
   const at = stamp();
-  if (bookkeeping) { setMeta(id, { file: h.name, at }); markSaved(id, at); }   // (when only the bookkeeping cannot be stored, the file IS written: the in-memory state says so)
+  if (bookkeeping) { setMeta(id, { file: h.name, at, n: count }); markSaved(id, at); }   // (when only the bookkeeping cannot be stored, the file IS written: the in-memory state says so)
   return at;
 }
 function failureKind(e) {
@@ -182,18 +181,23 @@ function runBackup(id, { interactive = false } = {}) {
     } catch (e) {
       if (e instanceof Skip) return "skipped";
       if (stale()) return "off";
+      if (e instanceof NeedsPassword) { live.set(id, { status: "paused", fail: stateOf(id).fail, at: stateOf(id).at, why: "password" }); return "paused"; }
+      if (e instanceof LooksEmpty) { live.set(id, { status: "paused", fail: stateOf(id).fail, at: stateOf(id).at, why: "empty" }); return "paused"; }
       noteFailure(id, e); return stateOf(id).status === "paused" ? "paused" : "error";
     } finally { onChange(); }
   });
 }
 
 /** The text for "this file is used by another profile" (the user picked it, or an older setup already shared it). */
-function sharedRefusal(other) {
-  const r = readStoredProfile(other.id), name = r.kind === "ok" ? (r.data.Settings.ProfileName || "") : "";
+async function sharedRefusal(other) {
+  const r = await readStoredProfile(other.id), name = r.kind === "ok" ? (r.data.Settings.ProfileName || "") : "";
   return other.unverified
     ? T("MoneyCompass could not check whether this file is already the backup file of another profile, so it was not used. Choose a different file for this profile.")
     : T("This file is already the backup file of the profile \"{0}\". Choose a different file for this profile, so that neither backup overwrites the other.", name || T("another profile"));
 }
+/** Setting up a backup file in two windows at the same moment: the check "is this file another profile's?" and storing the link happen under one
+ *  browser-wide lock where the browser offers Web Locks (MC-DATA-01). Without it, the check is repeated after the link was stored (see below). */
+const destLock = fn => { try { if (globalThis.navigator?.locks?.request) return navigator.locks.request("mc-backup-dest", fn); } catch { /* no Web Locks */ } return fn(); };
 /** Pick the backup file (needs a click). True when the backup is on. Nothing changes unless the file, the link to it and the bookkeeping were all stored. */
 export async function chooseBackupFile() {
   if (!autoSupported() || State.recovery) return false;
@@ -203,26 +207,28 @@ export async function chooseBackupFile() {
     h = await window.showSaveFilePicker({ suggestedName: `MoneyCompass-${name.replace(/[^\p{L}\p{N} _-]/gu, "")}-backup.mcbak`,
       startIn: "documents", types: [{ description: "MoneyCompass backup", accept: { "application/octet-stream": [".mcbak"] } }] });
   } catch { return false; }  // cancelled
-  const ok = await enqueue(id, async () => {
+  const ok = await enqueue(id, () => destLock(async () => {
     const gen = epochOf(id), stale = () => epochOf(id) !== gen;
     const before = await lookupHandle(id);                  // what is set up now, so that a setup that fails halfway can put it back
     if (!before.ok) { toast(failureText("handlestore", lastGood({ at: meta(id)?.at })), "bad"); return false; }
     try {
-      const at = await writeOnce(id, h, { stale, bookkeeping: false });
+      const at = await writeOnce(id, h, { stale, bookkeeping: false, allowEmpty: true });
       if (at === null) return false;
       try { await putHandle(id, h); } catch { throw new StoreFailed(); }
-      if (!setMeta(id, { file: h.name, at })) {              // the link was stored but the settings were not: undo the link
+      const late = await sharedWith(id, h).catch(() => null);         // another window linked the same file meanwhile (possible only without Web Locks)
+      if (late) { if (before.handle) await putHandle(id, before.handle).catch(() => {}); else await delHandle(id).catch(() => {}); throw new Shared(late); }
+      if (!setMeta(id, { file: h.name, at, n: reminderEntries(await snapshotOf(id) || {}) })) {              // the link was stored but the settings were not: undo the link
         if (before.handle) await putHandle(id, before.handle).catch(() => {}); else await delHandle(id);
         throw new Error("the backup settings could not be stored");
       }
       markSaved(id, at);
       live.set(id, { status: "on", fail: null, at }); store.remove(laterKey(id)); return true;
     } catch (e) {
-      if (e instanceof Shared) { toast(sharedRefusal(e.other), "bad"); return false; }   // refused: nothing was changed, nothing is reported as failed
+      if (e instanceof Shared) { toast(await sharedRefusal(e.other), "bad"); return false; }   // refused: nothing was changed, nothing is reported as failed
       if (!(e instanceof Skip)) noteFailure(id, e);
       return false;
     }
-  });
+  }));
   onChange(); return ok;
 }
 /** Ask again for permission after a browser restart, or try again after a failure (needs a click). */
@@ -242,13 +248,17 @@ export function forgetBackup(id) { endPending(id); live.delete(id); delHandle(id
 export function backupSoon(id = State.id) {
   if (!id || (id === State.id && State.recovery)) return;
   const s = stateOf(id);
-  if (s.status !== "on" && s.status !== "error") return;   // off = not set up; paused = waiting for the user's permission
+  // a pause for the file password ends when it was entered; a pause for an empty profile ends when the profile has entries again
+  const resumable = s.status === "paused" && ((s.why === "password" && !needsFilePassword(id)) || (s.why === "empty" && id === State.id && reminderEntries() > 0));
+  if (s.status !== "on" && s.status !== "error" && !resumable) return;   // off = not set up; paused = waiting for the user's permission
   if (s.fail?.kind === "nohandle") return;                  // nothing to write into until the file is chosen again
   schedule(id, (s.fail?.count || 0) >= RETRY_AFTER.length ? 60000 : 3000);   // many failures in a row: at most one attempt a minute
 }
 
 // ---------- the reminder bar (top of the page) ----------
-const entries = () => { const d = State.data; return ["Expenses", "Received", "Income", "Holdings", "Loans", "Recurring", "Offers", "Goals"].reduce((n, k) => n + (Array.isArray(d[k]) ? d[k].length : 0), 0); };
+/** How many entries the reminder counts (exported for the regression test of DATA-012: the collection is "Incomes", not "Income"). */
+export const reminderEntries = (d = State.data) => ["Expenses", "Received", "Incomes", "Holdings", "Loans", "Recurring", "Offers", "Goals"].reduce((n, k) => n + (Array.isArray(d[k]) ? d[k].length : 0), 0);
+const entries = () => reminderEntries();
 const daysSince = iso => iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : Infinity;
 const later = () => { const l = store.get(laterKey(State.id)); return l && daysSince(l) < 7; };
 const lastGood = b => b.at ? fmtDate(b.at) + " " + b.at.slice(11, 16) : T("none yet");
@@ -265,6 +275,8 @@ function barContent(saveFile) {
   const b = backupInfo();
   // The backup is set up, but after a restart the browser asks once more for permission to write the file.
   // In its question, "Allow on every visit" makes this permanent (Chrome and Edge, installed app).
+  if (b.status === "paused" && b.why === "password") return { text: "🔒 " + T("Backup protection requires your password. The automatic backup is paused until you enter it (MoneyCompass keeps it only until you close it)."), btn: T("Enter password…"), act: async () => (await App.askFilePassword?.()) && resumeBackup() };
+  if (b.status === "paused" && b.why === "empty") return { text: "⚠️ " + T("This profile is empty, but its backup file holds entries. The backup was not overwritten. If you really want to back up the empty profile, choose the file again."), btn: T("Choose the file again"), act: chooseBackupFile };
   if (b.status === "paused") return { text: "🛡️ " + T("Automatic backup is on, but your browser needs your permission again after a restart. Click Allow and choose \"Allow on every visit\" – then it won't ask again."), btn: T("Allow"), act: resumeBackup };
   if (b.status === "error") return { text: "⚠️ " + failureText(b.failure, lastGood(b)), btn: T("Try again"), act: resumeBackup, alt: { btn: T("Choose the file again"), act: chooseBackupFile } };
   if (b.status === "on" || later() || entries() < 10) return null;
@@ -301,6 +313,8 @@ export async function backupProfileChanged() { await refresh(); onChange(); }
 export function backupLine() {
   const b = backupInfo();
   if (b.status === "on") return T("Automatic backup: on · file {0} · last saved {1}", b.file, fmtDate(b.at) + " " + b.at.slice(11, 16));
+  if (b.status === "paused" && b.why === "password") return T("Automatic backup: paused until you enter the file password · file {0}", b.file);
+  if (b.status === "paused" && b.why === "empty") return T("Automatic backup: paused, the profile is empty but the backup file is not · file {0}", b.file);
   if (b.status === "paused") return T("Automatic backup: on, waiting for the browser's permission · file {0}", b.file);
   if (b.status === "error") return (b.failure === "write" || b.failure === "unavailable" ? T("Automatic backup: could not write file {0}", b.file) : T("Automatic backup: needs your attention · file {0}", b.file)) + " · " + T("last successful backup: {0}", lastGood(b));
   return autoSupported() ? T("Automatic backup: off") : T("Automatic backup is not possible in this browser (use Chrome or Edge on a computer). Save your profile regularly.");

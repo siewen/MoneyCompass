@@ -86,7 +86,7 @@ export function openHint(route, ctx) {
     const a = h.acts[+b.dataset.i]; p.close();
     if (a.fn === "import") return ctx.smartImport();
     if (a.fn === "importSavings") return ctx.openSavingsCheck();
-    if (a.fn === "demo") { ctx.startDemo(); App.rebuild(); return; }
+    if (a.fn === "demo") { ctx.startDemo().then(() => App.rebuild()); return; }
     if (a.go) App.go(a.go);
     setTimeout(() => {
       const el = (a.click || a.focus) && document.querySelector("#page " + (a.click || a.focus).replace(/^#page /, ""));

@@ -103,6 +103,7 @@ export async function openSavingsCheck(fileObj = null) {
   try { file = Csv.parse(raw); }
   catch (e) { await alertBox(T("Import bank statement"), T("The file could not be read: {0}", e.message)); return; }
   const { rows, hasBalance } = readRows(file);
+  if (rows.length && file.warning === "unbalanced-quote") await alertBox(T("Import bank statement"), T("A quotation mark in this file is never closed. Each line was read as one row; check the entries before you import them."));
   if (!rows.length) { await alertBox(T("Import bank statement"), T("No transactions found in this file. Please choose the CSV export of your account history.")); return; }
   // Balance at the start: from the bank's balance column, or entered by you
   let opening = hasBalance && rows[0].balance !== null ? Math.round((rows[0].balance - rows[0].amount) * 100) / 100 : 0;

@@ -4,6 +4,8 @@ import { TABLE } from "./lang-table.js";
 import { EXTRA } from "./lang-extra.js";
 import { NEW } from "./lang-new.js";
 import { ADV } from "./lang-advisors.js";
+import { openDb, closeDb, run, getOne, getEntries } from "./db.js";
+import { mergeProfiles } from "./merge.js";
 
 // ---------------------------------------------------------------- storage helpers
 
@@ -63,12 +65,37 @@ export function newData() {
 }
 /** Fills in anything missing (older profile files). */
 export const COLLECTIONS = ["Incomes", "Expenses", "Holdings", "Offers", "Loans", "Goals", "Received", "Transfers", "Categories", "Budgets", "Recurring", "Deleted", "SavingsChecks", "Investments"];
+// MC-DATA-01, DATA-015: JSON.parse makes "__proto__" an ordinary own key; Object.assign would then CHANGE THE PROTOTYPE of the result. Such keys are dropped.
+function dropProtoKeys(v) {
+  if (Array.isArray(v)) { for (const x of v) dropProtoKeys(x); return v; }
+  if (v && typeof v === "object") {
+    if (Object.prototype.hasOwnProperty.call(v, "__proto__")) delete v["__proto__"];
+    for (const k of Object.keys(v)) dropProtoKeys(v[k]);
+  }
+  return v;
+}
+// MC-DATA-01, DATA-010: amounts and rates that arrive as text ("1200.50", "1 200,50") become numbers; values that are not numbers at all become 0, so that
+// no total turns into NaN. Only these money and rate fields are touched (an Id that looks like a number stays text).
+const NUMERIC = new Set(["Amount", "Rate", "RatePercent", "Remaining", "MonthlyPayment", "MonthlyLimit", "Target", "TargetAmount", "Saved", "SavedAmount", "Balance",
+  "Price", "Quantity", "Units", "Fee", "StandardRate", "MaxAmount", "MinAmount", "Principal", "Interest", "Value", "Cost", "Original"]);
+function toNumber(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (typeof v === "string") { const n = Number(v.trim().replace(/[\s ]/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; }
+  return 0;
+}
+function numericFields(e) {
+  if (!e || typeof e !== "object") return;
+  for (const k of Object.keys(e)) if (NUMERIC.has(k) && e[k] !== null && e[k] !== undefined && !(typeof e[k] === "number" && Number.isFinite(e[k]))) e[k] = toNumber(e[k]);
+}
 export function normalise(d) {
   const base = newData();
-  const out = Object.assign(base, d || {});
+  const out = Object.assign(base, dropProtoKeys(d) || {});
   for (const k of COLLECTIONS)
     if (!Array.isArray(out[k])) out[k] = [];
+    else for (const e of out[k]) numericFields(e);
   out.Settings = Object.assign(newSettings(), out.Settings || {});
+  const defaults = newSettings();
+  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number" && typeof out.Settings[k] !== "number") out.Settings[k] = toNumber(out.Settings[k]);
   if (!Array.isArray(out.Settings.Modules)) out.Settings.Modules = [];
   // Savings goals are now part of the Budget plan: whoever used goals gets the Budget plan ("goals" is kept so that older profile files stay compatible)
   if (out.Settings.Modules.includes("goals") && !out.Settings.Modules.includes("budget")) out.Settings.Modules.push("budget");
@@ -99,166 +126,423 @@ export function profileProblem(d) {
   return "";
 }
 
-// ---------------------------------------------------------------- profiles in this browser
+// ---------------------------------------------------------------- profiles in this browser (MC-DATA-01)
 
-// Safety rules (MC-DATA-HF-01):
-//  * A stored profile that cannot be read is never replaced by an empty one. The application enters a recovery state (State.recovery)
-//    in which save() writes nothing until the user explicitly restores a file or a recovery copy, or starts an empty profile.
-//  * Before stored data is replaced by anything else, a copy is kept under "mc-recovery:<id>:<time>:<kind>" and read back; if that fails, nothing is replaced.
-//  * A damaged or missing profile index is rebuilt from the stored profile records. Nothing is deleted; a damaged index is kept as "mc-recovery:index:<time>:damaged".
-const INDEX = "mc-index", RECOVERY = "mc-recovery:", KEEP_REPLACED_COPIES = 3;
+// Storage model (MC-DATA-01; see the audit document 01_STORAGE_MIGRATION_AND_RECOVERY.md):
+//  * IndexedDB (db.js) is the ONE authoritative store of financial data: one record per profile { id, rev, text, savedAt }. "text" is the profile JSON exactly
+//    as written, so a migrated profile is byte-identical to what localStorage held, and a stored text can be compared with what a window last saw.
+//  * Every write is one transaction that first checks the revision this window's data is based on. If another window saved meanwhile, independent
+//    changes are merged (merge.js); a change both made differently is a conflict: nothing is overwritten, this window's version is kept as a recovery copy
+//    in the same transaction, and the user decides. Success is reported only after the transaction has completed.
+//  * localStorage keeps only non-financial preferences, the picture, and the LEGACY records ("mc-p:*", "mc-index", "mc-recovery:*") which the migration
+//    copies once, verifies, and then never writes again: they stay as an identified recovery source (no automatic deletion in MC-DATA-01).
+//  * Nothing that cannot be read is ever replaced by an empty profile; a store that cannot be opened stops all financial writes (State.storage).
+const LEGACY_INDEX = "mc-index", LEGACY_RECOVERY = "mc-recovery:", SCHEMA_VERSION = 2;
+export const KEEP_ROUTINE_COPIES = 5;   // per profile: older routine copies of REPLACED or abandoned data are removed; damaged, conflicting and deleted data never automatically
 
-/** The index and what is wrong with it: state "ok" | "missing" | "damaged" | "error" (the browser refused to answer). */
-function inspectIndex() {
-  const r = store.read(INDEX);
-  if (!r.ok) return { state: "error", raw: null, idx: { current: "", ids: [] } };
-  if (r.value === null) return { state: "missing", raw: null, idx: { current: "", ids: [] } };
-  try {
-    const i = JSON.parse(r.value);
-    if (i && Array.isArray(i.ids)) return { state: "ok", raw: r.value, idx: { current: typeof i.current === "string" ? i.current : "", ids: [...new Set(i.ids.filter(x => typeof x === "string" && x))] } };
-  } catch { /* damaged */ }
-  return { state: "damaged", raw: r.value, idx: { current: "", ids: [] } };
+export const State = { data: newData(), id: "", listeners: [], recovery: null, conflict: null, notices: [], list: [], copyCount: 0, storage: { state: "starting", reason: "" } };
+
+// The open profile in this window
+let rev = 0;              // the revision this window's data is based on (0: no record yet)
+let baseText = null;      // the stored text of that revision (the base of a three-way merge)
+let dirty = false;        // changes in memory that are not committed yet
+let screenBase = "";     // the data on screen when it was last loaded or committed (JSON): a change made in memory without save() still counts as unsaved
+let saving = 0;           // commits in progress
+let queue = Promise.resolve(true);
+let saveFailed = false, retryTimer = null;
+let channel = null;
+const TAB = uuid();
+
+const say = (type, detail) => { try { window.dispatchEvent(detail === undefined ? new Event(type) : new CustomEvent(type, { detail })); } catch { /* not in a browser */ } };
+export const storageReady = () => State.storage.state === "ready";
+const writable = () => storageReady() && !State.recovery && !State.conflict && !!State.id;
+/** "saved" | "unsaved" | "saving" | "failed" | "conflict" | "recovery" | "unavailable" (no usable storage) | "starting". */
+export function saveStatus() {
+  if (State.storage.state === "starting" || State.storage.state === "migrating") return "starting";
+  if (!storageReady()) return "unavailable";
+  if (State.conflict) return "conflict";
+  if (State.recovery) return "recovery";
+  if (saveFailed) return "failed";
+  if (saving) return "saving";
+  return dirty ? "unsaved" : "saved";
 }
-const readIndex = () => inspectIndex().idx;
-/** Write the index and read it back: true only when it is stored as written. */
-function writeIndex(i) { const t = JSON.stringify(i); return store.set(INDEX, t) && store.get(INDEX) === t; }
-export const profileExists = id => !!id && readIndex().ids.includes(id);
+const status = () => say("mc-save-state", saveStatus());
+const snapshot = () => { screenBase = State.id ? JSON.stringify(State.data) : ""; };
+export const hasUnsavedChanges = () => dirty || saving > 0 || (!!State.id && storageReady() && JSON.stringify(State.data) !== screenBase);
+export const lastSaveFailed = () => saveFailed;
 
-export const State = { data: newData(), id: "", listeners: [], recovery: null, notices: [] };
-
-/** What is stored for a profile: kind "ok" (data), "missing" (nothing stored), "unreadable" (not JSON), "invalid" (JSON but not a profile) or "storage" (the browser refused to answer). */
-export function readStoredProfile(id) {
-  const r = store.read("mc-p:" + id);
-  if (!r.ok) return { kind: "storage" };
-  if (r.value === null) return { kind: "missing" };
+const record = (id, r, text) => ({ id, rev: r, text, savedAt: new Date().toISOString() });
+/** A recovery record. status: "routine" (an older version that was replaced on purpose: the oldest are removed beyond KEEP_ROUTINE_COPIES per profile),
+ *  "kept" (a deleted profile: never removed automatically), "unresolved" (damaged, conflicting or unsaved data: never removed automatically). */
+function copyRecord(profileId, reason, text, status) {
+  const c = classify(text);
+  return { rid: uuid(), profileId, at: Date.now(), reason, status, valid: c.kind === "ok", name: c.kind === "ok" ? (c.data.Settings.ProfileName || "") : "", text };
+}
+/** What a stored text is: kind "ok" (with data), "missing", "unreadable" (not JSON) or "invalid" (JSON but not a profile: the strict check). */
+function classify(text) {
+  if (text === null || text === undefined) return { kind: "missing" };
   let parsed;
-  try { parsed = JSON.parse(r.value); } catch { return { kind: "unreadable", raw: r.value }; }
-  if (profileProblem(parsed)) return { kind: "invalid", raw: r.value };       // the same strict check as everywhere: nothing malformed is "repaired" by normalise()
-  try { return { kind: "ok", data: normalise(parsed), raw: r.value }; } catch { return { kind: "invalid", raw: r.value }; }
+  try { parsed = JSON.parse(text); } catch { return { kind: "unreadable", raw: text }; }
+  if (profileProblem(parsed)) return { kind: "invalid", raw: text };     // nothing malformed is "repaired" by normalise()
+  try { return { kind: "ok", data: normalise(parsed), raw: text }; } catch { return { kind: "invalid", raw: text }; }
 }
-// The text this tab last read from or wrote to each profile record (to notice that someone else has changed it since)
-const lastKnown = new Map();
-
-function enterRecovery(id, kind, raw) {
-  State.recovery = { id, kind, raw: raw ?? null };
-  try { window.dispatchEvent(new Event("mc-recovery")); } catch { /* not in a browser */ }
-}
-/** Keep a verified copy of stored text under a recovery key; the key, or null when it could not be kept. */
-function keepCopy(id, kind, raw) {
-  let key = "";
-  for (let at = Date.now(), tries = 0; ; at++, tries++) {          // two copies made in the same millisecond must not share a key: the second would replace the first
-    key = `${RECOVERY}${id}:${at}:${kind}`;
-    const taken = store.read(key);
-    if (!taken.ok || tries > 1000) return null;
-    if (taken.value === null) break;
-  }
-  if (!store.set(key, raw) || store.get(key) !== raw) { store.remove(key); return null; }
-  return key;
+/** What is stored for a profile: { kind: "ok" | "missing" | "unreadable" | "invalid" | "storage", data?, raw?, rev? }. */
+export async function readStoredProfile(id) {
+  const r = await getOne("profiles", id);
+  if (!r.ok) return { kind: "storage", reason: r.reason };
+  if (!r.value) return { kind: "missing", rev: 0 };
+  return { ...classify(r.value.text), rev: r.value.rev | 0 };
 }
 
-/** The list of profiles checked against the stored records ("mc-p:*"), and what it should be: { ids, current, valid, unreadable, dropped, changed }; null when the stored keys cannot be listed.
- *  Valid records the list does not have are added; entries that point to no record are dropped (never when that would leave the list empty: nothing else is stored, so the open profile keeps its id);
- *  unreadable or malformed records are never registered and never touched. Listed ids keep their place and their identity. */
-function planIndex(found) {
-  const keys = store.keys();
-  if (keys === null) return null;
-  const have = new Set(keys.filter(isProfileKey).map(k => k.slice(5)));
-  const listed = found.idx.ids;
-  const valid = [], unreadable = [];
-  for (const id of have) {
-    if (found.state === "ok" && listed.includes(id)) continue;     // a record the readable list already has is looked at when it is opened
-    const r = readStoredProfile(id);
-    if (r.kind === "ok") valid.push({ id, name: r.data.Settings.ProfileName || "" }); else unreadable.push(id);
-  }
-  valid.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const ids = listed.filter(id => have.has(id));                   // (a record that exists but cannot be read right now is still a record)
-  for (const v of valid) if (!ids.includes(v.id)) ids.push(v.id);
-  let dropped = listed.filter(id => !have.has(id));
-  if (!ids.length) { ids.push(...listed); dropped = []; }
-  let current = ids.includes(found.idx.current) ? found.idx.current : "";
-  if (!current) current = ids.find(id => readStoredProfile(id).kind === "ok") || ids[0] || "";
-  const changed = !(found.state === "ok" && listed.length && current && current === found.idx.current && !dropped.length && !valid.length);
-  return { ids, current, valid, unreadable, dropped, changed };
+function enterRecovery(id, kind, raw, r = rev) {
+  State.recovery = { id, kind, raw: raw ?? null, rev: r };
+  status(); say("mc-recovery");
 }
+
+// ---------- start-up ----------
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16) + ":" + s.length; };
 const isProfileKey = k => k.startsWith("mc-p:") && k.length > 5;
 
-/** Store the list planned by planIndex(). Nothing is deleted. A damaged list is only replaced after its text was kept; a repair that could not be stored is reported as failed, never as done. */
-function rebuildIndex(found, plan) {
-  const ids = [...plan.ids]; let current = plan.current, fresh = false;
-  if (!current) { current = uuid(); ids.push(current); fresh = true; }
-  const kept = found.state !== "damaged" || !!keepCopy("index", "damaged", found.raw);
-  if (!kept) State.notices.push({ code: "index-copy-failed" });      // the damaged text stays where it is
-  const written = kept && writeIndex({ current, ids });
-  if (kept && !written) State.notices.push({ code: "index-write-failed" });
-  if (written && (found.state !== "ok" || plan.valid.length)) State.notices.push({ code: "index-rebuilt", recovered: plan.valid.length, state: found.state });
-  if (plan.dropped.length) State.notices.push({ code: "index-stale", ids: plan.dropped });
-  if (plan.unreadable.length) State.notices.push({ code: "unreadable-profiles", ids: plan.unreadable });
-  return { idx: { current, ids }, fresh };
-}
-
-/** The browser can't be read: if it can't be written either there is no storage at all (work in memory, as before); otherwise stop writing. */
-function storageUnreadable(id) {
-  const writable = store.set("mc-probe", "1"); if (writable) store.remove("mc-probe");
-  State.id = id || uuid(); State.data = newData();
-  if (!writable) State.notices.push({ code: "storage-unavailable" }); else enterRecovery(id, "storage", null);
-  markFileBase();
-}
-
-export function loadCurrent() {
-  State.recovery = null; State.notices = [];
-  const found = inspectIndex();
-  if (found.state === "error") return storageUnreadable("");
-  let idx = found.idx, fresh = false;
-  const basic = found.state !== "ok" || !idx.ids.length || !idx.current || !idx.ids.includes(idx.current);
-  const plan = planIndex(found);                                  // the list is also compared with the stored records, not only checked for being well-formed
-  if (plan === null && basic) return storageUnreadable("");       // the list is unusable and the records cannot be listed: nothing may be decided now
-  if (plan && (basic || plan.changed)) { const r = rebuildIndex(found, plan); idx = r.idx; fresh = r.fresh; }
-  State.id = idx.current; lastKnown.delete(State.id);              // nothing is known about this record until it has been read or written in this window
-  if (fresh) { State.data = newData(); save(); markFileBase(); return; }
-  const rec = readStoredProfile(idx.current);
-  if (rec.kind === "ok") { State.data = rec.data; lastKnown.set(idx.current, rec.raw); }
-  else if (rec.kind === "missing") State.data = newData();              // nothing is stored: nothing to protect; the first save creates the record
-  else if (rec.kind === "storage") return storageUnreadable(idx.current);
-  else { State.data = newData(); enterRecovery(idx.current, rec.kind, rec.raw); }   // the stored bytes stay exactly as they are
-  markFileBase();
-}
-let saveFailed = false;
-/**
- * May the stored record of the open profile be written? "" yes; "recovery" no, the record is not what this window knows (recovery was entered);
- * "unreadable" no, the browser refuses to say what is stored (that can pass: nothing is entered, the next save asks again).
- * A write is only allowed over: nothing, or the text this window last read or wrote, or a readable profile that someone else saved meanwhile.
- */
-function writeGate() {
-  const id = State.id; if (!id) return "";
-  const r = store.read("mc-p:" + id);
-  if (!r.ok) return "unreadable";                                  // cannot inspect it: never write blind
-  if (r.value === null || r.value === lastKnown.get(id)) return "";
-  if (!lastKnown.has(id)) { enterRecovery(id, "stale", r.value); return "recovery"; }   // stored data this window never loaded (it could not be read, or it appeared since)
-  let problem = "x"; try { problem = profileProblem(JSON.parse(r.value)); } catch { /* not JSON */ }
-  if (!problem) return "";
-  enterRecovery(id, "changed", r.value); return "recovery";
-}
-function persist(announce) {
-  if (State.recovery) return false;                                // recovery required: nothing is written and nothing is announced as saved
-  const gate = writeGate();
-  if (gate === "recovery") return false;
-  if (gate === "unreadable") {
-    saveFailed = true;
-    if (!State.notices.some(n => n.code === "storage-unavailable")) { try { window.dispatchEvent(new Event("mc-save-refused")); } catch { /* not in a browser */ } }
-    return false;
+/** Everything the older versions kept in localStorage, read without changing anything; null when the browser refuses to answer. */
+function legacySnapshot() {
+  const keys = store.keys(); if (keys === null) return null;
+  const ir = store.read(LEGACY_INDEX); if (!ir.ok) return null;
+  let idx = { current: "", ids: [] }, idxState = ir.value === null ? "missing" : "damaged";
+  if (ir.value !== null) try { const i = JSON.parse(ir.value); if (i && Array.isArray(i.ids)) { idx = { current: typeof i.current === "string" ? i.current : "", ids: [...new Set(i.ids.filter(x => typeof x === "string" && x))] }; idxState = "ok"; } } catch { /* damaged */ }
+  const profiles = new Map(), copies = [];
+  for (const k of keys) {
+    if (!isProfileKey(k) && !k.startsWith(LEGACY_RECOVERY)) continue;
+    const r = store.read(k); if (!r.ok) return null;
+    if (r.value === null) continue;
+    if (isProfileKey(k)) profiles.set(k.slice(5), r.value); else copies.push({ key: k, text: r.value });
   }
-  noteHoldingAmounts();
-  const json = JSON.stringify(State.data);
-  const ok = store.set("mc-p:" + State.id, json);
-  saveFailed = !ok;
-  if (ok) lastKnown.set(State.id, json);
-  if (ok && announce) { try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ } }   // "saved" is only announced when it was
-  return ok;
+  return { idx, idxState, idxRaw: ir.value, profiles, copies };
+}
+/** Which legacy records become which profile records. Ids are kept; nothing is dropped except list entries that point to no record. */
+function planMigration(snap) {
+  const records = [], notices = [], fingerprints = {};
+  const listed = snap.idx.ids.filter(id => snap.profiles.has(id));
+  const unlisted = [...snap.profiles.keys()].filter(id => !listed.includes(id));
+  const nameOf = id => { const c = classify(snap.profiles.get(id)); return c.kind === "ok" ? (c.data.Settings.ProfileName || "") : ""; };
+  unlisted.sort((a, b) => nameOf(a).localeCompare(nameOf(b)) || a.localeCompare(b));
+  const broken = [];
+  for (const id of [...listed, ...unlisted]) {
+    const text = snap.profiles.get(id), kind = classify(text).kind;
+    records.push({ id, text, kind }); fingerprints[id] = fnv(text);
+    if (kind !== "ok") broken.push(id);
+  }
+  const dropped = snap.idx.ids.filter(id => !snap.profiles.has(id));
+  const copies = snap.copies.map(c => {
+    const [id, at, kind] = c.key.slice(LEGACY_RECOVERY.length).split(":");
+    const r = copyRecord(id, kind || "legacy", c.text, kind === "replaced" ? "routine" : "unresolved");
+    return { ...r, rid: "legacy:" + c.key, at: +at || 0, legacyKey: c.key };
+  });
+  if (snap.idxState === "damaged") copies.push({ ...copyRecord("index", "damaged-index", snap.idxRaw, "unresolved"), rid: "legacy:index-text", valid: false });
+  let current = snap.idx.current && snap.profiles.has(snap.idx.current) ? snap.idx.current : "";
+  if (!current) current = (records.find(r => r.kind === "ok") || records[0])?.id || "";
+  if (snap.idxState !== "ok" && records.length) notices.push({ code: "index-rebuilt", recovered: records.length, state: snap.idxState });
+  else if (unlisted.length && snap.idxState === "ok") notices.push({ code: "index-rebuilt", recovered: unlisted.length, state: "ok" });
+  if (dropped.length) notices.push({ code: "index-stale", ids: dropped });
+  if (broken.length) notices.push({ code: "unreadable-profiles", ids: broken });
+  fingerprints["\u0000index"] = snap.idxRaw === null ? "" : fnv(snap.idxRaw);
+  return { records, copies, current, notices, fingerprints };
+}
+/**
+ * Copy the legacy records into IndexedDB. Restartable and idempotent: (1) one transaction clears what an interrupted attempt left and writes every record
+ * exactly as it was stored (text unchanged), with the state "written"; (2) a SEPARATE transaction reads everything back, compares it with the legacy
+ * records, and only then marks the migration "complete" (in the same transaction as that check). Until (2) commits, localStorage stays the source;
+ * after it, IndexedDB is. The legacy records are never changed or deleted.
+ */
+async function migrate() {
+  const s0 = await getOne("meta", "schema");
+  if (!s0.ok) return { ok: false, reason: s0.reason || "error" };
+  if (s0.value?.migration?.state === "complete") return { ok: true, already: true };       // another window finished meanwhile
+  const snap = legacySnapshot();
+  if (!snap) return { ok: false, reason: "legacy-unreadable" };                             // cannot tell what is stored: decide nothing
+  const plan = planMigration(snap), token = uuid(), startedAt = new Date().toISOString();
+  const w = await run(["profiles", "meta", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"), M = t.objectStore("meta"), R = t.objectStore("recovery"); let out = "";
+    const g = M.get("schema");
+    g.onsuccess = () => {
+      if (g.result?.migration?.state === "complete") { out = "already"; return; }
+      const old = R.getAllKeys();
+      old.onsuccess = () => {
+        for (const k of old.result) if (String(k).startsWith("legacy:")) R.delete(k);
+        P.clear();
+        for (const c of plan.copies) R.put(c, c.rid);
+        for (const r of plan.records) P.put({ ...record(r.id, 1, r.text), origin: "legacy" }, r.id);
+        M.put({ version: SCHEMA_VERSION, migration: { state: "written", token, startedAt, count: plan.records.length, fingerprints: plan.fingerprints } }, "schema");
+        out = "written";
+      };
+    };
+    return () => out;
+  });
+  if (!w.ok) return { ok: false, reason: w.reason || "error", step: "write" };
+  if (w.value === "already") return { ok: true, already: true };
+  if (w.value !== "written") return { ok: false, reason: "error", step: "write" };
+  const v = await run(["profiles", "meta"], "readwrite", t => {
+    const P = t.objectStore("profiles"), M = t.objectStore("meta"); let out = { ok: false, why: "" };
+    const all = P.getAll();
+    all.onsuccess = () => {
+      const g = M.get("schema");
+      g.onsuccess = () => {
+        const s = g.result;
+        if (s?.migration?.state === "complete") { out = { ok: true, already: true }; return; }
+        const got = new Map((all.result || []).map(x => [x.id, x]));
+        if (got.size !== plan.records.length) { out = { ok: false, why: `count ${got.size} != ${plan.records.length}` }; return; }
+        for (const r of plan.records) {
+          const x = got.get(r.id);
+          if (!x || x.text !== r.text || x.rev !== 1) { out = { ok: false, why: "record " + r.id }; return; }
+        }
+        if (!s || s.migration?.state !== "written") { out = { ok: false, why: "state" }; return; }
+        M.put({ ...s, migration: { ...s.migration, state: "complete", completedAt: new Date().toISOString(), verified: plan.records.length } }, "schema");
+        if (plan.current) M.put({ id: plan.current }, "active");
+        out = { ok: true };
+      };
+    };
+    return () => out;
+  });
+  if (!v.ok) return { ok: false, reason: v.reason || "error", step: "verify" };
+  if (!v.value?.ok) return { ok: false, reason: "verification-failed", detail: v.value?.why, step: "verify" };
+  return { ok: true, already: !!v.value.already, count: plan.records.length, notices: v.value.already ? [] : plan.notices };
+}
+/** After the migration an OLDER MoneyCompass (an old cached copy in another window) may still write the legacy records. Such a change is never lost and
+ *  never applied silently: it is kept as an unresolved recovery copy (once per change) and reported. */
+async function checkLegacy(schema) {
+  const fp = schema.migration?.fingerprints || {}, snap = legacySnapshot(); if (!snap) return;
+  const changed = [];
+  for (const [id, text] of snap.profiles) if (fp[id] !== fnv(text)) changed.push({ id, text, f: fnv(text) });
+  if (!changed.length) return;
+  const r = await run(["recovery"], "readwrite", t => {
+    const R = t.objectStore("recovery"); let added = 0;
+    for (const c of changed) {
+      const rid = "legacy-changed:" + c.id + ":" + c.f, g = R.get(rid);
+      g.onsuccess = () => { if (!g.result) { R.put({ ...copyRecord(c.id, "legacy-changed", c.text, "unresolved"), rid }, rid); added++; } };
+    }
+    return () => added;
+  });
+  if (r.ok && r.value) State.notices.push({ code: "legacy-changed", ids: changed.map(c => c.id) });
+}
+const withLock = (name, fn) => { try { if (globalThis.navigator?.locks?.request) return navigator.locks.request(name, fn); } catch { /* no Web Locks */ } return fn(); };
+
+async function refreshList() {
+  const r = await run(["profiles", "recovery"], "readonly", t => {
+    const P = t.objectStore("profiles"), k = P.getAllKeys(), v = P.getAll(), n = t.objectStore("recovery").count();
+    return () => ({ entries: (k.result || []).map((key, i) => [key, v.result[i]]), copies: n.result | 0 });
+  });
+  if (!r.ok) return false;
+  State.copyCount = r.value.copies;
+  State.list = r.value.entries.map(([id, x]) => { const c = classify(x.text); return { id, name: c.kind === "ok" ? (c.data.Settings.ProfileName || "") : "", broken: c.kind === "ok" ? "" : c.kind, rev: x.rev | 0 }; });
+  return true;
+}
+function failStorage(reason, detail = "") {
+  State.storage = { state: reason === "blocked" ? "blocked" : "failed", reason, detail };
+  State.id = ""; State.data = newData(); rev = 0; baseText = null; dirty = false;
+  markFileBase(); status(); say("mc-storage", State.storage);
+}
+/**
+ * Open the store, migrate the legacy records if that has not been completed, and open the active profile. Every page load (and a test that simulates
+ * one) starts here. Never shows an empty profile as if it were the user's data when the store cannot be used: State.storage says what is wrong.
+ */
+export async function startStorage() {
+  closeDb(); try { channel?.close(); } catch { /* closed */ } channel = null;
+  queue = Promise.resolve(true); dirty = false; saving = 0; saveFailed = false; rev = 0; baseText = null; clearTimeout(retryTimer);
+  State.recovery = null; State.conflict = null; State.notices = []; State.list = []; State.id = ""; State.data = newData();
+  State.storage = { state: "starting", reason: "" };
+  const o = await openDb();
+  if (!o.ok) return failStorage(o.reason);
+  const s = await getOne("meta", "schema");
+  if (!s.ok) return failStorage(s.reason || "error");
+  if (s.value && s.value.version > SCHEMA_VERSION) return failStorage("newer");
+  if (s.value?.migration?.state !== "complete") {
+    State.storage = { state: "migrating", reason: "" }; say("mc-storage", State.storage);
+    const m = await withLock("mc-migrate", migrate);
+    if (!m.ok) return failStorage("migration", m.reason + (m.detail ? ": " + m.detail : ""));
+    if (!m.already) { State.notices.push(...m.notices); if (m.count) State.notices.push({ code: "migrated", count: m.count }); }
+  } else await checkLegacy(s.value);
+  if (!(await refreshList())) return failStorage("error");
+  const a = await getOne("meta", "active");
+  let id = a.ok ? a.value?.id : "";
+  if (!State.list.some(p => p.id === id)) id = (State.list.find(p => !p.broken) || State.list[0])?.id || "";
+  if (!id) {                                                         // nothing stored at all: the first, empty profile
+    id = uuid();
+    const d = newData(), text = JSON.stringify(d);
+    const c = await run(["profiles", "meta"], "readwrite", t => {     // only when the store is still empty: windows starting together create ONE profile
+      const P = t.objectStore("profiles"), k = P.getAllKeys(); let out = id;
+      k.onsuccess = () => { if (k.result.length) { out = k.result[0]; return; } P.add(record(id, 1, text), id); t.objectStore("meta").put({ id }, "active"); };
+      return () => out;
+    });
+    if (!c.ok) return failStorage(c.reason || "error");
+    id = c.value; await refreshList();
+  }
+  State.storage = { state: "ready", reason: "" };
+  listen();
+  await openProfile(id);
+  say("mc-storage", State.storage);
+}
+/** The profile to open is gone (deleted in another window): open another one, or a new empty one when none is left (MC-DATA-01).
+ *  An empty profile is never shown under the id of a deleted one: its first save would re-create the deleted profile. */
+async function openAnother(gone, announce = true) {
+  await refreshList();
+  let next = (State.list.find(p => p.id !== gone && !p.broken) || State.list.find(p => p.id !== gone))?.id;
+  if (!next) {
+    next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
+    const n = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, JSON.stringify(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+    if (!n.ok) { failStorage(n.reason || "error"); return false; }
+    await refreshList();
+  } else await setActive(next);
+  if (announce) say("mc-profile-gone", { id: gone });
+  return openProfile(next, true);
+}
+async function openProfile(id, fallback = false) {
+  // read FIRST: until the record is here, State.id and State.data still belong together (the previous profile), so nothing can be saved under the wrong id
+  const rec = await readStoredProfile(id);
+  if (rec.kind === "missing" && !fallback) return openAnother(id);
+  State.recovery = null; State.conflict = null; dirty = false; saveFailed = false; State.id = id;
+  if (rec.kind === "ok") { State.data = rec.data; rev = rec.rev; baseText = rec.raw; }
+  else if (rec.kind === "storage" || rec.kind === "missing") { State.data = newData(); rev = 0; baseText = null; enterRecovery(id, "storage", null, 0); }
+  else { State.data = newData(); rev = rec.rev; baseText = rec.raw; enterRecovery(id, rec.kind, rec.raw, rec.rev); }   // the stored text stays exactly as it is
+  markFileBase(); snapshot(); status();
+  return true;
+}
+/** Read the open profile again from storage (after another window changed it). Only when nothing unsaved would be lost. */
+export async function reloadCurrent() {
+  if (!storageReady() || hasUnsavedChanges()) return false;
+  await openProfile(State.id); await refreshList(); return true;
+}
+const setActive = id => run(["meta"], "readwrite", t => { t.objectStore("meta").put({ id }, "active"); });
+
+// ---------- other windows ----------
+function listen() {
+  try { channel = new BroadcastChannel("mc-data"); channel.onmessage = e => onRemote(e.data); } catch { channel = null; }   // optional: without it, conflicts are still caught by the revision check
+}
+const broadcast = m => { try { channel?.postMessage({ ...m, tab: TAB }); } catch { /* closed */ } };
+async function onRemote(m) {
+  if (!m || m.tab === TAB || !storageReady()) return;
+  if (m.type === "profiles") { await refreshList(); say("mc-profiles-changed"); return; }
+  if (m.type === "commit" && m.id === State.id && m.rev > rev) say("mc-remote-change", { id: m.id, rev: m.rev });   // main.js reloads when no dialog is open; otherwise the next save merges
+}
+
+// ---------- saving ----------
+/**
+ * Commit what is in memory for the open profile. Returns a promise of true once the transaction has COMPLETED, false otherwise (refused, conflict,
+ * failure). Callers may ignore it: the state is announced ("mc-save-state", "mc-saved" only after success, "mc-save-failed", "mc-conflict").
+ */
+function persist(announce) {
+  if (!writable()) {
+    if (State.storage.state !== "starting" && State.storage.state !== "migrating" && !State.recovery && !State.conflict) say("mc-save-refused");
+    return Promise.resolve(false);
+  }
+  dirty = true; status();
+  const id = State.id, next = () => commit(id, announce);
+  return (queue = queue.then(next, next));
 }
 export const save = () => persist(true);
-/** Like save(), without telling the rest of the app (the backup uses it after stamping the time of the last backup). */
+/** Like save(), without announcing it to the rest of the app (the backup uses it after stamping the time of the last backup). */
 export const saveQuiet = () => persist(false);
-export const lastSaveFailed = () => saveFailed;
+/** Wait until everything saved so far is committed: true when nothing is left unsaved. */
+export async function flush() { let q; do { q = queue; await q; } while (q !== queue); return !dirty && !saving && !saveFailed; }
+
+async function commit(id, announce) {
+  if (!dirty) return !saveFailed;                                    // an earlier commit already took these changes
+  if (State.id !== id || !writable()) return false;
+  noteHoldingAmounts();
+  const text = JSON.stringify(State.data), base = baseText, baseRev = rev;
+  dirty = false; saving++; status();
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = null;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result, curRev = cur ? cur.rev | 0 : 0;
+      if (cur && curRev === baseRev && cur.text === base && text === base) { out = { ok: true, rev: baseRev, text, same: true }; return; }   // nothing changed: nothing to write
+      if (curRev === baseRev && (cur ? cur.text === base : base === null)) { P.put(record(id, baseRev + 1, text), id); out = { ok: true, rev: baseRev + 1, text }; return; }
+      // another window saved (or deleted) this profile since this window last loaded or saved it: never overwrite that
+      let conflicts = ["deleted"];
+      if (cur) {
+        let theirs = null; try { theirs = JSON.parse(cur.text); } catch { /* damaged */ }
+        conflicts = ["stored data is damaged"];
+        if (theirs && !profileProblem(theirs) && base !== null) {
+          const m = mergeProfiles(JSON.parse(base), JSON.parse(text), theirs);
+          if (m.ok) { const merged = JSON.stringify(m.data); P.put(record(id, curRev + 1, merged), id); out = { ok: true, rev: curRev + 1, text: merged, merged: true, sent: text }; return; }
+          conflicts = m.conflicts;
+        } else if (base === null) conflicts = ["created in another window"];
+      }
+      const copy = copyRecord(id, "conflict", text, "unresolved");   // this window's version is kept, in the same transaction
+      t.objectStore("recovery").put(copy, copy.rid);
+      out = { conflict: true, theirsRev: curRev, theirsText: cur ? cur.text : null, rid: copy.rid, conflicts, deleted: !cur, mine: text };
+    };
+    return () => out;
+  });
+  saving--;
+  const v = r.ok ? r.value : null;
+  if (v?.ok) {
+    if (State.id === id) {
+      rev = v.rev; baseText = v.text; saveFailed = false; clearTimeout(retryTimer); screenBase = v.sent || v.text;
+      if (v.merged) {                                                // bring the other window's changes in, keeping anything typed meanwhile
+        const now = JSON.stringify(State.data);
+        if (now === v.sent) State.data = normalise(JSON.parse(v.text));
+        else { const m = mergeProfiles(JSON.parse(v.sent), JSON.parse(now), JSON.parse(v.text)); if (m.ok) { State.data = normalise(m.data); dirty = true; } else {
+          const k = copyRecord(id, "conflict", now, "unresolved");      // what was typed meanwhile is kept before the user decides
+          const kept = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); });
+          if (kept.ok) State.copyCount++;                               // (not kept: mine stays null, so leaving or "use the stored version" tries again first)
+          State.conflict = { theirsRev: v.rev, theirsText: v.text, rid: kept.ok ? k.rid : null, conflicts: m.conflicts, mine: kept.ok ? now : null }; dirty = true;
+        } }
+        if (!dirty) snapshot();
+        say("mc-merged", { id });
+      }
+    }
+    broadcast({ type: "commit", id, rev: v.rev });
+    if (announce) say("mc-saved");
+    status();
+    if (State.conflict) say("mc-conflict", State.conflict);
+    else if (dirty && State.id === id) persist(announce);
+    return true;
+  }
+  if (v?.conflict) {
+    State.copyCount++;
+    if (State.id === id) { State.conflict = { theirsRev: v.theirsRev, theirsText: v.theirsText, rid: v.rid, conflicts: v.conflicts, deleted: v.deleted, mine: v.mine }; dirty = true; }
+    status(); say("mc-conflict", State.conflict); return false;
+  }
+  // the transaction did not complete (quota, abort, connection closed): nothing was written; the changes stay in memory and are tried again
+  if (State.id === id) dirty = true;
+  saveFailed = true; status(); say("mc-save-failed", { reason: r.reason || "error" });
+  if (r.reason === "newer") State.storage = { state: "failed", reason: "newer", detail: "" };
+  else { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (dirty && writable()) persist(false); }, 5000); }
+  return false;
+}
+/**
+ * After a conflict: "theirs" = continue with what is stored (this window's version stays as a recovery copy), "mine" = store this window's version
+ * (what is stored is kept as a recovery copy first; refused when it changed again in the meantime). True when done.
+ */
+export async function resolveConflict(choice) {
+  const c = State.conflict; if (!c || !storageReady()) return false;
+  const id = State.id;
+  if (choice === "theirs") {
+    if (!(await keepChangedScreen())) return false;                  // changes made after the conflict copy are kept too, or nothing happens
+    await refreshList();
+    if (c.deleted && !profileExists(id)) return (await openAnother(id, false)) !== false;   // the other window deleted it: continue with another profile
+    await openProfile(id); return true;
+  }
+  const text = JSON.stringify(State.data);
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"), R = t.objectStore("recovery"); let out = false;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result;
+      if ((cur ? cur.rev | 0 : 0) !== c.theirsRev || (cur ? cur.text : null) !== c.theirsText) { out = "changed"; return; }
+      if (cur) { const k = copyRecord(id, "conflict-replaced", cur.text, "unresolved"); R.put(k, k.rid); }
+      P.put(record(id, c.theirsRev + 1, text), id); out = true;
+    };
+    return () => out;
+  });
+  if (!r.ok || r.value !== true) {
+    if (r.ok && r.value === "changed") { const now = await getOne("profiles", id); if (now.ok) State.conflict = { ...c, theirsRev: now.value ? now.value.rev | 0 : 0, theirsText: now.value ? now.value.text : null }; }
+    say("mc-conflict", State.conflict); return false;
+  }
+  State.conflict = null; rev = c.theirsRev + 1; baseText = text; dirty = false; saveFailed = false; screenBase = text;
+  await refreshList(); broadcast({ type: "commit", id, rev }); say("mc-saved"); status(); return true;
+}
+
 // Each savings entry keeps the amounts it had over time (one per day, the last one counts) for the Savings chart
 function noteHoldingAmounts() {
   const d = State.data; if (!d || !Array.isArray(d.Holdings)) return;
@@ -279,115 +563,170 @@ let fileBase = "";
 export const markFileBase = () => { fileBase = fingerprint(); };
 export const changedSinceFile = () => fileBase !== "" && fileBase !== fingerprint();
 
+// ---------- the list of profiles ----------
+export const profileExists = id => !!id && State.list.some(p => p.id === id);
 export function profiles() {
-  const idx = readIndex();
-  return idx.ids.map(id => {
-    let s = {};
-    try { s = JSON.parse(store.get("mc-p:" + id))?.Settings || {}; } catch { /* empty */ }
-    return { id, name: id === State.id ? currentName() : (s.ProfileName || T("Demo User")), current: id === State.id };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  return State.list.map(p => ({ id: p.id, name: p.id === State.id ? currentName() : (p.name || (p.broken ? T("Profile that needs recovery") : T("Demo User"))), current: p.id === State.id, broken: p.broken }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
-/** The index, repaired first if it is damaged or missing (so that a change never writes a one-profile index over the others). */
-/** The list is repaired first when it is damaged or missing (a list that merely lacks some stored profiles is completed by the loadCurrent() that every change ends with).
- *  null when it cannot be repaired: then nothing may be written over it. */
-function goodIndex() {
-  const f = inspectIndex();
-  if (f.state !== "ok") loadCurrent();
-  const g = inspectIndex();
-  return g.state === "ok" ? g.idx : null;
+/** Before the open profile is left: everything is committed, or the user has decided to leave unsaved changes (they are kept as a recovery copy). */
+async function leaveCurrent(discard) {
+  if (!State.id) return true;
+  if (State.recovery) return State.recovery.kind === "stale" || State.recovery.kind === "changed" ? keepUnsaved() : true;   // the screen holds the user's data: keep it
+  if (State.conflict) return keepChangedScreen();                    // this window's version is kept already, unless it was changed after the conflict
+  if (writable()) save();                                            // whatever is on screen is committed (an unchanged profile writes nothing)
+  if (await flush()) return true;
+  if (!discard) return false;
+  return keepUnsaved();
 }
-export function switchTo(id) { save(); const idx = goodIndex(); if (!idx) return false; idx.current = id; const ok = writeIndex(idx); loadCurrent(); return ok; }
-/** Create a profile (from `data`, or empty) and open it. False, with nothing changed, when it could not be stored and read back. */
-export function createProfile(name, data) {
-  save();
-  const idx = goodIndex(); if (!idx) { saveFailed = true; return false; }
-  const id = uuid();
-  const d = normalise(data || newData());
-  if (!data) { d.Settings.Language = State.data.Settings.Language; d.Settings.Design = State.data.Settings.Design; }
-  d.Settings.ProfileName = name;
-  const json = JSON.stringify(d);
-  if (!store.set("mc-p:" + id, json) || store.get("mc-p:" + id) !== json) { store.remove("mc-p:" + id); saveFailed = true; return false; }
-  idx.ids.push(id); idx.current = id;
-  if (!writeIndex(idx)) { store.remove("mc-p:" + id); saveFailed = true; return false; }
-  loadCurrent(); return true;
-}
-/** Delete a profile. An unreadable record is kept first as a recovery copy; if that is impossible nothing is deleted (false). */
-export function deleteProfile(id) {
-  const rec = readStoredProfile(id);
-  if ((rec.kind === "unreadable" || rec.kind === "invalid") && !keepCopy(id, "deleted", rec.raw)) return false;
-  const idx = goodIndex(); if (!idx) return false;
-  idx.ids = idx.ids.filter(x => x !== id);
-  store.remove("mc-p:" + id); store.remove("mc-pic:" + id); store.remove("mc-filekey:" + id); store.remove("mc-bio:" + id); store.remove("mc-backup:" + id); store.remove("mc-backup-later:" + id);
-  if (idx.current === id) idx.current = idx.ids[0] || "";
-  writeIndex(idx); loadCurrent(); return true;
-}
-
-// ---------- recovery: what the user can do when a profile cannot be read, and replacing stored data safely ----------
-/** Recovery copies kept in this browser, newest first: { key, id, at, kind ("unreadable" | "replaced" | "deleted" | "damaged"), size }. */
-export function recoveryCopies() {
-  return (store.keys() || []).filter(k => k.startsWith(RECOVERY)).map(key => {
-    const [id, at, kind] = key.slice(RECOVERY.length).split(":");
-    return { key, id, at: +at || 0, kind: kind || "", size: (store.get(key) || "").length };
-  }).sort((a, b) => b.at - a.at);
-}
-export const readRecoveryCopy = key => (key.startsWith(RECOVERY) ? store.get(key) : null);
-/** The profile data held in a recovery copy, or null when the copy is not a readable profile. */
-export function recoveryCopyData(key) {
-  const raw = readRecoveryCopy(key); if (raw === null) return null;
-  try { const d = JSON.parse(raw); return profileProblem(d) === "" ? d : null; } catch { return null; }
+/** During a conflict: keep what is on screen as a recovery copy unless the conflict copy already holds exactly that. */
+const keepChangedScreen = async () => State.conflict && JSON.stringify(State.data) === State.conflict.mine ? true : keepUnsaved();
+/** Keep what is on screen as a recovery copy (unsaved changes the user chose to leave). */
+async function keepUnsaved() {
+  const c = copyRecord(State.id, "unsaved", JSON.stringify(State.data), "unresolved");
+  const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(c, c.rid); });
+  if (r.ok) State.copyCount++;
+  return r.ok;
 }
 /**
- * Replace the stored data of the current profile (restoring a file or a recovery copy, or starting empty after a failed load).
- * Order: (1) validate the data (here, whatever the caller did), (2) read the record as it is NOW, (3) keep a copy of exactly that text and read the copy back,
- * (4) read the record once more, (5) write, (6) read the write back. Anything wrong before the write leaves the stored data untouched;
- * a failed write or verification puts the previous text back and checks that it is back. The copy is never removed by a failure.
- * This is not a transaction: another window can still change the record between two steps; it narrows that to the time between (4) and (5).
- * Returns { ok: true, copy } or { ok: false, error, copy?, rolledBack? } with error "no-profile" | "invalid" | "storage" | "target-changed" | "recovery-copy" | "write" | "verify" | "rollback-failed".
+ * Open another profile. Unsaved changes are committed first; if that fails the switch is refused ({ ok: false, error: "unsaved" }) and nothing changes,
+ * unless opts.discard (the user decided to leave them: they are kept as a recovery copy first). Returns { ok, error? }.
  */
-export function replaceData(d) {
-  const id = State.id, key = "mc-p:" + id;
+export async function switchTo(id, opts = {}) {
+  if (!storageReady()) return { ok: false, error: "storage" };
+  if (!profileExists(id)) return { ok: false, error: "missing" };
+  if (!(await leaveCurrent(!!opts.discard))) { say("mc-switch-refused"); return { ok: false, error: "unsaved" }; }
+  const a = await setActive(id);
+  await openProfile(id); await refreshList();
+  broadcast({ type: "active" });
+  return { ok: true, activeStored: a.ok };
+}
+/** Create a profile (from `data`, or empty) and open it: one transaction for the record and the active profile. */
+export async function createProfile(name, data) {
+  if (!storageReady()) return false;
+  if (data && profileProblem(data) !== "") return false;
+  if (!(await leaveCurrent(false))) return false;
+  const id = uuid();
+  const d = normalise(data ? JSON.parse(JSON.stringify(data)) : newData());
+  if (!data) { d.Settings.Language = State.data.Settings.Language; d.Settings.Design = State.data.Settings.Design; }
+  d.Settings.ProfileName = name;
+  const r = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(id, 1, JSON.stringify(d)), id); t.objectStore("meta").put({ id }, "active"); });
+  if (!r.ok) { saveFailed = true; status(); return false; }
+  await openProfile(id); await refreshList(); broadcast({ type: "profiles" }); return true;
+}
+/** Delete a profile: in ONE transaction its stored data is kept as a recovery copy, the record and its backup link are removed. */
+export async function deleteProfile(id) {
+  if (!storageReady()) return false;
+  if (id !== State.id && !(await leaveCurrent(false))) return false;
+  const r = await run(["profiles", "recovery", "handles", "meta"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = false;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result; if (!cur) return;
+      const k = copyRecord(id, "deleted", cur.text, classify(cur.text).kind === "ok" ? "kept" : "unresolved");
+      t.objectStore("recovery").put(k, k.rid); P.delete(id); t.objectStore("handles").delete(id);
+      out = true;
+    };
+    return () => out;
+  });
+  if (!r.ok || !r.value) return false;
+  for (const k of ["mc-pic:", "mc-filekey:", "mc-fileprot:", "mc-bio:", "mc-backup:", "mc-backup-later:"]) store.remove(k + id);   // per-profile preferences (not financial data)
+  await refreshList(); broadcast({ type: "profiles" });
+  if (id === State.id || !profileExists(State.id)) {
+    let next = (State.list.find(p => !p.broken) || State.list[0])?.id;
+    if (!next) {
+      next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
+      const c = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, JSON.stringify(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+      if (!c.ok) return true;
+      await refreshList();
+    } else await setActive(next);
+    dirty = false; await openProfile(next);
+  }
+  return true;
+}
+
+// ---------- recovery copies and replacing stored data ----------
+/** Recovery copies kept in this browser, newest first: { key, id, at, kind, status, valid, name, size }. */
+export async function recoveryCopies() {
+  const r = await getEntries("recovery"); if (!r.ok) return [];
+  return r.value.map(([key, c]) => ({ key, id: c.profileId, at: c.at || 0, kind: c.reason || "", status: c.status || "", valid: !!c.valid, name: c.name || "", size: (c.text || "").length }))
+    .sort((a, b) => b.at - a.at);
+}
+export async function readRecoveryCopy(key) { const r = await getOne("recovery", key); return r.ok && r.value ? r.value.text : null; }
+/** The profile data held in a recovery copy, or null when the copy is not a readable profile. */
+export async function recoveryCopyData(key) {
+  const raw = await readRecoveryCopy(key); if (raw === null) return null;
+  try { const d = JSON.parse(raw); return profileProblem(d) === "" ? d : null; } catch { return null; }
+}
+/** Remove one recovery copy (the user's explicit choice). */
+export async function deleteRecoveryCopy(key) { const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").delete(key); }); await refreshList(); return r.ok; }
+/** Remove the oldest ROUTINE copies of a profile beyond KEEP_ROUTINE_COPIES; never "kept" or "unresolved" ones. Reports storage that is nearly full. */
+async function pruneRoutine(id) {
+  await run(["recovery"], "readwrite", t => {
+    const R = t.objectStore("recovery"), all = R.getAll();
+    all.onsuccess = () => all.result.filter(c => c.profileId === id && c.status === "routine").sort((a, b) => b.at - a.at).slice(KEEP_ROUTINE_COPIES).forEach(c => R.delete(c.rid));
+  });
+  try {
+    const e = await navigator.storage?.estimate?.();
+    if (e && e.quota && e.usage / e.quota > 0.8) say("mc-storage-nearly-full", { usage: e.usage, quota: e.quota });
+  } catch { /* not supported */ }
+}
+/**
+ * Replace the stored data of the open profile (restoring a file or a recovery copy, starting empty after a failed load, keeping the screen after a conflict).
+ * (1) the data is validated here, whatever the caller did; (2) unsaved changes are committed first (a replacement never silently drops them);
+ * (3) ONE transaction checks that the record is still the revision and text the user decided about, keeps a copy of exactly that text, and writes the
+ * new data — all of it or nothing; (4) the result is read back. Returns { ok: true, copy } or { ok: false, error, copy? } with error "no-profile" |
+ * "invalid" | "storage" | "unsaved" | "target-changed" | "write" | "verify".
+ */
+export async function replaceData(d) {
+  const id = State.id;
+  if (!storageReady()) return { ok: false, error: "storage" };
   if (!id) return { ok: false, error: "no-profile" };
   if (profileProblem(d) !== "") return { ok: false, error: "invalid" };    // malformed data never reaches normalise(), which would quietly empty what is wrong with it
-  const incoming = normalise(d);
+  const incoming = normalise(JSON.parse(JSON.stringify(d)));
   if (!incoming.Settings.ProfileName) incoming.Settings.ProfileName = State.data.Settings.ProfileName;
-  const json = JSON.stringify(incoming);
-  if (!State.recovery) save();                                       // what is on screen goes to storage first (this can also discover that storage was damaged meanwhile)
-  const rec = State.recovery;
+  const text = JSON.stringify(incoming);
+  const rec = State.recovery, conf = State.conflict;
   if (rec && rec.kind === "storage") return { ok: false, error: "storage" };
-  const first = store.read(key);                                     // the record as it is now, not the text recovery saw earlier
-  if (!first.ok) return { ok: false, error: "storage" };
-  const raw = first.value;
-  if (rec && raw !== null && raw !== rec.raw) {                      // it changed since recovery began: the user decided about other data
-    let readable = false; try { readable = profileProblem(JSON.parse(raw)) === ""; } catch { /* not JSON */ }
-    enterRecovery(id, readable ? "stale" : "changed", raw);
+  if (!rec && !conf) { if (hasUnsavedChanges()) save(); if (!(await flush())) return { ok: false, error: "unsaved" }; }
+  const expectRev = rec ? rec.rev : conf ? conf.theirsRev : rev, expectText = rec ? rec.raw : conf ? conf.theirsText : baseText;
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = null;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result, curText = cur ? cur.text : null;
+      if ((cur ? cur.rev | 0 : 0) !== (expectRev | 0) || curText !== (expectText ?? null)) { out = { changed: true, curText, curRev: cur ? cur.rev | 0 : 0 }; return; }
+      let copy = null;
+      if (curText !== null) {
+        const readable = classify(curText).kind === "ok";
+        const k = copyRecord(id, rec ? (readable ? "replaced" : "unreadable") : conf ? "conflict-replaced" : "replaced", curText, !readable ? "unresolved" : conf ? "kept" : "routine");
+        t.objectStore("recovery").put(k, k.rid); copy = k.rid;
+      }
+      P.put(record(id, (expectRev | 0) + 1, text), id);
+      out = { ok: true, copy, rev: (expectRev | 0) + 1 };
+    };
+    return () => out;
+  });
+  if (!r.ok) return { ok: false, error: "write", reason: r.reason, rolledBack: true };   // the transaction did not complete: nothing was changed
+  const v = r.value;
+  if (v?.changed) {                                                  // it changed since the user decided: show what is stored now, replace nothing
+    const k = classify(v.curText);
+    if (v.curText === null) {                                        // the record went away (another window deleted it): what the user was shown is kept first
+      const shown = rec?.raw ?? null;
+      if (shown !== null) { const k = copyRecord(id, rec.kind === "invalid" ? "invalid" : "unreadable", shown, "unresolved"); await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); }); }
+      const w = copyRecord(id, "not-restored", text, "unresolved");   // what was about to be written (a file, a copy or the screen) is not lost either
+      const kw = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(w, w.rid); }); if (kw.ok) State.copyCount++;
+      State.recovery = null; State.conflict = null; await openProfile(id);
+    }
+    else enterRecovery(id, k.kind === "ok" ? "stale" : (k.kind === "missing" ? "unreadable" : k.kind), v.curText, v.curRev);
     return { ok: false, error: "target-changed" };
   }
-  const toKeep = raw !== null ? raw : (rec ? rec.raw : null);        // (a record that vanished meanwhile: the text recovery was showing is still worth keeping)
-  let copy = null;
-  if (toKeep !== null && toKeep !== undefined) {
-    copy = keepCopy(id, rec && rec.kind !== "stale" ? "unreadable" : "replaced", toKeep);
-    if (!copy) return { ok: false, error: "recovery-copy" };         // nothing was changed
-  }
-  const again = store.read(key);                                     // still what the copy was made of?
-  if (!again.ok) return { ok: false, error: "storage", copy };
-  if (again.value !== raw) {
-    if (again.value !== null) enterRecovery(id, "changed", again.value);
-    return { ok: false, error: "target-changed", copy };
-  }
-  const putBack = () => { if (raw !== null) store.set(key, raw); else store.remove(key); const back = store.read(key); return back.ok && back.value === raw; };
-  const fail = error => {
-    const rolledBack = putBack();
-    if (rolledBack) return { ok: false, error, copy, rolledBack: true };
-    const now = store.read(key); enterRecovery(id, "changed", now.ok ? now.value : null);   // what is stored is no longer known to be right: stop writing until the user decides
-    return { ok: false, error: "rollback-failed", copy, rolledBack: false };
-  };
-  if (!store.set(key, json)) return fail("write");
-  if (store.get(key) !== json) return fail("verify");
-  State.recovery = null; State.data = incoming; lastKnown.set(id, json); saveFailed = false;
-  // keep only the newest few copies of replaced data (copies of unreadable or deleted data are never removed automatically)
-  recoveryCopies().filter(c => c.id === id && c.kind === "replaced").slice(KEEP_REPLACED_COPIES).forEach(c => store.remove(c.key));
-  try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ }
-  return { ok: true, copy };
+  const back = await getOne("profiles", id);
+  if (!back.ok || back.value?.text !== text) { enterRecovery(id, "changed", back.ok ? back.value?.text ?? null : null, back.ok ? back.value?.rev | 0 : 0); return { ok: false, error: "verify", copy: v.copy }; }
+  State.recovery = null; State.conflict = null; State.data = incoming; rev = v.rev; baseText = text; dirty = false; saveFailed = false; snapshot();
+  await pruneRoutine(id); await refreshList();
+  broadcast({ type: "commit", id, rev }); say("mc-saved"); status();
+  return { ok: true, copy: v.copy };
 }
 /** After a failed load: an empty profile with the same language, theme and name (the unreadable text is kept as a recovery copy). */
 export function startEmptyProfile() {
@@ -395,12 +734,12 @@ export function startEmptyProfile() {
   Object.assign(d.Settings, { Language: s.Language, Design: s.Design, ProfileName: s.ProfileName });
   return replaceData(d);
 }
-/** Put a recovery copy back as the current profile (what is stored now is kept as a recovery copy first). */
-export function restoreFromCopy(key) {
-  const d = recoveryCopyData(key); if (!d) return { ok: false, error: "unreadable-copy" };
+/** Put a recovery copy back as the open profile (what is stored now is kept as a recovery copy first). */
+export async function restoreFromCopy(key) {
+  const d = await recoveryCopyData(key); if (!d) return { ok: false, error: "unreadable-copy" };
   return replaceData(d);
 }
-/** Write what is on screen to storage after "changed" recovery (the stored text that was found is kept as a recovery copy). */
+/** Write what is on screen to storage after a "stale"/"changed" recovery or a conflict (what is stored is kept as a recovery copy). */
 export const keepScreenData = () => replaceData(State.data);
 
 export const picture = () => store.get("mc-pic:" + State.id);

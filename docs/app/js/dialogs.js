@@ -2,13 +2,13 @@
 import { resetHints } from "./page-hints.js";
 import {
   T, State, save, license, LANGS, lang, currentName, initials, picture, setPicture, profiles, switchTo, createProfile, deleteProfile,
-  replaceData, normalise, looksLikeProfile, profileProblem, recoveryCopies, recoveryCopyData, readRecoveryCopy, restoreFromCopy, startEmptyProfile, keepScreenData, summary, reset, MODULES, setModule, moduleOn, Calc, Advisor, ChartData, pln, rate, fmtDate,
+  replaceData, normalise, looksLikeProfile, profileProblem, recoveryCopies, recoveryCopyData, readRecoveryCopy, restoreFromCopy, startEmptyProfile, keepScreenData, resolveConflict, deleteRecoveryCopy, storageReady, summary, reset, MODULES, setModule, moduleOn, Calc, Advisor, ChartData, pln, rate, fmtDate,
   parseDate, categoryLabel, monthName, ONE_TIME, store,
   markFileBase, savingsRateText, convertProfile, plnRate } from "./core.js";
 import { esc, card, heading, hint, row, field, textInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
-import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText } from "./crypt.js";
+import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword } from "./crypt.js";
 import { Rates } from "./rates.js";
 import { autoSupported, backupInfo, backupLine, chooseBackupFile, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
 import { openBankImport } from "./pages-pro.js";
@@ -54,7 +54,7 @@ export function openProfile() {
       <div class="nw-g3 q">
         <div class="nw-card"><div class="nw-ch">${ico("user")}<h3>${esc(T("Profiles"))}</h3></div>
           <div class="nw-pl">${list.map(x => `<div class="nw-pr${x.current ? " current" : ""}" data-switch="${x.id}"><span class="nw-mini">${esc(initials(x.name))}</span><div><b>${esc(x.name)}</b><small>${x.current ? esc(T("in use")) : ""}</small></div>${x.current ? `<span class="nw-tag">${esc(T("Active Profile"))}</span>` : `<button class="icon-btn danger" data-del-profile="${x.id}">🗑</button>`}</div>`).join("")}</div>
-          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile")), "save-file", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}${recoveryCopies().length || State.recovery ? button(ico("shield") + esc(T("Recovery copies")), "recovery", "nw-sm") : ""}</div></div>
+          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile")), "save-file", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}${State.copyCount || State.recovery ? button(ico("shield") + esc(T("Recovery copies")), "recovery", "nw-sm") : ""}</div></div>
         <div class="nw-card"><div class="nw-ch">${ico("cloud", "cy")}<h3>${esc(T("Automatic Backup"))}</h3></div>
           <p class="hint">${esc(backupLine())}</p>
           <p class="nw-sr s">${ico("check")}<span>${esc(T("Automatic Backup"))}</span><em>${esc(bkOn ? T("Enabled") : T("Off"))}</em></p>
@@ -101,20 +101,27 @@ export function openProfile() {
         license.remove(); draw(); App.rebuild();
       }
     });
-    p.el.querySelectorAll("[data-switch]").forEach(x => x.onclick = ev => {
+    p.el.querySelectorAll("[data-switch]").forEach(x => x.onclick = async ev => {
       if (ev.target.closest("[data-del-profile]") || x.classList.contains("current")) return;
-      switchTo(x.dataset.switch); p.close(); App.rebuild();
+      let r = await switchTo(x.dataset.switch);
+      if (!r.ok && r.error === "unsaved") {                       // never switch silently over changes that could not be saved (MC-DATA-01)
+        if (!(await confirmBox(T("Leave unsaved changes?"), T("Your latest changes to this profile could not be saved. If you switch now, they are kept as a recovery copy (Profile & Security → Recovery copies) instead of in the profile."), T("Switch anyway"), T("Stay here"), true))) return;
+        r = await switchTo(x.dataset.switch, { discard: true });
+      }
+      if (!r.ok) { toast(T("The profile was not changed. Nothing was lost."), "bad"); return; }
+      p.close(); App.rebuild();
       if (hasPin()) lock();
     });
     p.el.querySelectorAll("[data-del-profile]").forEach(b => b.onclick = async () => {
       const x = profiles().find(y => y.id === b.dataset.delProfile);
-      if (await confirmBox(T("Delete profile?"), T("All entries of \"{0}\" are deleted from this browser.", x.name), T("Delete"), T("Cancel"), true)) { if (!deleteProfile(x.id)) { toast(T("The profile could not be deleted because a safety copy of its unreadable data could not be kept."), "bad"); return; } forgetBackup(x.id); switchTo(State.id); draw(); }
+      if (await confirmBox(T("Delete profile?"), T("All entries of \"{0}\" are deleted from this browser.", x.name), T("Delete"), T("Cancel"), true)) { if (!(await deleteProfile(x.id))) { toast(T("The profile could not be deleted. Nothing was changed."), "bad"); return; } forgetBackup(x.id); App.rebuild(); draw(); }
     });
     on('[data-action="new-profile"]', async () => {
       if (!license.isPro && profiles().length >= 1) { await requirePro(T("More profiles")); return; }
       const n = await promptBox(T("New profile"), T("Name"), "");
       if (!n || !n.trim()) return;
-      createProfile(n.trim()); p.close(); App.rebuild();
+      if (!(await createProfile(n.trim()))) { toast(T("The new profile could not be stored by the browser, so nothing was changed."), "bad"); return; }
+      p.close(); App.rebuild();
     });
     on('[data-action="to-settings"]', () => { p.close(); openOptions(); });
     on('[data-action="save-file"]', saveProfileFile);
@@ -139,16 +146,34 @@ function shrinkPicture(file) {
 
 export async function saveProfileFile() {
   // Saving a profile file is essential data protection and is free for everyone (the file password stays part of Pro)
-  if (State.recovery) { await alertBox(T("Profile not saved"), T("The data of this profile could not be read, so there is nothing reliable to save. Use \"Recover…\" to restore your data first.")); return false; }
+  if (State.recovery || !storageReady()) { await alertBox(T("Profile not saved"), T("The data of this profile could not be read, so there is nothing reliable to save. Use \"Recover…\" to restore your data first.")); return false; }
+  const locked = fileProtected();
+  if (locked && needsFilePassword() && !(await askFilePassword())) return false;   // asked BEFORE anything is marked as saved (cancelled: nothing is written, nothing recorded)
   const now = new Date(); D().Settings.LastProfileSaved = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);  // local time
   save();
-  const locked = fileProtected();
   // Always encrypted (.mcbak): with the file password when one is set, otherwise with the key built into MoneyCompass,
   // so the file can never be read in Notepad or another program.
-  download(`MoneyCompass-profile-${stamp()}${locked ? "-protected" : ""}.mcbak`, await backupFileText(D()), "application/octet-stream");
+  const text = await protectedText(D()); if (text === null) return false;     // protected, and the password was not entered: nothing is written unprotected instead
+  download(`MoneyCompass-profile-${stamp()}${locked ? "-protected" : ""}.mcbak`, text, "application/octet-stream");
   markFileBase(); drawBackupBar(saveProfileFile);
   toast(locked ? "🔒 " + T("Profile saved, protected with your password") : T("Profile saved"));
   return true;
+}
+/** Enter the file password for this session (MC-DATA-01, DATA-008: it is never stored). True when it is right. */
+export async function askFilePassword() {
+  for (let retry = false; ; retry = true) {
+    if (retry) toast(T("Wrong password – try again."), "bad");
+    const pw = await passwordBox(T("Password for profile files"), T("Your profile files and backups are protected. Enter the file password: MoneyCompass keeps it only until you close it, never in the browser's storage."));
+    if (pw === null || pw === undefined) return false;
+    if (await unlockFilePassword(pw)) return true;
+  }
+}
+App.askFilePassword = askFilePassword;
+/** The backup text of data; asks for the file password first when this session does not have it yet. null when cancelled. */
+async function protectedText(data) {
+  let text = await backupFileText(data);
+  if (text === null && await askFilePassword()) text = await backupFileText(data);
+  return text;
 }
 /** Ask for a password in a box with hidden letters: the text, or null when cancelled. */
 function passwordBox(title, text, twice = false) {
@@ -190,7 +215,9 @@ const restoreError = e => ({
   "rollback-failed": T("The new data could not be stored correctly and the previous data could not be put back with certainty. A safety copy of the previous data was kept (Recovery copies). Saving is paused: save the copy to a file before you close this window."),
   "recovery-copy": T("MoneyCompass could not keep a safety copy of your current data (the browser storage may be full), so nothing was changed. Save your profile to a file first or free some space, then try again."),
   storage: T("The browser did not let MoneyCompass read its stored data, so nothing was changed."),
-}[e] || T("The profile could not be stored correctly by the browser. Your previous data was put back and a safety copy was kept."));
+  unsaved: T("Your latest changes could not be saved, so nothing was replaced. Try again, or save your profile to a file first."),
+  verify: T("The restored data could not be read back correctly. Saving is paused; a safety copy of the previous data was kept (Recovery copies)."),
+}[e] || T("The browser could not store the restored data. Nothing was changed: your previous data is still there."));
 /** What to do with a valid profile file: "replace" (this profile), "new" (a new profile) or null (cancel). */
 function restoreChoice(n) {
   return new Promise(resolve => {
@@ -216,26 +243,27 @@ export async function loadProfileFile() {
   if (choice === "new") {
     if (!license.isPro && profiles().length >= 1) { await requirePro(T("More profiles")); return false; }
     const name = (n.Settings.ProfileName || T("Restored profile")).trim();
-    if (!createProfile(name, n)) { await alertBox(T("Profile not loaded"), T("The new profile could not be stored by the browser, so nothing was changed.")); return false; }
+    if (!(await createProfile(name, n))) { await alertBox(T("Profile not loaded"), T("The new profile could not be stored by the browser, so nothing was changed.")); return false; }
     markFileBase(); App.rebuild(); toast(T("The profile was added as a new profile."), "good"); return true;
   }
-  const r = replaceData(n);
+  const r = await replaceData(n);
   if (!r.ok) { await alertBox(T("Profile not loaded"), restoreError(r.error)); return false; }
   markFileBase(); App.rebuild(); toast(T("Profile restored. A safety copy of the previous data was kept."), "good"); return true;
 }
 
 // ================================================================= Recovery (an unreadable profile, and copies kept before data was replaced)
 
-const COPY_KIND = { unreadable: "Unreadable data", replaced: "Replaced by a restore", deleted: "Deleted profile (unreadable)", damaged: "Damaged profile list" };
+const COPY_KIND = { unreadable: "Unreadable data", replaced: "Replaced by a restore", deleted: "Deleted profile", damaged: "Damaged profile list", "damaged-index": "Damaged profile list",
+  conflict: "Your version from a save conflict", "conflict-replaced": "The other window's version (replaced)", unsaved: "Unsaved changes you left", "legacy-changed": "Changed by an older MoneyCompass" };
 let recoveryBox = null;
 export function openRecovery() {
   if (recoveryBox && !recoveryBox.closed) return recoveryBox;   // one window is enough, however many times the problem is detected
   const copies = () => recoveryCopies();
-  const copyRow = c => `<div class="rc-row"><span><b>${esc(T(COPY_KIND[c.kind] || c.kind))}</b> · ${esc(new Date(c.at).toLocaleString())} · ${Math.max(1, Math.round(c.size / 1024))} KB${c.id === State.id ? "" : " · " + esc(c.id.slice(0, 8))}</span>
-    <span>${c.id === State.id && c.kind === "replaced" && recoveryCopyData(c.key) ? `<button class="btn second small" data-restore="${esc(c.key)}">${esc(T("Restore"))}</button>` : ""}<button class="btn second small" data-save="${esc(c.key)}">${esc(T("Save to file"))}</button></span></div>`;
+  const copyRow = c => `<div class="rc-row"><span><b>${esc(T(COPY_KIND[c.kind] || c.kind))}</b>${c.status === "unresolved" ? " · " + esc(T("needs your decision")) : ""} · ${esc(new Date(c.at).toLocaleString())} · ${Math.max(1, Math.round(c.size / 1024))} KB${c.id === State.id ? "" : " · " + esc(c.name || c.id.slice(0, 8))}</span>
+    <span>${c.id === State.id && c.valid ? `<button class="btn second small" data-restore="${esc(c.key)}">${esc(T("Restore"))}</button>` : ""}<button class="btn second small" data-save="${esc(c.key)}">${esc(T("Save to file"))}</button><button class="btn second small" data-forget="${esc(c.key)}">${esc(T("Delete"))}</button></span></div>`;
   const p = recoveryBox = popup("", { width: 640, cls: "box" });
-  const draw = () => {
-    const r = State.recovery, list = copies(), screenHasData = ["Incomes", "Expenses", "Holdings", "Loans", "Goals", "Offers", "Received"].some(k => State.data[k]?.length);
+  const draw = async () => {
+    const r = State.recovery, list = await copies(), screenHasData = ["Incomes", "Expenses", "Holdings", "Loans", "Goals", "Offers", "Received"].some(k => State.data[k]?.length);
     const text = !r ? T("This profile can be read normally. Recovery copies kept in this browser are listed below.")
       : r.kind === "storage" ? T("The browser did not let MoneyCompass read its stored data. Nothing was changed, and saving is paused so that nothing is overwritten. Reload the page; if this continues, restart the browser.")
       : r.kind === "changed" ? T("The stored data of this profile was changed outside this window and can no longer be read. Nothing was overwritten, and saving is paused. What you see on the screen has not been lost: you can keep it.")
@@ -254,19 +282,39 @@ export function openRecovery() {
     const on = (sel, fn) => p.el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
     const done = async r2 => { if (!r2.ok) { await alertBox(T("Profile not restored"), restoreError(r2.error)); draw(); return; } markFileBase(); App.rebuild(); p.close(); toast(T("Your data was restored. The previous data was kept as a recovery copy."), "good"); };
     on('[data-rc="file"]', async () => { if (await loadProfileFile()) p.close(); });
-    on('[data-rc="screen"]', async () => { await done(keepScreenData()); });
+    on('[data-rc="screen"]', async () => { await done(await keepScreenData()); });
     on('[data-rc="raw"]', () => download(`MoneyCompass-unreadable-data-${stamp()}.txt`, State.recovery.raw, "text/plain"));
     on('[data-rc="reload"]', () => location.reload());
     on('[data-rc="empty"]', async () => {
       if (!(await confirmBox(T("Start with an empty profile?"), T("The unreadable data stays in this browser as a recovery copy, so it is not lost. From now on MoneyCompass saves the new, empty profile."), T("Start empty"), T("Cancel"), true))) return;
-      await done(startEmptyProfile());
+      await done(await startEmptyProfile());
     });
-    on("[data-restore]", async b => { if (await confirmBox(T("Restore this copy?"), T("Your current data is kept as a recovery copy first."), T("Restore"), T("Cancel"))) await done(restoreFromCopy(b.dataset.restore)); });
-    on("[data-save]", b => download(`MoneyCompass-recovery-copy-${stamp()}.txt`, readRecoveryCopy(b.dataset.save) || "", "text/plain"));
+    on("[data-restore]", async b => { if (await confirmBox(T("Restore this copy?"), T("Your current data is kept as a recovery copy first."), T("Restore"), T("Cancel"))) await done(await restoreFromCopy(b.dataset.restore)); });
+    on("[data-save]", async b => download(`MoneyCompass-recovery-copy-${stamp()}.txt`, (await readRecoveryCopy(b.dataset.save)) || "", "text/plain"));
+    on("[data-forget]", async b => { if (await confirmBox(T("Delete this recovery copy?"), T("The copy is removed from this browser permanently. Save it to a file first if you might need it."), T("Delete"), T("Cancel"), true)) { await deleteRecoveryCopy(b.dataset.forget); draw(); } });
   };
   draw(); return p;
 }
 App.openRecovery = openRecovery;
+
+// ================================================================= Save conflict (another window saved the same profile: MC-DATA-01, DATA-006)
+let conflictBox = null;
+export function openConflict() {
+  const c = State.conflict; if (!c) return null;
+  if (conflictBox && !conflictBox.closed) return conflictBox;
+  const what = c.deleted ? T("Another window deleted this profile while you were changing it here.")
+    : T("Another window saved this profile while you were changing it here, and both windows changed the same entries.");
+  const p = conflictBox = popup(`<div class="box-head"><span class="box-icon danger">!</span><h2>${esc(T("Two versions of this profile"))}</h2></div>
+    <p class="popup-text">${esc(what)} ${esc(c.rid ? T("Nothing was overwritten. Your version is kept as a recovery copy until you decide.") : T("Nothing was overwritten. Your version could not be kept as a recovery copy yet: save it to a file before you decide."))}</p>
+    <div class="box-buttons rc-btns"><button class="btn main" data-cf="theirs">${esc(c.deleted ? T("Accept the deletion") : T("Use the stored version"))}</button><button class="btn second" data-cf="mine">${esc(c.deleted ? T("Keep this profile") : T("Keep my version"))}</button><button class="btn second" data-cf="file">${esc(T("Save my version to a file"))}</button></div>
+    <p class="hint">${esc(T("Whichever you choose, the other version stays in Profile & Security → Recovery copies."))}</p>`, { width: 560, cls: "box" });
+  const on = (sel, fn) => p.el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+  on('[data-cf="theirs"]', async () => { if (await resolveConflict("theirs")) { p.close(); App.rebuild(); toast(T("This window now shows the stored version. Your version is in Recovery copies."), "good"); } });
+  on('[data-cf="mine"]', async () => { if (await resolveConflict("mine")) { p.close(); App.rebuild(); toast(T("Your version was saved. The other version is in Recovery copies."), "good"); } else toast(T("The stored version changed again. Look at it once more before you decide."), "bad"); });
+  on('[data-cf="file"]', async () => { const t = await protectedText(D()); if (t !== null) download(`MoneyCompass-my-version-${stamp()}.mcbak`, t, "application/octet-stream"); });
+  return p;
+}
+App.openConflict = openConflict;
 
 // ================================================================= Settings
 
@@ -326,7 +374,8 @@ export function openOptions() {
       <div class="nw-card st-c">${hd("cloud", T("Automatic backup"))}
         ${rowI("cloud", T("Status"), bkOn ? T("Enabled") : T("Off"), bkOn)}
         <p class="backup-line">${esc(backupLine())}</p>
-        <p class="hint">🔒 ${esc(fileProtected() ? T("The backup is encrypted with your file password.") : T("The backup is encrypted, so it can't be read in Notepad."))}</p>
+        <p class="hint">${fileProtected() ? "🔒 " + esc(T("The backup is encrypted with your file password.")) : "⚠️ " + esc(T("Without a file password the backup is only scrambled with a key that is part of MoneyCompass: anyone who has MoneyCompass can open it. Set a file password to protect it."))}</p>
+        <p class="hint">${esc(T("The automatic backup keeps one file, which is replaced after every change. Save a profile file now and then to keep older versions."))}</p>
         ${autoSupported() ? `<div class="st-btns">${backupInfo().status === "off" ? `<button class="btn main" data-action="bk-on">${ico("folder")} ${esc(T("Choose where to keep it…"))}</button>`
           : `<button class="btn second" data-action="bk-on">${ico("folder")} ${esc(T("Choose another file…"))}</button><button class="btn second" data-action="bk-off">${esc(T("Turn off"))}</button>`}</div>` : ""}
         <p class="hint">${esc(T("A copy of your profile is saved in a file on this computer after every change. Choose a folder like Documents or OneDrive."))}</p></div>
@@ -334,6 +383,7 @@ export function openOptions() {
         ${rowI("lock", T("Status"), fileProtected() ? T("Protected") : T("Off"), fileProtected())}
         <p class="hint">${esc(fileProtected() ? T("Profile files you save are encrypted (AES-256) and open only with the password.") : T("Set a password so that only you can open your profile files."))}</p>
         <p class="hint">${esc(T("The password is never saved and can't be recovered."))}</p>
+        ${needsFilePassword() ? `<p class="hint">${esc(T("Enter the password once after opening MoneyCompass to save protected files and to continue the automatic backup."))}</p><div class="st-btns"><button class="btn main" data-action="file-pw-unlock">${ico("lock")} ${esc(T("Enter password…"))}</button></div>` : ""}
         <div class="st-btns">${fileProtected() ? `<button class="btn second" data-action="file-pw">${esc(T("Change password…"))}</button><button class="btn second" data-action="file-pw-off">${esc(T("Turn off"))}</button>`
           : `<button class="btn main" data-action="file-pw">${ico("lock")} ${esc(T("Protect with a password…") + (license.isPro ? "" : " 🔒"))}</button>`}</div></div>
       <div class="nw-card st-c st-danger">${hd("shield", T("Reset"))}
@@ -371,6 +421,7 @@ export function openOptions() {
     if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return; }
     toast("🔒 " + T("Profile files are now protected."), "good"); p.close(); openOptions();
   };
+  el.querySelector('[data-action="file-pw-unlock"]')?.addEventListener("click", async () => { if (await askFilePassword()) { toast("🔒 " + T("Password entered. Protected files can be saved again."), "good"); p.close(); openOptions(); } });
   el.querySelector('[data-action="file-pw-off"]')?.addEventListener("click", async () => {
     if (!(await confirmBox(T("Turn off the password?"), T("New profile files will be encrypted with MoneyCompass's own key again (they open without a password). Files you saved before stay protected with the old password."), T("Turn off"), T("Cancel")))) return;
     if (!removeFilePassword()) { toast(T("The browser could not remove the password. Your profile files are still protected."), "bad"); return; }

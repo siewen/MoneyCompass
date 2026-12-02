@@ -128,9 +128,12 @@ export function lock(next = null, note = "") {
   input?.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
   el.querySelector(".lock-switch select")?.addEventListener("change", e => {
     if (!e.target.value) return;
-    switchTo(e.target.value); el.remove(); locked = false;
-    const n = after; rebuild();
-    if (hasPin()) lock(n); else { document.body.classList.remove("is-locked"); n && n(); }
+    switchTo(e.target.value).then(r => {
+      if (!r.ok) { toast(T("The profile was not changed: your changes could not be saved first. They are still on the screen."), "bad"); e.target.value = ""; return; }
+      el.remove(); locked = false;
+      const n = after; rebuild();
+      if (hasPin()) lock(n); else { document.body.classList.remove("is-locked"); n && n(); }
+    });
   });
   el.querySelector(".lock-forgot")?.addEventListener("click", async ev => {
     ev.preventDefault();
@@ -138,8 +141,9 @@ export function lock(next = null, note = "") {
       T("The PIN can't be shown or reset – that is what keeps others out.\nYou can delete this profile from this browser and then load your saved profile file (it has the PIN you had when you saved it), or start fresh."),
       T("Delete this profile"), T("Cancel"), true);
     if (!ok) return;
-    deleteProfile(State.id); el.remove(); locked = false; document.body.classList.remove("is-locked");
-    rebuild(); toast(T("The profile was deleted from this browser."), "good");
+    if (!(await deleteProfile(State.id))) { toast(T("The profile could not be deleted. Nothing was changed."), "bad"); return; }
+    el.remove(); locked = false; document.body.classList.remove("is-locked");
+    rebuild(); toast(T("The profile was deleted from this browser. A copy of its data is kept in Recovery copies."), "good");
   });
   setTimeout(() => (input || el.querySelector(".lock-open")).focus(), 50);
 }

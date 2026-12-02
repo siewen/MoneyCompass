@@ -1024,6 +1024,11 @@ html.lite[data-design] .tabs, html.lite .top { background: var(--side, #1A2120) 
 .tb-add { background: #34D399; border-color: #34D399; color: #06231A; font-weight: 700; } .tb-add:hover { filter: brightness(1.08); }
 .tb-bell { position: relative; width: 42px; height: 42px; border-radius: 50%; border: 0; background: none; color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .tb-bell:hover { background: var(--chip); }
+.tb-save { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid transparent; background: none; color: var(--muted, inherit); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.tb-save.bad { color: #fff; background: #C2413F; border-color: #C2413F; font-weight: 600; }
+.storage-block { max-width: 640px; margin: 40px auto; padding: 28px; }
+.storage-block h2 { margin: 0 0 12px; }
+@media (max-width: 700px) { .tb-save:not(.bad) .tb-l { display: none; } }
 .bell-n { position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; border-radius: 9px; background: #F2575A; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
 .bell-menu { width: 280px; padding: 8px 12px !important; } .bell-menu p { margin: 8px 0; font-size: 14px; }
 .topbar .me-row { width: auto; padding: 4px 10px 4px 6px; background: none; border: 0; }
