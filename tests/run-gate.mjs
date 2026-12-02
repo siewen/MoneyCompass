@@ -89,6 +89,7 @@ if (!partial) for (const s of requiredSuites) if (!inventory.some(t => t.suite =
 // ---------------------------------------------------------------- run
 const results = [], runnerMeta = {};
 for (const name of runners) {
+  if (filter && !expected.some(t => t.runner === name)) { runnerMeta[name] = { runner: name, skipped: "no test of this runner matches the filter" }; continue; }   // diagnostic filter only
   const suites = requiredSuites.filter(s => s.runner === name), file = join(runDir, name + "-results.json"), meta = runnerMeta[name] = { runner: name, resultFile: file };
   const env = { ...process.env, MC_GATE_RUN_ID: runId, MC_GATE_RESULT_FILE: file, MC_GATE_RUNNER: name };
   let command, args; const o = cfg.runners[name];
@@ -111,10 +112,11 @@ for (const name of runners) {
   if ((r.code === 0) !== (failed === 0)) { issue(runnerIssues, "RESULT_INCONSISTENT", `${name}: exit status ${r.code} contradicts ${failed} failed test(s) in the result file`); continue; }
   for (const g of doc.globalErrors || []) issue(runnerIssues, "RUNNER_REPORTED_ERROR", `${name}: ${g.slice(0, 200)}`);
   meta.accepted = true; meta.testsInFile = doc.tests.length;
-  for (const t of doc.tests) if (inFilter(t.title) || !t.id) results.push({ ...t, runner: name, id: idOf(t.title) });
+  for (const t of doc.tests) if (inFilter(t.title) || (!t.id && !(filter && t.status !== "fail"))) results.push({ ...t, runner: name, id: idOf(t.title) });
 }
 
 // ---------------------------------------------------------------- completeness of what ran
+if (filter && !expected.length) issue(completeness, "NO_TESTS_EXECUTED", "the filter matches no test");
 for (const name of runners) {
   if (!runnerMeta[name]?.accepted) continue;                       // a runner failure is already reported; do not pile on derived noise
   const got = results.filter(r => r.runner === name), want = expected.filter(t => t.runner === name);
