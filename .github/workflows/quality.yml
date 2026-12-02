@@ -20,9 +20,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc   # one Node version for local development and CI (26.14.0, the only version this suite has been run on)
           cache: npm
       - run: npm ci
+      - name: Gate self-test (the gate must detect stale, missing, incomplete and unexpected results)
+        run: npm run test:gate-selftest
       - run: npx playwright install --with-deps chromium
       - name: Baseline quality gate (known defects reported; unexpected failures/passes fail the job)
         run: npm run test:baseline
@@ -34,7 +36,6 @@ jobs:
           path: |
             tests/.artifacts/gate-*.json
             tests/.artifacts/gate-*.md
-            tests/.artifacts/node-results.json
-            tests/.artifacts/playwright-results.json
+            tests/.artifacts/runs/**
             tests/.artifacts/playwright/**
           retention-days: 14

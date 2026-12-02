@@ -5,7 +5,7 @@
   "description": "Development-only test tooling for MoneyCompass (MC-TEST-01). The application itself is a static JavaScript PWA with no build step and no runtime dependencies.",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=26.14.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"
@@ -17,8 +17,10 @@
     "test:unit": "node --test tests/unit",
     "test:regression": "node --test tests/regression tests/integration",
     "test:browser": "playwright test",
-    "test:report": "node tests/run-gate.mjs baseline --report",
     "browsers:install": "playwright install chromium",
-    "test:gate-selftest": "node tests/scripts/gate-selftest.mjs"
+    "test:gate-selftest": "node tests/scripts/gate-selftest.mjs",
+    "test:gate-mutation": "node tests/scripts/gate-mutation-check.mjs",
+    "test:diagnostic:node": "node tests/run-gate.mjs baseline --diagnostic --no-browser",
+    "test:diagnostic:browser": "node tests/run-gate.mjs baseline --diagnostic --browser-only"
   }
 }

@@ -18,7 +18,7 @@ const M = [
   ["RATES-019", "HIGH", "Published offers incorrect vs official sources (1 expired, 3 incorrect)", "Rev2 07_OFFER_COMPARISON; evidence/banks", "TC-RAT-022,TC-RAT-023,TC-RAT-024,TC-RAT-021", "AUTOMATED_PARTIAL", "Expected values are a frozen snapshot of official facts retrieved 2026-12-02 (fixture); they age and are not re-verified; no live source is contacted", "Repeat the official check (R-11)"],
   ["RATES-020", "HIGH", "Higher-yield official offers missing from the dataset", "Rev2 07_BANK_COVERAGE; evidence/banks/C", "TC-RAT-025", "AUTOMATED_PARTIAL", "Snapshot-based; Credit Agricole and BOS excluded (not confirmable)", "Owner/approved manual check (R-09)"],
   ["CALC-001", "HIGH", "Number parser reads '1,234' as 1.234", "Rev2 09_CALC; core.js:226-235", "TC-CAL-012,TC-CAL-013", "AUTOMATED", "Locale policy for the ambiguous string is an MC-CALC-01 decision; the test encodes the English-UI reading", ""],
-  ["TEST-001", "HIGH", "No automated tests, CI quality gates, fixtures or linting", "Rev2 12_TESTING", "(whole suite) TC-GATE-001..004", "ADDRESSED_PARTIALLY", "Tests, fixtures, gate and a CI definition now exist; CI never executed remotely; no linting or static analysis", "R-19, R-20"],
+  ["TEST-001", "HIGH", "No automated tests, CI quality gates, fixtures or linting", "Rev2 12_TESTING", "(whole suite) TC-GATE-001..007; gate self-test (50 scenarios); gate mutation check (15 mutants)", "ADDRESSED_PARTIALLY", "Tests, fixtures, gate and a CI definition now exist; CI never executed remotely; no linting or static analysis", "R-19, R-20"],
   ["TAX-001", "HIGH", "Under-26 relief applied after ZUS and costs", "Rev2 evidence/tax; taxes.js:18,35", "TC-TAX-004", "AUTOMATED", "Reference is auditor-computed; independent validation outstanding", "Accountant review (R-02)"],
   ["TAX-002", "HIGH", "Under-26 relief offered for umowa o dzieło", "Rev2 evidence/tax; taxes.js:18,105-106,167", "TC-TAX-005", "AUTOMATED", "same", "same"],
   ["TAX-003", "HIGH", "Ryczałt health contribution uses annual bracket for all months", "Rev2 evidence/tax; taxes.js:58,61", "TC-TAX-006", "AUTOMATED", "same", "same"],
@@ -63,12 +63,13 @@ const outcome = ids => {
   const c = {}; for (const id of t) { const r = rows.get(id); const k = !r ? "NOT_RUN" : r.class; c[k] = (c[k] || 0) + 1; }
   return Object.entries(c).map(([k, v]) => `${v} ${k}`).join("; ");
 };
-const hdr = ["FindingID", "Severity", "Title", "Source", "TestIDs", "AutomationStatus", "BaselineOutcome", "RegistryStatus", "ResponsibleMilestone", "Limitation", "AlternativeVerification"];
+const hdr = ["FindingID", "Severity", "Title", "Source", "TestIDs", "AutomationStatus", "BaselineOutcome", "RegistryStatus", "FailureSignature", "BlockerCode", "ResponsibleMilestone", "Limitation", "AlternativeVerification"];
 const lines = [hdr.map(q).join(",")];
 for (const [id, sev, title, src, tests, auto, lim, alt] of M) {
   const ids = tests.split(",").map(s => s.trim()).filter(s => /^TC-/.test(s)), regs = ids.map(i => reg.get(i)).filter(Boolean);
   const ms = [...new Set(regs.map(r => r.responsibleMilestone))].join("/") || (id === "TEST-001" ? "MC-RELEASE-01" : id === "SW-003" ? "MC-TEST-02" : "n/a");
   const st = [...new Set(regs.map(r => r.status))].join("/") || "n/a";
-  lines.push([id, sev, title, src, tests, auto, outcome(tests), st, ms, lim, alt].map(q).join(","));
+  const sg = regs.map(r => r.testId + ": " + [].concat(r.signature).join(" + ")).join(" | "), bc = [...new Set(regs.map(r => r.blockedReasonCode).filter(Boolean))].join("/");
+  lines.push([id, sev, title, src, tests, auto, outcome(tests), st, sg, bc, ms, lim, alt].map(q).join(","));
 }
 writeFileSync(out, "﻿" + lines.join("\r\n") + "\r\n"); console.log(M.length, "rows ->", out);
