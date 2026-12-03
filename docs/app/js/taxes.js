@@ -156,10 +156,19 @@ export function taxFacts() {
 function insights(g, o, y) {
   const list = [];
   if (o.contract === "b2b") {
-    const forms = [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")], ...TAX.b2b.lumpRates.filter(r => [0.12, 0.085, 0.15].includes(r)).map(r => ["lump:" + r, T("Lump-sum tax {0}%", r * 100)])];
-    const res = forms.map(([k, n]) => [n, k, calcYear(g, k.startsWith("lump") ? { ...o, taxForm: "lump", lumpRate: +k.split(":")[1] } : { ...o, taxForm: k }).netYear]).sort((a, b) => b[2] - a[2]);
+    // MC-TECH-01 (§27; MC-QA-01/TAX-005, MC-CALC-01/L-05): the lump-sum (ryczałt) result is known to be incomplete (the deduction of part of the health
+    // insurance is not applied and one rate is used for the whole year), which biases a comparison against it. Lump-sum tax is therefore not ranked
+    // against the other forms, and a profile on lump-sum tax gets no amount "you would keep more", only the limitation. Restricted, not corrected:
+    // the correction needs a reference checked by a specialist.
+    if (o.taxForm === "lump") {
+      list.push({ t: T("Compare the tax forms"), d: T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: 0, limited: "lump" });
+      list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
+      return list;
+    }
+    const forms = [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")]];
+    const res = forms.map(([k, n]) => [n, k, calcYear(g, { ...o, taxForm: k }).netYear]).sort((a, b) => b[2] - a[2]);
     const cur = y.netYear, best = res[0];
-    list.push(best[2] - cur > 1 ? { t: T("Compare the tax forms"), d: T("With the same revenue and costs, {0} would leave you about {1} more a year than your current choice. Lump-sum tax depends on your type of business, so check the rate for your activity.", best[0], pln(best[2] - cur)), v: best[2] - cur } : { t: T("Your tax form looks good"), d: T("Among flat tax, tax scale and the lump-sum rates 8.5%, 12% and 15%, your current choice leaves you the most. The best rate for lump-sum tax depends on your type of business."), v: 0 });
+    list.push(best[2] - cur > 1 ? { t: T("Compare the tax forms"), d: T("With the same revenue and costs, {0} would leave you about {1} more a year than your current choice.", best[0], pln(best[2] - cur)) + " " + T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: best[2] - cur } : { t: T("Your tax form looks good"), d: T("Between flat tax and tax scale, your current choice leaves you at least as much.") + " " + T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: 0 });
     list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
     return list;
   }
@@ -190,7 +199,10 @@ export const Taxes = {
                 ${check("under26", T("Under 26 – no income tax up to {0} a year", pln(TAX.youngLimit)), P.under26)}</details>
               <details class="tp-fold"><summary><span>🎚️ ${esc(T("Advanced Options"))}</span>${chev}</summary>
                 ${check("ppk", T("I take part in PPK (you pay {0}%, the employer {1}%)", TAX.ppk.employee * 100, TAX.ppk.employer * 100), P.ppk)}</details>`;
-      if (CT === "zlecenie") return periodHtml() + fold("⚙️", "Tax Settings", `${check("student", T("Student or pupil under 26 (no ZUS and no health insurance from this contract)"), P.student)}
+      // MC-TECH-01 (§27, MC-QA-01/TAX-011): the mandate contract is worked out with the same monthly method as employment, and the student exemption is
+      // not checked against your documents; this is named here instead of being presented as a checked result (restricted, not corrected)
+      if (CT === "zlecenie") return periodHtml() + fold("⚙️", "Tax Settings", `${hint(T("Estimate only: the tax on a mandate contract is worked out here with the same monthly method as for an employment contract, and whether the student exemption applies to you is not checked. Your payer's calculation can differ."))}
+                ${check("student", T("Student or pupil under 26 (no ZUS and no health insurance from this contract)"), P.student)}
                 ${check("otherJob", T("I also have an employment contract with at least the minimum wage (then only health insurance is due here)"), P.otherJob)}
                 ${check("sickVol", T("I pay voluntary sickness insurance ({0}%)", TAX.zus.sickness * 100), P.sickVol)}
                 ${check("copyright", T("Copyright work (costs of earning income 50% instead of 20%)"), P.copyright)}
@@ -358,7 +370,7 @@ export const Taxes = {
           ${M.map(x => `<tr class="${x.high ? "hi" : ""}${x.bonus ? " bon" : ""}"><td>${esc(mn(x.m))}${x.bonus ? " 🎁" : ""}${x.sick ? " 🤒" : ""}${x.high ? ` <span class="tp-c32">32%</span>` : ""}</td><td>${esc(pln(x.gross))}</td><td><b class="good">${esc(pln(x.net))}</b></td><td>${esc(pln(x.tax))}</td><td>${esc(pln(x.ins))}</td><td>${esc(pln(x.ppk))}</td><td>${esc(pln(x.deduct))}</td></tr>`).join("")}
           </tbody><tfoot><tr><td>${esc(T("Year"))}</td><td>${esc(pln(sum("gross")))}</td><td><b class="good">${esc(pln(sum("net")))}</b></td><td>${esc(pln(sum("tax")))}</td><td>${esc(pln(sum("ins")))}</td><td>${esc(pln(sum("ppk")))}</td><td>${esc(pln(sum("deduct")))}</td></tr></tfoot></table></div>
           ${(() => { const k = M.findIndex(x => x.high); if (k < 0) return ""; const a = M[k + 1] && !M[k + 1].bonus ? M[k + 1] : M[k]; return `<p class="tp-warn">${esc(T("From {0} your income since January is above {1}, so the tax goes up from 12% to 32% on the rest of the year. Your net falls from about {2} to about {3} a month.", mn(M[k].m), pln(TAX.pit.threshold), pln(M[0].net), pln(a.net)))}</p>`; })()}
-          ${M.some(x => x.sick) ? `<p class="hint">🤒 ${esc(T("Sick leave: you get {0}% of your pay after social insurance (per day = that amount / 30). Your employer pays the first {1} days of the year, ZUS pays from day {2}. If you entered the net pay yourself, that number is used for the month.", TAX.sick.rate * 100, TAX.sick.employerDays, TAX.sick.employerDays + 1))} ${esc(T("For employees aged 50 or over the employer pays fewer days; this is not calculated here."))}</p>` : ""}
+          ${M.some(x => x.sick) ? `<p class="hint">🤒 ${esc(T("Sick leave: you get {0}% of your pay after social insurance (per day = that amount / 30). Your employer pays the first {1} days of the year, ZUS pays from day {2}. If you entered the net pay yourself, that number is used for the month.", TAX.sick.rate * 100, TAX.sick.employerDays, TAX.sick.employerDays + 1))} ${esc(T("For employees aged 50 or over the employer pays fewer days; this is not calculated here."))} ${esc(T("The amount is estimated from the pay of that month; the actual sick pay is worked out from your average pay of earlier months, so it can differ."))}</p>` : ""}
           ${extras.length ? `<p class="hint">${esc(T("With more than one income, the tax in this table is what your employers withhold. The difference to the real yearly tax is settled in your tax return (see above)."))}</p>` : ""}
           <div class="tp-exp"><button class="btn main" data-mon-csv>⬇ ${esc(T("Export to Excel (CSV)"))}</button><button class="btn second" data-mon-print>🖨 ${esc(T("Print / save as PDF"))}</button><button class="btn second" data-mon-income>💾 ${esc(T("Save net pay to my Income"))}</button></div>
           <p class="hint">${esc(T("Month by month, as it would arrive on your account. Polish payroll counts your income from January onward, so the tax steps up in the month the total passes the threshold. A month with a bonus 🎁 pays more tax. Estimate only."))}</p>`); }
