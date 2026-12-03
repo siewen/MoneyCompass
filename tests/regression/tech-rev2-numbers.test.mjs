@@ -105,11 +105,15 @@ test("TC-STO-114 Rev2 a correction whose save fails keeps the stored original an
   const id = await open(profile({ Expenses: [exp("x", "abc")] }));
   const before = stored(id), f = unreadableFields(core.State.data)[0];
   failCommits("profiles");
-  assert.equal(await core.correctAmounts([{ entry: f.entry, field: "Amount", value: 0 }]), false);
-  assert.equal(stored(id), before, "nothing was written");
+  let result;
+  try {   // the failure is switched off again in every case: a wrong result must FAIL this test, never leave saves retrying (a hang instead of a failure)
+    result = await core.correctAmounts([{ entry: f.entry, field: "Amount", value: 0 }]);
+    assert.equal(stored(id), before, "nothing was written");
+  } finally { failCommits(null); }
+  assert.equal(result, false, "a correction that was not stored is not reported as saved");
   assert.ok(unknown(f.entry.Amount), "this window shows it as unknown again");
   assert.equal(unreadableFields(core.State.data).length, 1);
-  failCommits(null); await core.flush();
+  await core.flush();
   core.State.data.Expenses.push(exp("n", 1)); assert.equal(await core.save(), true);   // a later, unrelated save
   const s = JSON.parse(stored(id)).Expenses[0];
   assert.equal(s.Amount, null); assert.deepEqual(s.Unreadable, { Amount: "abc" }, "a later save still keeps the original, never 0");
