@@ -149,8 +149,22 @@ export function taxFacts() {
   const P = plan(), v = num(P.amount) || 0;
   if (!(v > 0)) return null;
   const o = planOpts(P), g = P.mode === "gross" ? v : grossFromNet(v, o), y = calcYear(g, o);
-  return { g, o, y, ins: insights(g, o, y), bracket: o.contract !== "b2b" || o.taxForm === "scale" ? { over: y.over, room: y.room, share: y.taxable / TAX.pit.threshold } : null };
+  return { g, o, y, ins: insights(g, o, y), limits: taxLimits(o), bracket: o.contract !== "b2b" || o.taxForm === "scale" ? { over: y.over, room: y.room, share: y.taxable / TAX.pit.threshold } : null };
 }
+
+/** MC-TECH-01 Rev2 (§15): the parts of this estimate that are KNOWN to be incomplete (open findings MC-QA-01 TAX-005, TAX-006, TAX-011, TAX-014;
+ *  MC-CALC-01 L-05). Restricted, not corrected – no statutory interpretation is added: while one of them is part of the plan, the result is labelled as
+ *  not validated and no amount of it is ranked or compared (insights, family options, Tax Advisor). [finding, short text] each. */
+export function taxLimits(o) {
+  const out = [];
+  if (o.contract === "zlecenie") out.push(["TAX-011", T("a mandate contract (worked out with the employment-contract method; the student exemption is not checked)")]);
+  if (o.contract === "uop" && (o.sick || []).some(s => !(s.net > 0))) out.push(["TAX-006", T("sick leave worked out automatically (from that month's pay and without the shorter employer period for employees aged 50 or over)")]);
+  if (o.contract === "b2b" && o.zus === "plus") out.push(["TAX-014", T("Small ZUS Plus (whether you may use it is not checked)")]);
+  if (o.contract === "b2b" && o.taxForm === "lump") out.push(["TAX-005", T("lump-sum tax (the health-insurance deduction is not included and one rate is used for the whole year)")]);
+  return out;
+}
+/** The note shown above the result while taxLimits(o) is not empty. */
+export const limitsText = lim => T("Not a validated result: this estimate includes {0}. These parts are known to be incomplete and have not been checked by a tax specialist, so the amounts below are only a rough indication and are not compared with other options. Check them with a tax adviser, your payroll department or ZUS.", lim.map(x => x[1]).join("; "));
 
 /** Ways to keep more of the pay, worked out from the entered numbers. */
 function insights(g, o, y) {
@@ -165,6 +179,11 @@ function insights(g, o, y) {
       list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
       return list;
     }
+    if (o.zus === "plus") {   // MC-TECH-01 Rev2 (§15, TAX-014): not ranked while the plan uses Small ZUS Plus, whose eligibility is not checked
+      list.push({ t: T("Compare the tax forms"), d: T("The tax forms are not compared here because this estimate uses Small ZUS Plus, which is not validated here (whether you may use it is not checked). Ask a tax adviser or accountant to compare them for your business."), v: 0, limited: "plus" });
+      list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
+      return list;
+    }
     const forms = [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")]];
     const res = forms.map(([k, n]) => [n, k, calcYear(g, { ...o, taxForm: k }).netYear]).sort((a, b) => b[2] - a[2]);
     const cur = y.netYear, best = res[0];
@@ -173,8 +192,9 @@ function insights(g, o, y) {
     return list;
   }
   if (o.contract && o.contract !== "uop") { list.push({ t: T("Use the tax reliefs"), d: T("In your yearly tax return you can use reliefs that this estimate does not include, for example for children, internet or donations."), v: 0 }); if (!o.kupRate || o.kupRate < 0.5) list.push({ t: T("Copyright costs of 50%"), d: T("If your work creates copyrighted works (for example software, texts, designs), the costs of earning income can be 50%. Ask your payer or a tax adviser."), v: 0 }); return list; }
-  if (!o.raisedCosts) { const d = calcYear(g, { ...o, raisedCosts: true }).netYear - y.netYear; if (d > 1) list.push({ t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply and would give you about {1} more a year.", pln(TAX.kup.raised), pln(d)), v: d }); }
-  if (o.pit2 === false) { const d = calcYear(g, { ...o, pit2: true }).netYear - y.netYear; if (d > 1) list.push({ t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month: about {0} more a year.", pln(d)), v: d }); }
+  const lim = taxLimits(o).length > 0;   // MC-TECH-01 Rev2 (§15): an amount of a not-validated estimate is not offered as a gain
+  if (!o.raisedCosts) { const d = calcYear(g, { ...o, raisedCosts: true }).netYear - y.netYear; if (d > 1) list.push(lim ? { t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply.", pln(TAX.kup.raised)) + " " + T("The amount is not compared here because this estimate contains parts that are not validated (see the note at the top)."), v: 0, limited: true } : { t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply and would give you about {1} more a year.", pln(TAX.kup.raised), pln(d)), v: d }); }
+  if (o.pit2 === false) { const d = calcYear(g, { ...o, pit2: true }).netYear - y.netYear; if (d > 1) list.push(lim ? { t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month.") + " " + T("The amount is not compared here because this estimate contains parts that are not validated (see the note at the top)."), v: 0, limited: true } : { t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month: about {0} more a year.", pln(d)), v: d }); }
   if (!o.ppk) list.push({ t: T("Look at PPK"), d: T("With PPK the employer adds {0}% of your gross ({1} a year) to your retirement savings; you pay {2}%. You can leave the plan.", TAX.ppk.employer * 100, pln(y.grossYear * TAX.ppk.employer), TAX.ppk.employee * 100), v: 0 });
   if (y.over > 0 || (y.room > 0 && y.taxable / TAX.pit.threshold >= 0.85)) list.push({ t: T("Mind the 32% bracket"), d: T("{0} of your income is taxed at 32% (or soon will be). Ask your employer about the timing of bonuses and about tax reliefs you may use in your tax return, for example the internet relief or a child relief.", pln(Math.max(y.over, 0))), v: 0 });
   if (!list.length) list.push({ t: T("Verify additional tax reliefs"), d: T("In your yearly tax return you can use reliefs that this estimate does not include, for example for children or donations."), v: 0 });
@@ -251,6 +271,7 @@ export const Taxes = {
     el.innerHTML = `<div class="ni-page tx-page tp">
       <div class="tp-head"><span class="tp-logo">⚖️</span><div><h2>${esc(T("Taxes & Payroll Intelligence Center"))}</h2><p>${esc(T("Estimate salary, taxes, contributions and discover optimization opportunities."))}</p><span class="tp-yr">${esc(T("Tax year {0}", TAX.year))}</span></div>
         <label class="tp-country"><svg class="tp-flag" viewBox="0 0 28 20" width="22" height="16" aria-hidden="true"><rect width="28" height="10" fill="#f8fafc"/><rect y="10" width="28" height="10" fill="#dc2626"/></svg> <select disabled aria-label="${esc(T("Country"))}"><option>${esc(T("Poland"))}</option></select></label></div>
+      <p class="tp-warn" id="tx-limits" hidden></p>
       <div class="ov-kpis" id="tx-kpis">${kpiRow([])}</div>
       <p class="tx-pl"><svg class="tp-flag" viewBox="0 0 28 20" width="22" height="16" aria-hidden="true"><rect width="28" height="10" fill="#f8fafc"/><rect y="10" width="28" height="10" fill="#dc2626"/></svg> ${esc(T("Poland only for now: these are Polish rules for {0}. Other countries may follow.", TAX.year))}</p>
       <div class="tp2">
@@ -298,8 +319,9 @@ export const Taxes = {
       const v = num(P.amount) || 0, o = planOpts(P);
       const other = P.mode === "gross" ? form.netamount : form.amount;
       const head = (ic, t) => `<div class="tp-h"><span class="tp-hi">${ic}</span><h3>${esc(t)}</h3></div>`;
-      if (!(v > 0)) { el.querySelector("#tx-all").hidden = true; el.querySelector("#tx-kpis").innerHTML = kpiRow([]); other.value = ""; for (const [id, ic, t] of [["tx-sum", "🧮", "Payroll Summary"], ["tx-brk", "🥧", "Salary Breakdown"], ["tx-ins", "💡", "MoneyCompass Optimization Insights"], ["tx-ann", "📈", "Annual Projection"], ["tx-mon", "📅", "Monthly Payment Overview"]]) set(id, head(ic, T(t)) + `<p class="hint mc-empty">${esc(empty)}</p>`); return; }
+      if (!(v > 0)) { el.querySelector("#tx-limits").hidden = true; el.querySelector("#tx-all").hidden = true; el.querySelector("#tx-kpis").innerHTML = kpiRow([]); other.value = ""; for (const [id, ic, t] of [["tx-sum", "🧮", "Payroll Summary"], ["tx-brk", "🥧", "Salary Breakdown"], ["tx-ins", "💡", "MoneyCompass Optimization Insights"], ["tx-ann", "📈", "Annual Projection"], ["tx-mon", "📅", "Monthly Payment Overview"]]) set(id, head(ic, T(t)) + `<p class="hint mc-empty">${esc(empty)}</p>`); return; }
       const g = P.mode === "gross" ? v : grossFromNet(v, o), y = calcYear(g, o), f = y.first, p = TAX.pit;
+      const lim = taxLimits(o); { const n = el.querySelector("#tx-limits"); n.hidden = !lim.length; n.textContent = lim.length ? "⚠️ " + limitsText(lim) : ""; }
       const extras = P.jobs.map(j => ({ j, y: calcYear(num(j.amount) || 0, { pit2: !!j.pit2 }) })).filter(e => e.y.grossYear > 0), ALL = [y, ...extras.map(e => e.y)];
       const sumA = k => ALL.reduce((a, x) => a + x[k], 0);
       const mm = extras.length ? y.months.map((x, i) => { const r = { m: x.m, bonus: x.bonus, high: ALL.some(a => a.months[i].high) }; for (const k of ["gross", "net", "tax", "ins", "ppk", "deduct"]) r[k] = ALL.reduce((a, z) => a + z.months[i][k], 0); return r; }) : y.months;
@@ -320,9 +342,10 @@ export const Taxes = {
       { const fr = el.querySelector("#tx-famres"), li = [];
         if (!fam.own) li.push(T("Family options apply to the scale tax (12% / 32%) and to employment-type contracts."));
         else {
-          if (fam.st === "joint") li.push(num(P.spouse) > 0 ? (fam.saving > 1 ? T("A joint tax return saves you about {0} a year compared to two separate returns.", pln(fam.saving)) : T("A joint tax return brings little here: both incomes are similar.")) : T("Enter your spouse's gross pay to see how a joint tax return changes the tax."));
+          if (lim.length && (fam.st === "joint" || fam.st === "parent")) li.push(T("A joint return or filing as a single parent is not compared here because this estimate contains parts that are not validated (see the note at the top)."));
+          else if (fam.st === "joint") li.push(num(P.spouse) > 0 ? (fam.saving > 1 ? T("A joint tax return saves you about {0} a year compared to two separate returns.", pln(fam.saving)) : T("A joint tax return brings little here: both incomes are similar.")) : T("Enter your spouse's gross pay to see how a joint tax return changes the tax."));
           if (fam.st === "joint") li.push(T("Joint return: married the whole year with joint property, and neither of you uses flat tax or lump-sum tax for business income. The income of both is added, halved, and the tax doubled."));
-          if (fam.st === "parent") li.push(fam.saving > 1 ? T("Filing as a single parent saves you about {0} a year (the tax is calculated on half of the income and doubled).", pln(fam.saving)) : T("Filing as a single parent brings little at this income."));
+          if (fam.st === "parent" && !lim.length) li.push(fam.saving > 1 ? T("Filing as a single parent saves you about {0} a year (the tax is calculated on half of the income and doubled).", pln(fam.saving)) : T("Filing as a single parent brings little at this income."));
           if (fam.n > 0) li.push(fam.relief > 0 ? T("Child relief lowers your yearly tax by {0}.", pln(fam.relief)) : T("With one child, the relief is lost when the income is above {0}.", pln(fam.st === "joint" || fam.st === "parent" ? TAX.family.limitOne.joint : TAX.family.limitOne.other)));
           if (fam.n > 0 && fam.st !== "joint" && fam.st !== "parent") li.push(T("If both parents claim the relief, it is split between you."));
         }
