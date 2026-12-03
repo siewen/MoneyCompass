@@ -70,12 +70,14 @@ test("TC-SWB-008 SW-010 offline, the newest cached rates.json is served", async 
   expect(usd, "SW-010: offline rates.json has Usd=" + usd + " (the older copy)").toBe(4.11); await context.close();
 });
 
-test("TC-SWB-009 the verification date shown for offers is the dataset's own OffersChecked, preserved across a refresh and offline", async ({ browser, server }) => {
-  const a = await warm(browser, server), { page, context } = a;
-  await server.ctl("swap", { path: "/app/rates.json", file: "rates/swap-newer.json" });
-  const r = await page.evaluate(async () => { const { Rates } = await import("/app/js/rates.js"); const c = await import("/app/js/core.js"); c.State.data.Settings.OnlineRates = true; await Rates.refresh(true); return Rates.checked; });
-  expect(r).toBe("2026-12-01T00:00:00.000Z"); await context.setOffline(true); await page.reload(); await page.waitForSelector("#tabs [data-tab]", { timeout: 15000 });
-  expect(await page.evaluate(async () => (await import("/app/js/rates.js")).Rates.checked)).toBe("2026-12-01T00:00:00.000Z"); await context.close();
+// Rev: MC-RATES-01 — schema-2 dataset (frozen copy of the 2026-12-03 live run) and a fixed clock, so the offers stay "current" whatever day the test runs.
+test("TC-SWB-009 the verification date shown for offers is the offers' own verification time, preserved across a refresh and offline (Rev: MC-RATES-01)", async ({ browser, server }) => {
+  const a = await warm(browser, server), { page, context } = a, VERIFIED = "2026-12-03T09:16:06.201Z", CLOCK = Date.parse("2026-12-03T12:00:00.000Z");
+  await server.ctl("swap", { path: "/app/rates.json", file: "rates/live-dataset-2026-12-03.json" });
+  const r = await page.evaluate(async clock => { const { Rates } = await import("/app/js/rates.js"); const c = await import("/app/js/core.js"); c.State.data.Settings.OnlineRates = true; Rates.now = () => clock; await Rates.refresh(true); return Rates.checked; }, CLOCK);
+  expect(r).toBe(VERIFIED); await page.waitForTimeout(300); await context.setOffline(true); await page.reload(); await page.waitForSelector("#tabs [data-tab]", { timeout: 15000 });
+  const after = await page.evaluate(async clock => { const { Rates } = await import("/app/js/rates.js"); Rates.now = () => clock; return Rates.checked; }, CLOCK);
+  expect(after).toBe(VERIFIED); await context.close();
 });
 
 test("TC-SWB-010 SW-007 going offline right after the first visit (before any controlled reload), the app still starts or explains why not", async ({ browser, server }) => {

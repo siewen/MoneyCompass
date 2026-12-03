@@ -76,3 +76,13 @@ test("TC-SW-011 SW-009 one unavailable precache file does not abort the installa
   const env = makeEnv({ fetchImpl: async u => String(u).includes("apple-touch-icon") ? new Response("", { status: 503 }) : ok("x") });
   await assert.doesNotReject(env.install(), "SW-009: installation rejected");
 });
+
+test("TC-SW-012 offline, rates.json is answered with the NEWEST cached copy and marked X-MC-Offline (MC-RATES-01, SW-010)", async () => {
+  const env = makeEnv({ fetchImpl: async () => ok('{"v":1}') });
+  await env.fetchEvent("/app/rates.json?t=1").response; await new Promise(r => setTimeout(r, 5));
+  env.fetch = async () => ok('{"v":2}'); await env.fetchEvent("/app/rates.json?t=2").response; await new Promise(r => setTimeout(r, 5));
+  env.fetch = async () => { throw new TypeError("offline"); };
+  const res = await env.fetchEvent("/app/rates.json?t=3").response;
+  assert.equal(await res.text(), '{"v":2}'); assert.equal(res.headers.get("X-MC-Offline"), "1");
+  env.fetch = async () => ok('{"v":3}'); const on = await env.fetchEvent("/app/rates.json?t=4").response; assert.equal(on.headers.get("X-MC-Offline"), null, "an online answer is never marked offline");
+});
