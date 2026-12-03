@@ -7,7 +7,7 @@ import { test, expect, startFresh, clearDialogs, goTab, addExpenseUi, stored } f
 
 const PREP = page => page.evaluate(async () => {
   const t = window.__t = { core: await import("/app/js/core.js"), bk: await import("/app/js/backup.js"), crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
-  t.read = async (n, pw) => { try { const x = JSON.parse(await (await (await t.root.getFileHandle(n)).getFile()).text()); return x.Kdf === "builtin" ? await t.crypt.openBuiltin(x) : await t.crypt.decryptFile(x, pw); } catch { return null; } };
+  t.read = async (n, pw) => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ { try { const text = await (await (await t.root.getFileHandle(n)).getFile()).text(); let asked = false; return (await t.crypt.readBackupText(text, async () => asked ? null : (asked = true, pw ?? null))).data ?? null; } catch { return null; } };
   t.names = d => d && { name: d.Settings?.ProfileName, ex: d.Expenses?.map(e => e.Description) };
   t.gate = () => { let open, enter; const p = new Promise(r => open = r), entered = new Promise(r => enter = r); return { p, open, entered, enter }; };
   t.until = (promise, label) => Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error("SYNC: suspension point not reached: " + label)), 10000))]);
@@ -40,8 +40,10 @@ const POINTS = [
      const pending = t.bk.resumeBackup(); await t.until(g.entered, "requestPermission"); await t.to(B); await t.bk.backupProfileChanged(); g.open(); window.__restore = () => p.restore();`],
   ["c", "after the handle is resolved, while the writable file is being created", `const g = t.gate(), p = t.patch(${FSH}, "createWritable"); p.set(async (orig, a, self) => { g.enter(); await g.p; return orig.apply(self, a); });
      const pending = t.bk.resumeBackup(); await t.until(g.entered, "createWritable"); await t.to(B); await t.bk.backupProfileChanged(); g.open(); window.__restore = () => p.restore();`],
-  ["d", "during serialization / encryption", `const g = t.gate(), p = t.patch(crypto.subtle, "encrypt"); p.set(async (orig, a, self) => { g.enter(); await g.p; return orig.apply(self, a); });
-     const pending = t.bk.resumeBackup(); await t.until(g.entered, "encrypt"); await t.to(B); await t.bk.backupProfileChanged(); g.open(); window.__restore = () => p.restore();`],
+  // MC-TECH-01 adaptation (DATA-003): an unprotected backup is no longer encrypted with a built-in key; its serialization step is the SHA-256 integrity
+  // hash (crypto.subtle.digest), so that is where the backup is held
+  ["d", "during serialization / encryption", `const g = t.gate(), p = t.patch(crypto.subtle, "digest"); p.set(async (orig, a, self) => { g.enter(); await g.p; return orig.apply(self, a); });
+     const pending = t.bk.resumeBackup(); await t.until(g.entered, "digest"); await t.to(B); await t.bk.backupProfileChanged(); g.open(); window.__restore = () => p.restore();`],
   ["e", "during writing", `const g = t.gate(), p = t.patch(${FSW}, "write"); p.set(async (orig, a, self) => { g.enter(); await g.p; return orig.apply(self, a); });
      const pending = t.bk.resumeBackup(); await t.until(g.entered, "write"); await t.to(B); await t.bk.backupProfileChanged(); g.open(); window.__restore = () => p.restore();`],
 ];
@@ -252,7 +254,7 @@ test("TC-BRW-035g DATA-014 the backup state survives a restart: the open failure
   expect(["error", "on"]).toContain(restored.status);
   // ... and the backup recovers without any click (the destination works again): the edit reaches the file
   const ok = await page.evaluate(async () => { const t = { crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
-    const read = async () => { try { return await t.crypt.openBuiltin(JSON.parse(await (await (await t.root.getFileHandle("A.mcbak")).getFile()).text())); } catch { return null; } };
+    const read = async () => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ { try { return (await t.crypt.readBackupText(await (await (await t.root.getFileHandle("A.mcbak")).getFile()).text(), async () => null)).data ?? null; } catch { return null; } };
     const end = Date.now() + 60000; while (Date.now() < end) { const d = await read(); if (d?.Expenses?.some(e => e.Description === "A-EDIT")) return true; await new Promise(r => setTimeout(r, 500)); } return false; });
   expect(ok, "the file never received the edit after the restart").toBe(true);
   await a.context.close();

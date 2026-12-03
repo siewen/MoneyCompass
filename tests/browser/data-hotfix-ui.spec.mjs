@@ -17,11 +17,11 @@ const withExpense = async (browser, server, opts) => { const a = await startFres
   else await addExpenseUi(a.page, { amount: "77", description: "SYNTH-PRECIOUS" });
   return { ...a, key: await profileKey(a.page) }; };
 const openSettings = async page => { await page.evaluate(async () => (await import("/app/js/dialogs.js")).openOptions()); await page.waitForSelector('[data-action="make-backup"]'); await page.evaluate(() => { document.querySelector("#st-adv").open = true; }); };   // the password and automatic-backup buttons are in the "Advanced Settings" section
-/** A backup file with different synthetic content (built-in key, as every free user's file). */
+/** A backup file with different synthetic content (unprotected, as every free user's file; MC-TECH-01: no built-in key any more). */
 const fileWith = (page, desc) => page.evaluate(async d => { const core = await import("/app/js/core.js"), crypt = await import("/app/js/crypt.js"); const x = core.newData(); x.Settings.ProfileName = "FROM-FILE";
   x.Expenses = [{ Id: "f1", Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: d, Essential: false }]; return await crypt.backupFileText(x); }, desc);
 const expensesNow = page => page.evaluate(async () => (await import("/app/js/core.js")).State.data.Expenses.map(e => e.Description));
-const decryptText = (page, text) => page.evaluate(async t => (await import("/app/js/crypt.js")).openBuiltin(JSON.parse(t)), text);
+const decryptText = (page, text) => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ page.evaluate(async t => (await (await import("/app/js/crypt.js")).readBackupText(t, async () => null)).data ?? null, text);
 
 // ---------------------------------------------------------------- DATA-005: essential backup for a free user
 
@@ -71,12 +71,14 @@ test("TC-BRW-042b DATA-005 a free user may restore into the current profile but 
 
 test("TC-BRW-043 DATA-005 a free user turns on the automatic backup in Settings and later edits are backed up by the scheduler (no licence)", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a;
-  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("free.mcbak", { create: true }); window.showSaveFilePicker = async () => h; });
+  // MC-TECH-01 adaptation (DATA-009): in Chromium the button sets up a backup FOLDER (generations); the stub hands out a folder of the private file system
+  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle("free-dir", { create: true }); window.showDirectoryPicker = async () => dir; });
   await openSettings(page); await page.locator('[data-action="bk-on"]').click();
   await expect.poll(() => page.evaluate(async () => (await import("/app/js/backup.js")).backupInfo().status)).toBe("on");
   await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "l1", Date: "2026-11-02T00:00:00", Amount: 5, Category: "Food", Description: "SYNTH-LATER", Essential: false }); await c.save(); });   // a normal save (MC-DATA-01 adaptation: awaited), as the app does after every edit
-  const ok = await page.evaluate(async () => { const crypt = await import("/app/js/crypt.js"), root = await navigator.storage.getDirectory(); const end = Date.now() + 20000;
-    while (Date.now() < end) { try { const d = await crypt.openBuiltin(JSON.parse(await (await (await root.getFileHandle("free.mcbak")).getFile()).text())); if (d?.Expenses?.some(e => e.Description === "SYNTH-LATER")) return true; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 300)); } return false; });
+  const ok = await page.evaluate(async () => { const crypt = await import("/app/js/crypt.js"), dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("free-dir"); const end = Date.now() + 20000;
+    const newest = async () => { const names = []; for await (const [n] of dir.entries()) if (/^MoneyCompass-backup-/.test(n)) names.push(n); names.sort(); return names.length ? (await (await dir.getFileHandle(names[names.length - 1])).getFile()).text() : null; };
+    while (Date.now() < end) { try { const d = (await crypt.readBackupText(await newest(), async () => null)).data; if (d?.Expenses?.some(e => e.Description === "SYNTH-LATER")) return true; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 300)); } return false; });
   expect(ok, "the scheduled backup never wrote the new entry").toBe(true);
   expect(await page.evaluate(async () => (await import("/app/js/backup.js")).backupLine())).toContain("Automatic backup: on");
   await a.context.close();
@@ -87,7 +89,8 @@ test("TC-BRW-044 DATA-005 the backup reminder is shown to a free user who has en
   await page.evaluate(async () => { const core = await import("/app/js/core.js"); for (let i = 0; i < 10; i++) core.State.data.Expenses.push({ Id: "r" + i, Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "R" + i, Essential: false }); await core.save();   // MC-DATA-01 adaptation: awaited
     const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("rem.mcbak", { create: true }); window.__h = h; });
   await page.reload(); await clearDialogs(page, 4);
-  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), h = await root.getFileHandle("rem.mcbak", { create: true }); window.showSaveFilePicker = async () => h; });
+  // MC-TECH-01 adaptation (DATA-009): the reminder's button sets up a backup folder in Chromium; the stub hands out a folder of the private file system
+  await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle("rem-dir", { create: true }); window.showDirectoryPicker = async () => dir; });
   const bar = page.locator("#backup-bar"); await expect(bar).toBeVisible(); await expect(bar).toContainText("Protect your data");
   await shot(page, `${SHOTS}/backup-reminder-en.png`);
   await bar.getByRole("button", { name: "Choose where to keep it" }).click(); await expect(bar).toBeHidden();

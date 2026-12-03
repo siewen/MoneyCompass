@@ -418,7 +418,9 @@ const askNever = async () => assert.fail("no password should be asked");
 const sample = () => core.normalise({ Incomes: [], Expenses: [exp("s1")], Holdings: [], Settings: { ProfileName: "SYNTH-FILE", Language: "en" } });
 
 test("TC-REC-031 DATA-016 backup files that must not be restored are refused with a precise reason: invalid JSON, corrupted, unsupported format, not a profile, damaged lists", async () => {
-  const good = await crypt.backupFileText(sample());
+  // MC-TECH-01 adaptation (DATA-003): the corrupted-ciphertext and header cases run on the legacy built-in-key fixture (new unprotected backups are not
+  // encrypted; their damage detection is TC-BAK-101)
+  const good = await fx("legacy-backup-builtin.mcbak");
   assert.deepEqual(await crypt.readBackupText("{not json", askNever), { error: "not-a-profile" });
   assert.deepEqual(await crypt.readBackupText("[1,2]", askNever), { error: "not-a-profile" });
   assert.deepEqual(await crypt.readBackupText(JSON.stringify({ Settings: {} }), askNever), { error: "not-a-profile" });
@@ -460,7 +462,8 @@ test("TC-REC-034 DATA-004 the password key of a backup is taken for the profile 
   assert.equal(x.Kdf, "PBKDF2-SHA256");
   assert.equal((await crypt.decryptFile(x, "password-for-A-123")).Settings.ProfileName, "PW-A");
   const y = JSON.parse(await crypt.backupFileText(core.State.data, B));
-  assert.equal(y.Kdf, "builtin", "B has no password: its backup must not be protected with A's key");
+  // MC-TECH-01 adaptation (DATA-003): "not protected" is now an explicitly unprotected file (no built-in key)
+  assert.equal(y.MoneyCompassBackup.protection, "none", "B has no password: its backup must not be protected with A's key"); assert.equal(y.Kdf, undefined);
 });
 
 test("TC-REC-035 DATA-005 essential backup code paths carry no licence check", async () => {

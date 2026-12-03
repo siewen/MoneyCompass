@@ -9,7 +9,7 @@ import { test, expect, startFresh, clearDialogs, stored } from "./support.mjs";
 
 const PREP = page => page.evaluate(async () => {
   const t = window.__t = { core: await import("/app/js/core.js"), bk: await import("/app/js/backup.js"), crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
-  t.read = async (n, pw, dir = t.root) => { try { const x = JSON.parse(await (await (await dir.getFileHandle(n)).getFile()).text()); return x.Kdf === "builtin" ? await t.crypt.openBuiltin(x) : await t.crypt.decryptFile(x, pw); } catch { return null; } };
+  t.read = async (n, pw, dir = t.root) => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ { try { const text = await (await (await dir.getFileHandle(n)).getFile()).text(); let asked = false; return (await t.crypt.readBackupText(text, async () => asked ? null : (asked = true, pw ?? null))).data ?? null; } catch { return null; } };
   t.text = async (n, dir = t.root) => (await (await dir.getFileHandle(n)).getFile()).text();
   t.names = d => d && { name: d.Settings?.ProfileName, ex: d.Expenses?.map(e => e.Description) };
   t.gate = () => { let open, enter; const p = new Promise(r => open = r), entered = new Promise(r => enter = r); return { p, open, entered, enter }; };
@@ -248,8 +248,10 @@ test("TC-BRW-060 additional a file password set while a backup is under way: the
   const a = await startFresh(browser, server), { page } = a; await PREP(page);
   const r = await page.evaluate(async () => {
     const t = window.__t, A = await t.setA(); await t.enable("A.mcbak"); t.editQuiet("a2", "A-SECOND");
-    const g = t.gate(), p = t.patch(crypto.subtle, "encrypt"); p.set(async (orig, a2, self) => { g.enter(); await g.p; return orig.apply(self, a2); });
-    const pending = t.bk.resumeBackup(); await t.until(g.entered, "encrypt");           // the job has chosen the built-in key and is about to encrypt
+    // MC-TECH-01 adaptation (DATA-003): an unprotected backup is no longer encrypted with a built-in key; the job is held at its integrity hash
+    // (crypto.subtle.digest), the step where it has chosen "unprotected", instead of at encryption
+    const g = t.gate(), p = t.patch(crypto.subtle, "digest"); p.set(async (orig, a2, self) => { g.enter(); await g.p; return orig.apply(self, a2); });
+    const pending = t.bk.resumeBackup(); await t.until(g.entered, "digest");            // the job has chosen "unprotected" and is hashing the file
     p.restore(); await t.crypt.setFilePassword("synthetic-password-A-1");                // the user protects the files with a password meanwhile
     g.open(); await pending;
     const rewritten = await t.poll(async () => JSON.parse(await t.text("A.mcbak")).Kdf === "PBKDF2-SHA256", 12000);

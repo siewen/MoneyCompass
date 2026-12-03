@@ -86,3 +86,91 @@ test("TC-SW-012 offline, rates.json is answered with the NEWEST cached copy and 
   assert.equal(await res.text(), '{"v":2}'); assert.equal(res.headers.get("X-MC-Offline"), "1");
   env.fetch = async () => ok('{"v":3}'); const on = await env.fetchEvent("/app/rates.json?t=4").response; assert.equal(on.headers.get("X-MC-Offline"), null, "an online answer is never marked offline");
 });
+
+// ---------------------------------------------------------------- MC-TECH-01 (SW-001, SW-002, SW-003, SW-005, SW-007, SW-008, SW-009)
+const typed = (body, type, status = 200) => new Response(body, { status, headers: { "content-type": type } });
+const byType = async u => { const p = new URL(typeof u === "string" ? u : u.url).pathname; return p.endsWith(".css") ? typed("css", "text/css") : p.endsWith(".png") ? typed("png", "image/png") : p.endsWith(".svg") ? typed("<svg/>", "image/svg+xml")
+  : p.endsWith(".json") || p.endsWith(".webmanifest") ? typed("{}", "application/json") : p.endsWith(".js") ? typed("js:" + p, "text/javascript") : typed("<html>app " + p + "</html>", "text/html"); };
+const settle = () => new Promise(r => setTimeout(r, 5));
+const offline = async () => { throw new TypeError("offline"); };
+
+test("TC-SW-013 SW-001 offline: CSS, JSON, images and unknown files are never answered with the app page; navigations are", async () => {
+  const env = makeEnv({ fetchImpl: byType }); await env.install(); env.fetch = offline;
+  for (const u of ["/app/missing.css", "/app/data/x.json", "/app/icons/none.png", "/app/js/nope.js"]) {
+    const res = await env.fetchEvent(u).response; assert.equal(res.status, 503, u); assert.ok(!(await res.text()).includes("<html"), u + " answered with the app page");
+  }
+  const nav = await env.event("fetch", { request: Object.defineProperty(new Request(ORIGIN + "/app/?demo=1"), "mode", { value: "navigate" }) }).response;
+  assert.equal(nav.status, 200); assert.match(await nav.text(), /<html>app \/app\/<\/html>/, "a navigation gets the cached app page");
+  const css = await env.fetchEvent("/app/app.css?v=3").response; assert.equal(await css.text(), "css", "a precached file asked with a query is the same file");
+});
+
+test("TC-SW-014 SW-009 a failed installation of an app file activates nothing: the partial cache is removed and the pages are told", async () => {
+  const env = makeEnv({ fetchImpl: async u => String(u).endsWith("/js/charts.js") ? typed("down", "text/plain", 503) : byType(u) });
+  await assert.rejects(env.install(), /was not installed: js\/charts\.js/);
+  assert.equal(env.stores.has(cacheName()), false, "no incomplete cache is left");
+  assert.equal(env.skipped, false, "an incomplete version never takes over");
+  assert.deepEqual(JSON.parse(JSON.stringify(env.posted.map(m => [m.type, m.files]))), [["mc-sw-install-failed", ["js/charts.js"]]]);
+  // an answer of the wrong type for an app file counts as a failure too (e.g. an HTML error page with status 200 for a module)
+  const env2 = makeEnv({ fetchImpl: async u => String(u).endsWith("/js/core.js") ? typed("<html>portal</html>", "text/html") : byType(u) });
+  await assert.rejects(env2.install()); assert.equal(env2.stores.has(cacheName()), false);
+  // one retry: a single transient failure does not stop the installation
+  let n = 0; const env3 = makeEnv({ fetchImpl: async u => String(u).endsWith("/js/db.js") && n++ === 0 ? (() => { throw new TypeError("blip"); })() : byType(u) });
+  await env3.install(); assert.equal(env3.stores.get(cacheName()).size >= 60, true);
+});
+
+test("TC-SW-015 SW-003 an update waits while an older version runs; 'Update now' takes over only when no other MoneyCompass page is open", async () => {
+  const first = makeEnv({ fetchImpl: byType }); await first.install(); assert.equal(first.skipped, true, "the first installation takes over at once");
+  const upd = makeEnv({ fetchImpl: byType, active: true, pages: 2 }); await upd.install();
+  assert.equal(upd.skipped, false, "with a running version the new one waits");
+  await upd.message({ type: "mc-activate" });
+  assert.equal(upd.skipped, false, "two pages open: not taken over"); assert.deepEqual(JSON.parse(JSON.stringify(upd.posted.map(m => [m.type, m.pages]))), [["mc-update-blocked", 2]]);
+  upd.pages = 1; await upd.message({ type: "mc-activate" }); assert.equal(upd.skipped, true, "the only page asked: the new version takes over");
+  await upd.message({ type: "something-else" });
+});
+
+test("TC-SW-016 SW-008 network error vs HTTP error: an error never replaces a cached copy; without a copy the error is passed on, never the app page", async () => {
+  const env = makeEnv({ fetchImpl: byType }); await env.install();
+  const before = await (await env.caches.open(cacheName())).match(ORIGIN + "/app/js/charts.js").then(r => r.text());
+  env.fetch = async () => typed("err", "text/plain", 500);
+  assert.equal(await (await env.fetchEvent("/app/js/charts.js").response).text(), before, "the cached copy is served");
+  assert.equal(await (await (await env.caches.open(cacheName())).match(ORIGIN + "/app/js/charts.js")).text(), before, "and stays as it was");
+  // a file of the app that is missing from the cache (e.g. removed by the browser): a 404/500 answer is passed on as it is, and nothing is stored
+  const c = await env.caches.open(cacheName()); await c.delete(ORIGIN + "/app/js/news.js");
+  const miss = await env.fetchEvent("/app/js/news.js").response; assert.equal(miss.status, 500);
+  assert.equal(await c.match(ORIGIN + "/app/js/news.js"), undefined);
+  env.fetch = async () => typed("<html>portal</html>", "text/html");
+  const wrong = await env.fetchEvent("/app/js/news.js").response; assert.equal(wrong.status, 502, "an HTML page for a module is refused"); assert.equal(await c.match(ORIGIN + "/app/js/news.js"), undefined);
+});
+
+test("TC-SW-017 SW-008 rates.json: a server error or an answer of the wrong type serves the newest good copy marked X-MC-Offline (stale bank data is never shown as new)", async () => {
+  const env = makeEnv({ fetchImpl: async () => typed('{"v":1}', "application/json") }); await env.fetchEvent("/app/rates.json?t=1").response; await settle();
+  env.fetch = async () => typed("bad gateway", "text/plain", 502);
+  let res = await env.fetchEvent("/app/rates.json?t=2").response; assert.equal(await res.text(), '{"v":1}'); assert.equal(res.headers.get("X-MC-Offline"), "1");
+  env.fetch = async () => typed("<html>login</html>", "text/html");
+  res = await env.fetchEvent("/app/rates.json?t=3").response; assert.equal(await res.text(), '{"v":1}'); assert.equal(res.headers.get("X-MC-Offline"), "1");
+  const fresh = makeEnv({ fetchImpl: offline }); res = await fresh.fetchEvent("/app/rates.json").response; assert.equal(res.status, 503, "no copy yet: an error, not the app page");
+});
+
+test("TC-SW-018 no personal data and nothing outside the app in Cache Storage: only the precache list and rates.json are ever stored", async () => {
+  const env = makeEnv({ fetchImpl: byType }); await env.install();
+  for (const u of ["/app/tests/fixtures/x.json", "/tools/update-rates.mjs", "/app/report.html", "/app/js/core.js?x=1", "/app/rates.json?t=9", "/app/export.csv"]) { const r = env.fetchEvent(u).response; if (r) await r; }
+  await settle();
+  const keys = [...env.stores.get(cacheName()).keys()].map(k => new URL(k).pathname);
+  const allowed = new Set([...precacheList().map(f => new URL(f, ORIGIN + "/app/sw.js").pathname), "/app/rates.json"]);
+  assert.deepEqual(keys.filter(k => !allowed.has(k)), []);
+  assert.ok(!precacheList().some(f => /(^|\/)(tests?|tools|reports?|audit)\//i.test(f)), "no tests, tools or reports in the precache list");
+});
+
+test("TC-SW-019 SW-002 the precache list holds every file the app page loads (styles, manifest, icons) and all of them exist", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8"), pre = new Set(precacheList());
+  const linked = [...html.matchAll(/(?:href|src)="([^"#?]+)/g)].map(m => m[1]).filter(f => !/^https?:/.test(f));
+  assert.deepEqual(linked.filter(f => !pre.has(f)), []);
+  const manifest = JSON.parse(readFileSync(join(APP, "manifest.webmanifest"), "utf8"));
+  assert.deepEqual(manifest.icons.map(i => i.src.split("?")[0]).filter(f => !pre.has(f)), []);
+});
+
+test("TC-SW-020 SW-003 sw.js carries the hash of every precached file: a changed app file without a new worker version is caught (node tools/sw-stamp.mjs)", async () => {
+  const { buildHash } = await import("../../tools/sw-stamp.mjs");
+  const have = /const BUILD = "([^"]+)";/.exec(readFileSync(join(APP, "sw.js"), "utf8"))[1];
+  assert.equal(have, buildHash(), "a precached file changed: run node tools/sw-stamp.mjs (it also moves the cache to a new version)");
+});

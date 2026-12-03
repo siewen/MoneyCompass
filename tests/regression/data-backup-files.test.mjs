@@ -77,7 +77,9 @@ test("TC-BAK-007 invalid and tampered backup files are rejected without throwing
   assert.equal(crypt.isEncryptedFile(null), false); assert.equal(crypt.isEncryptedFile("x"), false); assert.equal(crypt.isEncryptedFile({}), false);
   assert.equal(await crypt.openBuiltin({ MoneyCompassEncrypted: 1, Kdf: "builtin", Iv: "AAAA", Data: "AAAA" }), null);
   assert.equal(await crypt.openBuiltin({}), null);
-  const x = JSON.parse(await crypt.backupFileText(sample()));
+  // MC-TECH-01 adaptation (DATA-003): new backups are no longer encrypted with the built-in key, so the tamper checks of that format run on the
+  // legacy built-in-key fixture (files of earlier versions are still read); the same checks for the new unprotected format are in TC-BAK-101.
+  const x = JSON.parse(await fx("legacy-backup-builtin.mcbak"));
   const bytes = Buffer.from(x.Data, "base64"); bytes[5] ^= 0xff;                       // flip one ciphertext byte
   assert.equal(await crypt.openBuiltin({ ...x, Data: bytes.toString("base64") }), null, "authenticated encryption must reject a modified file");
   assert.equal(await crypt.openBuiltin({ ...x, Data: x.Data.slice(0, 20) }), null, "a truncated file must be rejected");
@@ -90,8 +92,10 @@ test("TC-BAK-007 invalid and tampered backup files are rejected without throwing
 test("TC-BAK-008 restoring a backup brings back every synthetic record through the app's own replaceData", async () => {
   const d = sample(); d.Loans.push({ Id: "l1", Name: "SYNTH loan", Kind: "other", Remaining: 1000, MonthlyPayment: 100, RatePercent: 6 });
   const x = JSON.parse(await crypt.backupFileText(d));
+  // MC-TECH-01 adaptation (DATA-003): the backup is read with the app's own reader (readBackupText) instead of the built-in-key decryption
+  const opened = (await crypt.readBackupText(JSON.stringify(x), async () => assert.fail("an unprotected backup needs no password"))).data;
   core.State.data.Expenses.push({ Id: "junk", Date: "2026-11-09T00:00:00", Amount: 1, Category: "Food", Description: "to be replaced", Essential: false }); await core.save();
-  assert.equal((await core.replaceData(await crypt.openBuiltin(x))).ok, true);
+  assert.equal((await core.replaceData(opened)).ok, true);
   assert.deepEqual(core.State.data.Expenses.map(e => e.Id), ["e1"]);
   assert.deepEqual(core.State.data.Incomes.map(e => e.Id), ["i1"]);
   assert.equal(core.State.data.Loans.length, 1);
@@ -183,7 +187,9 @@ const legacyKeyFor = async (id, password) => {                                  
 test("TC-BAK-015 Rev2 damaged or unreadable protection metadata never lets a protected profile's backup be written with the built-in key", async () => {
   const id = core.State.id;
   assert.equal(crypt.fileProtectionProblem(), ""); assert.equal(crypt.fileProtected(), false, "genuinely absent metadata: not protected");
-  assert.equal(JSON.parse(await crypt.backupFileText(sample())).Kdf, "builtin", "only then is the built-in key used");
+  // MC-TECH-01 adaptation (DATA-003): with no protection metadata the backup is written UNPROTECTED and marked so (no built-in key any more)
+  const plainFile = JSON.parse(await crypt.backupFileText(sample()));
+  assert.equal(plainFile.MoneyCompassBackup.protection, "none", "only then is the backup written without a password"); assert.equal(plainFile.Kdf, undefined);
   await crypt.setFilePassword("synthetic-password-123"); crypt.forgetFileKeys();      // protected; the app was closed and opened again
   const good = raw("mc-fileprot:" + id);
   for (const [what, damage, undo, problem] of [

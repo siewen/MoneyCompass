@@ -201,7 +201,7 @@ test("TC-BRW-097 DATA-009 an emptied profile does not overwrite a backup file th
   const a = await startFresh(browser, server), { page } = a;
   const r = await page.evaluate(async () => {
     const core = await import("/app/js/core.js"), bk = await import("/app/js/backup.js"), crypt = await import("/app/js/crypt.js"), root = await navigator.storage.getDirectory();
-    const read = async n => { const x = JSON.parse(await (await (await root.getFileHandle(n)).getFile()).text()); return (await crypt.openBuiltin(x))?.Expenses?.map(e => e.Description); };
+    const read = async n => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ { const text = await (await (await root.getFileHandle(n)).getFile()).text(); return (await crypt.readBackupText(text, async () => null)).data?.Expenses?.map(e => e.Description); };
     const h = await root.getFileHandle("E.mcbak", { create: true }); window.showSaveFilePicker = async () => h;
     core.State.data.Expenses.push({ Id: "e1", Date: "2026-11-01T00:00:00", Amount: 4, Category: "Food", Description: "SYNTH-KEEP", Essential: true }); await core.save();
     const on = await bk.chooseBackupFile(), first = await read("E.mcbak");

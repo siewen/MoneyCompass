@@ -9,7 +9,7 @@ import { test, expect, startFresh } from "./support.mjs";
 const PREP = async page => page.evaluate(async () => {
   window.__t = { core: await import("/app/js/core.js"), bk: await import("/app/js/backup.js"), crypt: await import("/app/js/crypt.js"), root: await navigator.storage.getDirectory() };
   const t = window.__t;
-  t.read = async n => { try { const f = await (await t.root.getFileHandle(n)).getFile(); return await t.crypt.openBuiltin(JSON.parse(await f.text())); } catch { return null; } };
+  t.read = async n => /* MC-TECH-01 adaptation (DATA-003): read with the app's own reader; unprotected backups are no longer built-in-key files */ { try { const f = await (await t.root.getFileHandle(n)).getFile(); return (await t.crypt.readBackupText(await f.text(), async () => null)).data ?? null; } catch { return null; } };
   t.gate = () => { let open, enter; const p = new Promise(r => open = r), entered = new Promise(r => enter = r); return { p, open, entered, enter }; };
   // explicit synchronisation: resolves only when the awaited operation has REACHED its suspension point; fails loudly (not silently) if it never does
   t.poll = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
