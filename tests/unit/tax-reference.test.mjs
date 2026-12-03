@@ -116,3 +116,22 @@ test("TC-TAX-014 B2B on the tax scale: the 300 zł monthly reduction continues a
   near(r.months.slice(0, 7).reduce((s, x) => s + x.tax, 0), 18700, 0.01, "cumulative tax after month 7");
   near(r.tax, 120000 * 0.12 - 3600 + 120000 * 0.32, 0.01, "yearly tax 49 200");
 });
+
+// ---- MC-CALC-01 Rev2 additions (hand references; legal basis in the MC-CALC-01 reference register, sources retrieved 2026-12-03)
+
+test("TC-TAX-015 umowa o dzieło with PIT-2 filed at the payer: the monthly 300 zł reduction applies (art. 31b PIT Act names the art. 41 ust. 1 payers)", () => {
+  // 10 000 a month, 20 % costs, no ZUS: base 8 000; 12 % = 960 − 300 = 660 a month → 7 920 a year (without PIT-2: 11 520, TC-TAX-005)
+  near(t.calcYear(10000, { contract: "dzielo", kupRate: 0.2, pit2: true }).tax, 7920, 0.5, "dzieło with PIT-2");
+  assert.equal(t.planOpts({ contract: "dzielo", pit2: true, items: [] }).pit2, true, "the screen's PIT-2 choice reaches the calculation (was: forced off)");
+  assert.equal(t.planOpts({ contract: "dzielo", pit2: false, items: [] }).pit2, false);
+});
+
+test("TC-TAX-016 B2B flat tax deducts the health insurance paid (as the screen now says); the ryczałt deduction is named as not included", async () => {
+  // 10 000 a month, no ZUS: health 4.9 % = 490 (above the 432.54 minimum); 5 880 a year < limit 14 100 → tax 19 % × (10 000 − 490) × 12 = 21 682.80
+  const r = t.calcYear(10000, { contract: "b2b", taxForm: "linear", zus: "none" });
+  near(r.health, 5880, 0.005); near(r.tax, 21682.8, 0.005);
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../../docs/app/js/taxes.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("Not included: the deduction of health insurance from the tax (flat tax and lump sum)"), "the old text said the flat tax leaves it out");
+  assert.match(src, /Not included: the deduction of part of the health insurance from lump-sum \(ryczałt\) revenue/);
+});

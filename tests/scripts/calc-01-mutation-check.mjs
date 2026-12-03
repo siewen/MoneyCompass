@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const P = f => REPO + f;
-const T = { ACC: "tests/unit/calc-accuracy.test.mjs", REF: "tests/unit/calc-reference.test.mjs", TAX: "tests/unit/tax-reference.test.mjs", BRW: "tests/browser/calc-input.spec.mjs" };
+const T = { ACC2: "tests/regression/calc-convert-persist.test.mjs", IMP: "tests/unit/calc-statement-import.test.mjs", ACC: "tests/unit/calc-accuracy.test.mjs", REF: "tests/unit/calc-reference.test.mjs", TAX: "tests/unit/tax-reference.test.mjs", BRW: "tests/browser/calc-input.spec.mjs" };
 const C = "docs/app/js/core.js", X = "docs/app/js/taxes.js";
 // [id, file, original text (must occur exactly once), mutated text, guarding test id, test file, what the mutant does]
 const MUTANTS = [
@@ -32,9 +32,9 @@ const MUTANTS = [
   ["CMUT-20", "docs/app/js/dash.js", `const score = rows.length ? `, `const score = true ? `, "TC-CAL-050", T.ACC, "CALC-012: Budget Health Score 100 on an empty profile"],
   ["CMUT-21", "docs/app/js/dash.js", `const dScore = !(income > 0) ? null : `, `const dScore = false ? null : `, "TC-CAL-050", T.ACC, "CALC-012: Debt Score 100 on an empty profile"],
   ["CMUT-22", "docs/app/js/debts.js", `  if (!ok(amount) || !ok(extraMonthly) || amount > now + 0.005 || (amount === 0 && extraMonthly === 0))`, `  if (false)`, "TC-CAL-048", T.ACC, "a negative or excessive overpayment is calculated (raises the debt)"],
-  ["CMUT-23", C, `return v < 0 || v >= 100 ? T(`, `return v < 0 || v >= 10000 ? T(`, "TC-CAL-049", T.ACC, "CALC-013: a 1000% loan rate is accepted"],
+  ["CMUT-23", C, `export const LOAN_RATE_SUPPORTED = { min: 0, below: 100 };`, `export const LOAN_RATE_SUPPORTED = { min: 0, below: 10000 };`, "TC-CAL-049", T.ACC, "CALC-013: a 1000% loan rate is accepted"],
   ["CMUT-24", "docs/app/js/csv.js", `inMain = conv === null ? null : Math.round(conv * 100) / 100;`, `inMain = conv === null ? amount : Math.round(conv * 100) / 100;`, "TC-CAL-053", T.ACC, "a statement row without a rate is taken 1:1"],
-  ["CMUT-25", "docs/app/js/pages-pro.js", `const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;`, `const inMain = r => r.amount === null || r.amount === undefined ? null : Math.round(Calc.toPln(r.amount, r.currency, s) * 100) / 100;`, "TC-CAL-054", T.ACC, "statement rows are converted a second time"],
+  ["CMUT-25", "docs/app/js/pages-pro.js", `const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;`, `const inMain = r => r.amount === null || r.amount === undefined ? null : Math.round(Calc.toPln(r.amount, r.currency, d.Settings) * 100) / 100;`, "TC-CAL-054", T.ACC, "statement rows are converted a second time"],
   ["CMUT-26", X, `taxableC = young ? Math.max(0, taxRevC - socDedC - (o.kupRate ? kupC : Math.min(kupC, taxRevC))) : base;`, `taxableC = young ? Math.max(0, base - TAX.youngLimit) : base;`, "TC-TAX-004", T.TAX, "TAX-001: under-26 relief subtracted from income instead of revenue"],
   ["CMUT-27", X, `const young = (ct === "uop" || ct === "zlecenie") && (`, `const young = (true) && (`, "TC-TAX-005", T.TAX, "TAX-002: under-26 relief applied to umowa o dzieło"],
   ["CMUT-28", X, `pit.threshold * pit.low - red * cnt / 12 + (taxableC - pit.threshold) * pit.high);`, `pit.threshold * pit.low - red + (taxableC - pit.threshold) * pit.high);`, "TC-TAX-008", T.TAX, "TAX-008: the whole yearly reduction is taken in the month the threshold is crossed"],
@@ -45,6 +45,15 @@ const MUTANTS = [
   ["CMUT-33", "docs/app/js/tax-rates.js", `lumpRates: [0.17, 0.15, 0.14, 0.12, 0.10, 0.085, 0.055, 0.03],`, `lumpRates: [0.17, 0.15, 0.14, 0.125, 0.12, 0.10, 0.085, 0.055, 0.03, 0.02],`, "TC-TAX-010", T.TAX, "TAX-009: non-general lump rates offered again"],
   ["CMUT-34", X, `under26: (ct === "uop" || ct === "zlecenie") && P.under26,`, `under26: P.under26,`, "TC-TAX-012", T.TAX, "the under-26 flag reaches dzieło/B2B calculations"],
   ["CMUT-36", C, `const firstPayment = l => validDate(l.NextPayment) ? parseDate(l.NextPayment) : loanNextPayment(l);`, `const firstPayment = l => parseDate(l.NextPayment || "") || loanNextPayment(l);`, "TC-CAL-055", T.ACC, "an unreadable loan date gives an invalid Date that empties the loan schedule"],
+  // ---- MC-CALC-01 Rev2
+  ["CMUT-37", "docs/app/js/debts.js", `    const nr = nominalRate(o);`, `    const nr = o.Rate || o.Rrso;`, "TC-CAL-057", T.ACC, "RRSO replaces a genuine 0 % nominal rate (the Rev1 `o.Rate || o.Rrso`)"],
+  ["CMUT-38", "docs/app/js/debts.js", `  if (v === null || v === undefined || v === "") return null;`, `  if (v === null || v === undefined || v === "") return o.Rrso ?? null;`, "TC-CAL-056", T.ACC, "RRSO used when the nominal rate is missing"],
+  ["CMUT-39", C, `  if (await save()) return null;`, `  save(); return null;`, "TC-CAL-059", T.ACC2, "currency conversion reported before (and regardless of) the save"],
+  ["CMUT-40", C, `  if (untouched) adopt(original);`, `  if (false) adopt(original);`, "TC-CAL-059", T.ACC2, "after a failed save the window keeps showing converted amounts that were never stored"],
+  ["CMUT-41", C, `  if (d !== State.data || !writable()) return T(`, `  if (d !== State.data) return T(`, "TC-CAL-061", T.ACC2, "a conversion is started while the profile cannot be saved (open conflict)"],
+  ["CMUT-42", "docs/app/js/pages-pro.js", `const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;`, `const inMain = r => r.amount === null || r.amount === undefined ? null : Math.round(Calc.toPln(r.amount, r.currency, d.Settings) * 100) / 100;`, "TC-CAL-063", T.IMP, "the import workflow converts foreign rows a second time (preview and stored records)"],
+  ["CMUT-43", X, `raisedCosts: P.raised, pit2: P.pit2, under26:`, `raisedCosts: P.raised, pit2: ct === "dzielo" ? false : P.pit2, under26:`, "TC-TAX-015", T.TAX, "the PIT-2 choice is ignored for umowa o dzieło"],
+  ["CMUT-44", C, `  if (v < LOAN_RATE_SUPPORTED.min) return T(`, `  if (false) return T(`, "TC-CAL-066", T.ACC, "a negative loan rate is accepted"],
   ["CMUT-35", "docs/app/js/ui.js", `  if (msg) {\n    if (!note)`, `  if (false) {\n    if (!note)`, "TC-BRW-110", T.BRW, "an unreadable number field is not marked and gets no explanation"],
 ];
 const run = (file, id) => {

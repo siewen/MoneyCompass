@@ -119,20 +119,20 @@ test("TC-CAL-040 conversion direction: amount × rate(from) ÷ rate(to); round t
   core.State.data.Settings.Currency = "EUR"; core.State.data.Settings.EurToPln = 4.4; near(core.fromPln(4400), 1000, 1e-9);
 });
 
-test("TC-CAL-041 changing the main currency is all-or-nothing: a missing rate or an amount that would not stay finite changes nothing", () => {
+test("TC-CAL-041 changing the main currency is all-or-nothing: a missing rate or an amount that would not stay finite changes nothing", async () => {   // MC-CALC-01 Rev2 adaptation: convertProfile now resolves after the save, so it is awaited (same assertions)
   const d = core.State.data;
   d.Settings.UsdToPln = 4; d.Settings.EurToPln = 0;
   d.Expenses.push({ Id: "x", Date: "2026-12-01T00:00:00", Amount: 100, Category: "Food" }); d.Goals.push({ Id: "g", Name: "g", Target: 1000, Saved: 10 });
   const before = JSON.stringify(d);
-  assert.ok(core.convertProfile(d, "EUR"), "missing EUR rate → refused"); assert.equal(JSON.stringify(d), before);
+  assert.ok(await core.convertProfile(d, "EUR"), "missing EUR rate → refused"); assert.equal(JSON.stringify(d), before);
   d.Settings.EurToPln = 4; d.Loans.push({ Id: "l", Name: "l", Remaining: 1e308, MonthlyPayment: 1, RatePercent: 1 }); d.Settings.EurToPln = 1e-300;
   const before2 = JSON.stringify(d);
-  assert.ok(core.convertProfile(d, "EUR"), "an amount that would become Infinity → refused"); assert.equal(JSON.stringify(d), before2, "nothing was half-converted");
+  assert.ok(await core.convertProfile(d, "EUR"), "an amount that would become Infinity → refused"); assert.equal(JSON.stringify(d), before2, "nothing was half-converted");
   d.Loans.length = 0; d.Settings.EurToPln = 4;
-  assert.equal(core.convertProfile(d, "USD"), null);
+  assert.equal(await core.convertProfile(d, "USD"), null);
   // PLN → USD: amount × rate(PLN)=1 ÷ rate(USD)=4: 100 zł = 25 $, 1 000 zł = 250 $, 10 zł = 2.50 $
   assert.equal(d.Settings.Currency, "USD"); assert.equal(d.Expenses[0].Amount, 25); assert.equal(d.Goals[0].Target, 250); assert.equal(d.Goals[0].Saved, 2.5);
-  d.Settings.EurToPln = 5; assert.equal(core.convertProfile(d, "EUR"), null);
+  d.Settings.EurToPln = 5; assert.equal(await core.convertProfile(d, "EUR"), null);
   assert.equal(d.Expenses[0].Amount, 20); assert.equal(d.Goals[0].Saved, 2);   // USD → EUR: × 4 ÷ 5 = × 0.8: 25 $ = 20 €, 2.50 $ = 2 €
 });
 
@@ -282,4 +282,57 @@ test("TC-CAL-055 a loan whose stored next-payment date is unreadable gets the ne
   const s = core.loanSchedule({ Loans: [loan("2027-01-15T00:00:00"), loan("31.12.2026")] });
   assert.equal(s.months.length, 13); assert.equal(s.balance[0], 2400); assert.equal(s.balance[12], 0); assert.equal(s.totalInterest, 0);
   const l = loan("31.12.2026"); core.planLoan(l); assert.equal(l.EndDate, "2027-12-02T00:00:00");
+});
+
+// ---------------------------------------------------------------- MC-CALC-01 Rev2: RRSO is never a nominal interest rate
+
+// Independent reference: the closed-form annuity A·r / (1 − (1+r)^−n), r = nominal % / 1200 (0 % → A / n).
+const annuity = (A, n, pct) => { const r = pct / 1200; return r ? A * r / (1 - Math.pow(1 + r, -n)) : A / n; };
+
+test("TC-CAL-056 loan switch: an offer without a nominal rate is not compared (RRSO is not used as the interest rate)", async () => {
+  const { loanSwitchRows, nominalRate } = await import("../../docs/app/js/debts.js");
+  for (const missing of [null, undefined, "", "abc", NaN, -1]) assert.equal(nominalRate({ Rate: missing, Rrso: 9 }), null, `Rate ${String(missing)}`);
+  const [row] = loanSwitchRows([{ Bank: "SYNTH A", Rate: null, Rrso: 9 }], 12000, 12, 12, 120);
+  assert.equal(row.compared, false);
+  for (const k of ["or", "pay", "diff", "total", "net"]) assert.equal(row[k], null, `${k} (was: computed at the RRSO 9 %)`);
+});
+
+test("TC-CAL-057 loan switch: a genuine 0 % nominal rate is used as 0 %, not replaced by the RRSO", async () => {
+  const { loanSwitchRows, nominalRate } = await import("../../docs/app/js/debts.js");
+  assert.equal(nominalRate({ Rate: 0, Rrso: 3 }), 0);
+  // 12 000 over 12 months at 0 % = 1 000.00 a month; own loan at 12 %: 1 066.1855 → 66.1855 less a month, 794.2256 in total, 674.2256 after 120 costs
+  const [row] = loanSwitchRows([{ Bank: "SYNTH B", Rate: 0, Rrso: 3 }], 12000, 12, 12, 120);
+  assert.equal(row.compared, true); assert.equal(row.or, 0);
+  near(row.pay, 1000, 1e-9, "0 % payment (was: computed at the RRSO 3 %)");
+  near(row.diff, annuity(12000, 12, 12) - 1000, 1e-9); near(row.net, 674.2256, 0.0001);
+});
+
+test("TC-CAL-058 loan switch: nominal and RRSO differ → the payment follows the nominal rate; the HTML shows RRSO only as information", async () => {
+  const debts = await import("../../docs/app/js/debts.js"), { Rates } = await import("../../docs/app/js/rates.js");
+  // nominal 6 %, RRSO 8.5 %: 12 000 over 12 months → 1 032.7972 a month (at 8.5 % it would be 1 046.6…); own 12 % → 1 066.1855;
+  // 33.3883 less a month, 400.6597 in total, 280.6597 after 120 costs
+  const [row] = debts.loanSwitchRows([{ Bank: "SYNTH C", Rate: 6, Rrso: 8.5 }], 12000, 12, 12, 120);
+  near(row.pay, 1032.7972, 0.0001); near(row.pay, annuity(12000, 12, 6), 1e-9); assert.ok(Math.abs(row.pay - annuity(12000, 12, 8.5)) > 10);
+  near(row.diff, 33.3883, 0.0001); near(row.total, 400.6597, 0.0001); near(row.net, 280.6597, 0.0001);
+  // the advice card: with only an offer without a nominal rate, no saving is calculated and the limitation is explained
+  const orig = Rates.loanOffers, x = { l: { Name: "SYNTH LOAN", RatePercent: 12 }, p: { remainingNow: 120000, left: 12, never: false } };
+  try {
+    Rates.loanOffers = () => [{ Bank: "SYNTH A", Name: "Cash", Rate: null, Rrso: 9 }];
+    let html = debts.compareLoan(x, "cash");
+    assert.match(html, /do not state a nominal interest rate/); assert.doesNotMatch(html, /less per month|saves about/);
+    Rates.loanOffers = () => [{ Bank: "SYNTH A", Name: "Cash", Rate: null, Rrso: 9 }, { Bank: "SYNTH C", Name: "Cash", Rate: 6, Rrso: 8.5 }];
+    html = debts.compareLoan(x, "cash");
+    assert.match(html, /nominal rate not stated – not compared/); assert.match(html, /SYNTH C/); assert.doesNotMatch(html, /With SYNTH A/);
+  } finally { Rates.loanOffers = orig; }
+});
+
+test("TC-CAL-066 loan rate policy (MC-CALC-01 Rev2): unsupported ranges are named as such, unreadable input is a number problem, a high but legal-maximum-exceeding rate is accepted, nothing is clamped", () => {
+  setLang("en");
+  assert.deepEqual(core.LOAN_RATE_SUPPORTED, { min: 0, below: 100 });
+  assert.match(core.loanRateProblem("-1"), /negative interest rate \(-1%\) is not supported/);
+  for (const r of ["100", "1000"]) assert.match(core.loanRateProblem(r), /outside the range this calculator supports \(0 to below 100%\)/, r);
+  assert.match(core.loanRateProblem("12abc"), /not a number this app can read/, "unreadable is reported as a number problem, not as a rate range");
+  // 25 % exceeds today's legal maximum interest (2 × (reference rate + 3.5)) but is a rate the calculator supports: accepted (the advice warns)
+  for (const r of ["25", "99.99", "0"]) assert.equal(core.loanRateProblem(r), "", r);
+  setLang("pl"); assert.match(core.loanRateProblem("150"), /poza zakresem obsługiwanym/);
 });

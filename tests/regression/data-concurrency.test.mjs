@@ -226,7 +226,7 @@ test("TC-CON-026 Rev2 a currency conversion in one window and an expense typed i
   A.State.data.Settings.EurToPln = 4; A.State.data.Expenses[0].Amount = 400; assert.equal(await A.save(), true);
   await B.startStorage();                                                // both windows show the same PLN profile
   assert.equal(B.State.data.Settings.Currency, "PLN");
-  assert.equal(A.convertProfile(A.State.data, "EUR"), null);              // window A converts to EUR (400 PLN -> 100 EUR) ...
+  assert.equal(await A.convertProfile(A.State.data, "EUR"), null);             // window A converts to EUR (400 PLN -> 100 EUR) ...
   B.State.data.Expenses.push(exp("typed-in-pln", 100));                  // ... while window B adds 100, meant as PLN
   assert.equal(await A.save(), true);
   assert.equal(await B.save(), false, "the second save must not report success");

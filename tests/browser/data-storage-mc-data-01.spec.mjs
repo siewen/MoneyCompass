@@ -39,7 +39,7 @@ test("TC-BRW-100 Rev2 two real tabs: a currency conversion in one and an expense
   const t2 = await secondTab(a, server);
   expect(await core(t2.page, c => c.State.data.Settings.Currency)).toBe("PLN");
   await core(t2.page, c => { c.State.data.Expenses.push({ Id: "pln", Date: "2026-11-02T00:00:00", Amount: 100, Category: "Food", Description: "SYNTH-PLN", Essential: false }); });   // tab B: typed in PLN, not saved yet
-  expect(await core(a.page, async c => { const e = c.convertProfile(c.State.data, "EUR"); return e === null && await c.save(); })).toBe(true);   // tab A converts to EUR and saves
+  expect(await core(a.page, async c => { const e = await c.convertProfile(c.State.data, "EUR"); return e === null && await c.save(); })).toBe(true);   // tab A converts to EUR and saves
   expect(await core(t2.page, c => c.save()), "tab B's save must not report success").toBe(false);
   const id = await currentId(a.page), s = JSON.parse(await storedText(a.page, id));
   expect(s.Settings.Currency).toBe("EUR");
