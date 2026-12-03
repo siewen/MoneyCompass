@@ -265,3 +265,21 @@ test("TC-CAL-054 the statement import screen uses the converted row amount and d
   assert.ok(!/toPln\(\s*-?r\.amount\s*,\s*r\.currency/.test(src), "row amounts are converted again from the row currency");
   assert.ok(/const inMain = r => r\.amount === null/.test(src), "the screen reads the already converted amount");
 });
+
+// ---------------------------------------------------------------- loan dates (found during MC-CALC-01 integration)
+
+test("TC-CAL-055 a loan whose stored next-payment date is unreadable gets the next monthly date, not today or an invalid date", () => {
+  // today (mocked) 2 Dec 2026. 1 200 left, 100 a month, 0 % → 12 payments. Unreadable date → the rule of loanNextPayment for it:
+  // one month from today = 2 Jan 2027; the last payment 11 months later = 2 Dec 2027. Nothing has been paid yet.
+  const loan = next => ({ Remaining: 1200, MonthlyPayment: 100, RatePercent: 0, NextPayment: next });
+  for (const next of ["31.12.2026", "2026-02-31"]) {
+    const p = core.loanPlan(loan(next));
+    assert.equal(core.isoDate(p.next), "2027-01-02T00:00:00", `next payment for ${JSON.stringify(next)}`);
+    assert.equal(core.isoDate(p.end), "2027-12-02T00:00:00", `debt-free date for ${JSON.stringify(next)}`);
+    assert.equal(p.done, 0, `no payment counted as made for ${JSON.stringify(next)} (was: one payment 'made' today)`);
+  }
+  // one unreadable loan must not empty the schedule of all loans: both start in January 2027 → months Dec 2026 … Dec 2027
+  const s = core.loanSchedule({ Loans: [loan("2027-01-15T00:00:00"), loan("31.12.2026")] });
+  assert.equal(s.months.length, 13); assert.equal(s.balance[0], 2400); assert.equal(s.balance[12], 0); assert.equal(s.totalInterest, 0);
+  const l = loan("31.12.2026"); core.planLoan(l); assert.equal(l.EndDate, "2027-12-02T00:00:00");
+});

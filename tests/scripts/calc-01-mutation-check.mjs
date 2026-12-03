@@ -44,6 +44,7 @@ const MUTANTS = [
   ["CMUT-32", X, `fund: base >= TAX.minWage ? B.zus.full.fund : 0`, `fund: 0`, "TC-TAX-013", T.TAX, "Mały ZUS Plus never charges the Labour/Solidarity Fund"],
   ["CMUT-33", "docs/app/js/tax-rates.js", `lumpRates: [0.17, 0.15, 0.14, 0.12, 0.10, 0.085, 0.055, 0.03],`, `lumpRates: [0.17, 0.15, 0.14, 0.125, 0.12, 0.10, 0.085, 0.055, 0.03, 0.02],`, "TC-TAX-010", T.TAX, "TAX-009: non-general lump rates offered again"],
   ["CMUT-34", X, `under26: (ct === "uop" || ct === "zlecenie") && P.under26,`, `under26: P.under26,`, "TC-TAX-012", T.TAX, "the under-26 flag reaches dzieło/B2B calculations"],
+  ["CMUT-36", C, `const firstPayment = l => validDate(l.NextPayment) ? parseDate(l.NextPayment) : loanNextPayment(l);`, `const firstPayment = l => parseDate(l.NextPayment || "") || loanNextPayment(l);`, "TC-CAL-055", T.ACC, "an unreadable loan date gives an invalid Date that empties the loan schedule"],
   ["CMUT-35", "docs/app/js/ui.js", `  if (msg) {\n    if (!note)`, `  if (false) {\n    if (!note)`, "TC-BRW-110", T.BRW, "an unreadable number field is not marked and gets no explanation"],
 ];
 const run = (file, id) => {
