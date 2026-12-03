@@ -1829,11 +1829,15 @@ export function loanNextPayment(l) {
   if (!base || isNaN(base)) return addMonths(today(), 1);
   return Calc.nextPayment({ Date: isoDate(base), Frequency: "Monthly" }, today()) || base;
 }
+/** MC-CALC-01: the first payment of a loan's plan: the date entered when it is a real calendar date, otherwise (none entered, or an
+ *  unreadable stored value) the next payment by the rule above. An unreadable date must not become today, nor an invalid Date that
+ *  would empty the whole loan schedule. */
+const firstPayment = l => validDate(l.NextPayment) ? parseDate(l.NextPayment) : loanNextPayment(l);
 /** Worked out from what was left on the day you entered it, the monthly payment and the interest:
  *  the debt-free date, the payments still to go and about how much is left today. */
 export function loanPlan(l) {
   const needed = loanMonthsNeeded(l);
-  const first = parseDate(l.NextPayment || "") || loanNextPayment(l);
+  const first = firstPayment(l);
   const end = needed === Infinity || needed <= 0 ? null : addMonths(first, needed - 1);
   // Payments that have already been made since then (on the payment day, every month)
   let done = 0;
@@ -1855,7 +1859,7 @@ export function loanSchedule(d) {
   const loans = (d.Loans || []).filter(l => l.Remaining > 0 && l.MonthlyPayment > 0);
   if (!loans.length) return null;
   const per = loans.map(l => {
-    const first = monthStart(parseDate(l.NextPayment || "") || loanNextPayment(l)), r = (+l.RatePercent || 0) / 100 / 12, P = +l.MonthlyPayment;
+    const first = monthStart(firstPayment(l)), r = (+l.RatePercent || 0) / 100 / 12, P = +l.MonthlyPayment;
     const n = Math.min(loanMonthsNeeded(l), 600);
     return { first, r, P, n: n === Infinity ? 600 : n, A0: +l.Remaining, prin0: l.Original > l.Remaining ? l.Original - l.Remaining : 0, int0: +l.InterestPaid || 0 };
   });
@@ -1880,7 +1884,7 @@ export function loanSchedule(d) {
 export function planLoan(l) {
   if (!l.NextPayment) l.NextPayment = isoDate(loanNextPayment(l));
   const p = loanPlan(l);
-  l.EndDate = p.end ? isoDate(p.end) : isoDate(addMonths(parseDate(l.NextPayment), 1200));
+  l.EndDate = p.end ? isoDate(p.end) : isoDate(addMonths(firstPayment(l), 1200));
   l.Planned = true;
   return p;
 }
