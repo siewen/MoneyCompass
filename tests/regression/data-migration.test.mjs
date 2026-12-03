@@ -336,7 +336,8 @@ test("TC-MIG-026 Rev2 the browser never answers the database open: after the tim
   const id = core.State.id, before = storedRecord(id), ids = storedIds();
   closeDb(); setOpenTimeout(60); faults.openHang = true;                  // a new page load; the browser gives no answer to indexedDB.open
   try {
-    await core.startStorage();
+    const started = await Promise.race([core.startStorage().then(() => "returned"), new Promise(r => setTimeout(() => r("still waiting after 3000 ms"), 3000))]);
+    assert.equal(started, "returned", "start-up must not wait forever for a database that never answers");
     assert.deepEqual(core.State.storage, { state: "failed", reason: "timeout", detail: "" }, "the page explains instead of waiting forever");
     assert.equal(core.State.id, "", "no profile is presented as the user's data");
     core.State.data.Expenses.push(exp("must-not-be-written"));
