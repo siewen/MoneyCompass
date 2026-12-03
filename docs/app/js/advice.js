@@ -43,7 +43,8 @@ export const offerKind = o => o.Type === "deposit" ? (o.TermMonths ? T("{0}-mont
 /** "Verified 03.12.2026 10:16", with a warning when the verification is older than 36 hours (aging). */
 export const verifiedText = o => o.Status === "aging" ? T("Verified {0} – more than 36 hours ago", when(o.VerifiedAt)) : T("Verified {0}", when(o.VerifiedAt));
 /** What the bank's page does not state, in the user's language ("" when everything is stated). */
-export const missingText = o => (o.Missing || []).length ? T("Not stated by the bank: {0}", o.Missing.map(m => T(m)).join(", ")) : "";
+export const missingText = o => [(o.Missing || []).length ? T("Not stated by the bank: {0}", o.Missing.map(m => T(m)).join(", ")) : "",
+  o.ConditionsStatus === "partial" ? T("Conditions only partly read – check them on the bank's page.") : ""].filter(Boolean).join(" ");
 /** Facts of an offer the bank states, as short labels. */
 export function offerFacts(o) {
   const f = [];
@@ -62,7 +63,7 @@ export function offerStatus() {
   else if (Rates.failed && Rates.lastAttempt) out.push(T("Last refresh attempt: {0} – it failed, so the offers shown are the last verified ones.", when(Rates.lastAttempt)));
   if (Rates.problem) out.push(T("The rates file could not be used ({0}). The last verified offers are kept.", Rates.problem));
   const other = Rates.excluded.filter(x => x.Type === "savings" || x.Type === "deposit").length;
-  if (other) out.push(T("{0} more offers are listed by comparison sites or could not be verified recently, so they are not compared.", other));
+  if (other) out.push(T("{0} more offers are not compared: they are listed only by comparison sites, were not verified recently, are not yet or no longer valid, or lack information that matters for the comparison (such as the conditions of a promotional rate).", other));
   out.push(T("MoneyCompass checks a small number of banks – this is not the whole market."));
   return out.join(" ");
 }

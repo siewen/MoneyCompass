@@ -19,7 +19,7 @@ export const RATE_KINDS = ["fixed", "variable", "promotional", "conditional"];
 /** verified: the conditions were read from the source; partial: some were read, others may exist; unavailable: none could be read
  *  (never means "no conditions"); none-confirmed: the source states explicitly that there are no additional conditions. */
 export const CONDITION_STATUS = ["verified", "partial", "unavailable", "none-confirmed"];
-export const STATUSES = ["current", "aging", "stale", "expired", "unverified", "conflicting", "invalid"];
+export const STATUSES = ["current", "aging", "stale", "expired", "not-yet-active", "unverified", "conflicting", "invalid"];
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/, DAY = /^\d{4}-\d{2}-\d{2}$/, SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const isIso = v => typeof v === "string" && ISO.test(v) && !Number.isNaN(Date.parse(v));
@@ -87,10 +87,15 @@ export function validateOffer(o) {
   return p;
 }
 
-/** Freshness of one offer at instant `now` (ms). Expiry wins over a recent verification. */
+/** Freshness of one offer at instant `now` (ms). The published validity wins over a recent verification.
+ *  Both dates are calendar days in Poland and both are INCLUSIVE: the bank pages state "ważna do 18.12.2026" (valid up to and
+ *  including 18 December) and "od 16.10.2026" (from 16 October), so an offer is available from 00:00 on ValidFrom until 24:00 on
+ *  ValidTo, Warsaw time (MC-RATES-01 Rev2, R01). A missing date stays unknown and restricts nothing. */
 export function freshness(o, now) {
   if (validateOffer(o).length) return "invalid";
-  if (o.ValidTo && warsawDate(now) > o.ValidTo) return "expired";
+  const day = warsawDate(now);
+  if (o.ValidTo && day > o.ValidTo) return "expired";
+  if (o.ValidFrom && day < o.ValidFrom) return "not-yet-active";                // published, but not available yet
   if (o.Verification === "conflicting") return "conflicting";
   if (o.Verification !== "verified" || !o.VerifiedAt) return "unverified";
   const v = Date.parse(o.VerifiedAt);
@@ -99,44 +104,94 @@ export function freshness(o, now) {
   return h <= POLICY.currentHours ? "current" : h <= POLICY.agingHours ? "aging" : "stale";
 }
 
-/** Fields a valid comparison needs. Missing ones exclude the offer (they are never filled in with assumptions). */
+/** Information a valid comparison needs. Missing items EXCLUDE the offer from every comparison (they are never filled in with
+ *  assumptions); the record itself is kept unchanged and listed as "not compared" with these reasons.
+ *  MC-RATES-01 Rev2 (R02) – what is material:
+ *  - always: the rate type, the deposit term, the maximum amount (or a stated "no limit"), readable conditions, the official link;
+ *  - for a PROMOTIONAL or CONDITIONAL rate the conditions decide whether the advertised rate is paid at all, so also: conditions
+ *    read completely (not "partial"), the promotion length, the rate after the promotion (savings), and who may get it
+ *    (new customers only? new money only? an account needed?). An official page that leaves any of these open does not make the
+ *    offer comparable. */
 export function materialGaps(o) {
-  const g = [];
+  const g = [], promo = ["promotional", "conditional"].includes(o.RateKind);
   if (!o.RateKind) g.push("rate type");
   if (o.Type === "deposit" && !o.TermMonths) g.push("term");
-  if (["promotional", "conditional"].includes(o.RateKind) && !o.PromoMonths && o.Type !== "deposit") g.push("promotion length");
+  if (promo && !o.PromoMonths && o.Type !== "deposit") g.push("promotion length");
   if (!o.Type.startsWith("loan-") && o.MaxAmount == null && o.MaxAmountUnlimited !== true) g.push("maximum amount");
   if (o.ConditionsStatus === "unavailable") g.push("conditions");
   if (!o.OfficialUrl) g.push("official link");
+  if (promo) {
+    if (o.ConditionsStatus === "partial") g.push("complete conditions of the promotional rate");
+    if (o.Type === "savings" && o.StandardRate == null) g.push("standard rate after the promotion");
+    if (o.NewCustomers == null) g.push("new-customer requirement");
+    if (o.NewFunds == null) g.push("new-funds requirement");
+    if (o.AccountRequired == null) g.push("account requirement");
+  }
   return g;
 }
 
-/** The single comparison gate: only current or aging, complete offers may enter any comparison or optimisation.
- *  `best` is true only for current offers: aging offers are shown with a warning and never called "best" or "current". */
+/** Non-material gaps of a comparable offer: a fixed or variable rate that is paid whatever the remaining conditions are, but the
+ *  page does not state everything about who may open it. The offer may be compared, always with these points shown next to it
+ *  ("check on the bank's page"); they are never hidden and never assumed to be "no restriction". */
+export function caveats(o) {
+  const c = [];
+  if (o.ConditionsStatus === "partial") c.push("complete conditions");
+  if (o.NewCustomers == null) c.push("new-customer requirement");
+  if (o.NewFunds == null) c.push("new-funds requirement");
+  if (o.AccountRequired == null) c.push("account requirement");
+  return c;
+}
+
+/** The single comparison gate: only current or aging offers without a material gap may enter any comparison or optimisation.
+ *  `best` is true only for current offers: aging offers are shown with a warning and never called "best" or "current".
+ *  `caveats` lists what a comparable offer leaves open (shown with it). */
 export function eligibility(o, now) {
   const status = freshness(o, now), reasons = [];
   if (!["current", "aging"].includes(status)) reasons.push(status);
   else reasons.push(...materialGaps(o).map(g => "missing " + g));
   const ok = reasons.length === 0;
-  return { ok, status, best: ok && status === "current", reasons };
+  return { ok, status, best: ok && status === "current", reasons, caveats: ok ? caveats(o) : [] };
 }
 
 /** Validates a whole dataset. Returns the usable offers, the rejected ones with reasons, and dataset-level problems
  *  (an unsupported schema or an unreadable structure means nothing from the dataset may be used). */
-export function validateDataset(d) {
+export function validateDataset(d, now = Date.now()) {
   const problems = [];
   if (!d || typeof d !== "object" || Array.isArray(d)) return { ok: false, problems: ["not a JSON object"], offers: [], rejected: [] };
   if (d.SchemaVersion !== SCHEMA_VERSION) return { ok: false, problems: ["unsupported schema " + JSON.stringify(d.SchemaVersion ?? null)], offers: [], rejected: [] };
+  // Critical metadata (MC-RATES-01 Rev2, R03): a dataset that cannot say when it was made, or claims to come from the future,
+  // cannot be ordered against the data already held, so nothing from it is used.
   if (!Array.isArray(d.Offers)) problems.push("Offers is not a list");
   if (!isIso(d.GeneratedAt)) problems.push("GeneratedAt");
-  if (d.Categories && typeof d.Categories !== "object") problems.push("Categories");
+  else if (Date.parse(d.GeneratedAt) > now + POLICY.futureSkewMinutes * 60000) problems.push("GeneratedAt in the future");
+  if (d.Categories != null && (typeof d.Categories !== "object" || Array.isArray(d.Categories))) problems.push("Categories");
+  if (d.Sources != null && !(Array.isArray(d.Sources) && d.Sources.every(s => s && typeof s === "object" && typeof s.Id === "string"))) problems.push("Sources");
   const offers = [], rejected = [], seen = new Set();
   for (const o of Array.isArray(d.Offers) ? d.Offers : []) {
     const p = validateOffer(o);
     if (!p.length && seen.has(o.Id)) p.push("duplicate Id");
-    if (p.length) rejected.push({ Id: o?.Id ?? null, reasons: p }); else { seen.add(o.Id); offers.push(o); }
+    if (p.length) rejected.push({ Id: typeof o?.Id === "string" ? o.Id : null, reasons: p }); else { seen.add(o.Id); offers.push(o); }
   }
+  // Records were sent but none is usable: a broken file, not a market without offers.
+  if (rejected.length && !offers.length) problems.push("no valid offer record (" + rejected.length + " rejected)");
   return { ok: problems.length === 0, problems, offers, rejected };
+}
+
+/** MC-RATES-01 Rev2 (R03): the offers the app keeps after a VALID dataset arrived. `previous` = the records held so far.
+ *  - a record the new file sends but that is invalid: the previously held record of the same product stays (last-known-good,
+ *    with its own older verification time; it ages out by itself);
+ *  - a product the new file no longer lists: withdrawn by the collector (which never publishes an unexpectedly empty file), dropped;
+ *  - a file with no offers at all while offers are held: not a plausible market, so nothing is replaced (`refused`).
+ *  Returns { offers, kept: [ids kept from before], refused: reason|null }. */
+export function mergeOffers(previous, v) {
+  const prev = (Array.isArray(previous) ? previous : []).filter(o => !validateOffer(o).length);
+  if (!v.offers.length && prev.length) return { offers: prev, kept: prev.map(o => o.Id), refused: "the new file contains no offers" };
+  const out = [...v.offers], have = new Set(out.map(o => o.Id)), kept = [];
+  for (const r of v.rejected) {
+    const old = r.Id && !have.has(r.Id) ? prev.find(o => o.Id === r.Id) : null;
+    if (old) { out.push(old); have.add(old.Id); kept.push(old.Id); }
+  }
+  return { offers: out, kept, refused: null };
 }
 
 /** Days an offer's headline rate is paid, for the comparison: the deposit term, the promotion length, or the whole period

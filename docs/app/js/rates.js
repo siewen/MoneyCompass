@@ -6,7 +6,7 @@
 // whenever it is read, so data from the browser's storage or the offline cache can never look newer than it is.
 // There are no built-in example offers any more: without verified data, the app says so.
 import { State, save, store, today } from "./core.js";
-import { validateDataset, eligibility, rateDays, SCHEMA_VERSION } from "./offers.js";
+import { validateDataset, mergeOffers, eligibility, rateDays, SCHEMA_VERSION } from "./offers.js";
 
 // Typical interest rates for new loans in Poland, to compare your loans with (checked by hand on the date shown with them; sources:
 // finwire.pl – mortgages October 2026, totalmoney.pl – cash loans October/November 2026). Historical reference, not current offers.
@@ -40,7 +40,7 @@ function view(o, e) {
     MaxAmount: o.MaxAmountUnlimited ? 0 : o.MaxAmount, MinAmount: o.MinAmount ?? null, TermMonths: o.TermMonths ?? null, PromoMonths: o.PromoMonths ?? null,
     Days: rateDays(o), Details: o.Conditions.join(" · "), Conditions: o.Conditions, ConditionsStatus: o.ConditionsStatus, Missing: o.Missing, Notes: o.Notes,
     ValidTo: o.ValidTo ?? null, NewCustomers: o.NewCustomers ?? null, NewFunds: o.NewFunds ?? null, AccountRequired: o.AccountRequired ?? null,
-    Url: o.OfficialUrl, SourceUrl: o.SourceUrl, VerifiedAt: o.VerifiedAt, Status: e.status, Current: e.best,
+    Url: o.OfficialUrl, SourceUrl: o.SourceUrl, VerifiedAt: o.VerifiedAt, Status: e.status, Current: e.best, Caveats: e.caveats,
   };
 }
 
@@ -86,39 +86,56 @@ export const Rates = {
 
   async refresh(force = false) {
     if (!State.data.Settings.OnlineRates || this.updating) return;
-    if (!force && this.data.Updated && Date.now() - new Date(this.data.Updated).getTime() < 3600_000) { this.applyExchange(); return; }
+    // Throttle: at most one download an hour. A stored time that is unreadable or in the future (damaged storage, a changed
+    // clock) does not block refreshing (MC-RATES-01 Rev2, R03).
+    const age = Date.now() - Date.parse(this.data.Updated);
+    if (!force && age >= 0 && age < 3600_000) { this.applyExchange(); return; }
     this.updating = true; this.lastAttempt = new Date().toISOString(); this.problem = null; this.notify();
-    let anything = false;
+    try { await this.download(); }
+    catch (e) { this.failed = true; this.problem = this.problem || "refresh error: " + (e?.message || e); }   // never left "updating"
+    finally { this.updating = false; this.applyExchange(); this.notify(); }
+  },
+  /** One refresh. Each component succeeds or fails on its own: the rates file (bank offers, bonds, reference rate) and the NBP
+   *  exchange rates. `failed` describes the rates file (the bank offers): exchange rates that arrived do not make the offers
+   *  look refreshed, and `Updated` moves only when the rates file was adopted (MC-RATES-01 Rev2). */
+  async download() {
+    let fileOk = false, exchangeOk = false;
     const [file, usd, eur] = await Promise.allSettled([
       fetch("rates.json?t=" + Date.now()).then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); return { json: await r.json(), offline: r.headers.get("X-MC-Offline") === "1" }; }),
       fetch("https://api.nbp.pl/api/exchangerates/rates/a/usd/?format=json").then(r => r.json()),
       fetch("https://api.nbp.pl/api/exchangerates/rates/a/eur/?format=json").then(r => r.json()),
     ]);
     if (file.status === "fulfilled") {
-      const f = file.value.json, v = validateDataset(f);
+      const f = file.value.json, v = validateDataset(f, this.now()), held = this.data.OfferMeta?.GeneratedAt;
+      const heldMs = Date.parse(held), olderThanHeld = Number.isFinite(heldMs) && heldMs <= this.now() + 600_000 && Date.parse(f?.GeneratedAt) < heldMs;
       if (!v.ok) this.problem = v.problems.join("; ");                 // unsupported or broken: nothing from this file is used
+      else if (olderThanHeld) this.problem = "the file is older than the offers already on this device";   // e.g. an old cached copy
       else {
+        const m = mergeOffers(this.data.Offers, v);
+        if (m.refused) this.problem = m.refused;                       // offers kept as they were; the market data below may still be used
         // Market data: each value only when it is plausible (RATES-016); otherwise the previous value stays.
         if (okNum(f.Usd, 0.5, 50) && okNum(f.Eur, 0.5, 50)) { this.data.Usd = f.Usd; this.data.Eur = f.Eur; if (f.ExchangeDate) this.data.ExchangeDate = f.ExchangeDate; }
         if (okNum(f.ReferenceRate, -0.01, 30)) { this.data.ReferenceRate = f.ReferenceRate; this.data.ReferenceSince = f.ReferenceSince || null; }
-        if (Array.isArray(f.Bonds) && f.Bonds.length >= 4 && f.Bonds.every(b => BOND_CODES.includes(b.Code) && okNum(b.Rate, 0, 30))) this.data.Bonds = f.Bonds;
-        // Offers: only records that passed validation; each keeps its own verification time (the download time is not a verification).
-        this.data.Offers = v.offers;
-        this.data.OfferMeta = { SchemaVersion: SCHEMA_VERSION, GeneratedAt: f.GeneratedAt, Categories: f.Categories || {}, Rejected: v.rejected.length,
-          Sources: (f.Sources || []).map(s => ({ Id: s.Id, Category: s.Category, SourceClass: s.SourceClass, Status: s.Status, LastSuccessAt: s.LastSuccessAt ?? null, Url: s.Url })) };
+        if (Array.isArray(f.Bonds) && f.Bonds.length >= 4 && f.Bonds.every(b => BOND_CODES.includes(b?.Code) && okNum(b.Rate, 0, 30))) this.data.Bonds = f.Bonds;
+        if (!m.refused) {
+          // Offers: valid records of the new file; a record it sent broken keeps its previous version (own, older verification time).
+          this.data.Offers = m.offers;
+          this.data.OfferMeta = { SchemaVersion: SCHEMA_VERSION, GeneratedAt: f.GeneratedAt, Categories: f.Categories || {}, Rejected: v.rejected.length, Kept: m.kept,
+            Sources: (f.Sources || []).map(s => ({ Id: s.Id, Category: s.Category, SourceClass: s.SourceClass, Status: s.Status, LastSuccessAt: s.LastSuccessAt ?? null, Url: s.Url })) };
+          fileOk = true;
+        }
         this.offline = !!file.value.offline;
-        anything = true;
       }
     } else if (file.reason instanceof SyntaxError) this.problem = "rates.json is not valid JSON";
     if (usd.status === "fulfilled" && eur.status === "fulfilled") {
       try {
         const u = usd.value.rates[0], e = eur.value.rates[0];
-        if (okNum(u.mid, 0.5, 50) && okNum(e.mid, 0.5, 50)) { this.data.Usd = u.mid; this.data.Eur = e.mid; this.data.ExchangeDate = u.effectiveDate; anything = true; }
+        if (okNum(u.mid, 0.5, 50) && okNum(e.mid, 0.5, 50)) { this.data.Usd = u.mid; this.data.Eur = e.mid; this.data.ExchangeDate = u.effectiveDate; this.data.ExchangeCheckedAt = new Date().toISOString(); exchangeOk = true; }
       } catch { /* keep the old */ }
     }
-    if (anything) { this.data.Updated = new Date().toISOString(); store.set("mc-rates", JSON.stringify(this.data)); }
-    this.failed = !anything; this.updating = false;
-    this.applyExchange(); this.notify();
+    if (fileOk) this.data.Updated = new Date().toISOString();
+    if (fileOk || exchangeOk) store.set("mc-rates", JSON.stringify(this.data));
+    this.failed = !fileOk; this.exchangeFailed = !exchangeOk;
   },
   applyExchange() {
     const s = State.data.Settings;

@@ -7,7 +7,10 @@ export const NEW = {
 "Last refresh attempt: {0} – it failed, so the offers shown are the last verified ones.": "Ostatnia próba odświeżenia: {0} – nie powiodła się, dlatego widoczne są ostatnio sprawdzone oferty.",
 "Offline – showing the offers saved on this device, each with its own verification date.": "Brak połączenia – widoczne są oferty zapisane na tym urządzeniu, każda z własną datą sprawdzenia.",
 "No verified bank offers are available right now, so nothing is compared. This happens when the banks' websites could not be checked recently.": "Obecnie nie ma sprawdzonych ofert banków, dlatego nic nie jest porównywane. Dzieje się tak, gdy strony banków nie mogły być ostatnio sprawdzone.",
-"{0} more offers are listed by comparison sites or could not be verified recently, so they are not compared.": "Kolejne oferty ({0}) są podane w serwisach porównawczych albo nie udało się ich ostatnio sprawdzić, dlatego nie są porównywane.",
+// MC-RATES-01 Rev2: material gaps (R02), offers not yet valid (R01)
+"{0} more offers are not compared: they are listed only by comparison sites, were not verified recently, are not yet or no longer valid, or lack information that matters for the comparison (such as the conditions of a promotional rate).": "Kolejne oferty ({0}) nie są porównywane: są podane tylko w serwisach porównawczych, nie zostały ostatnio sprawdzone, jeszcze nie obowiązują lub już nie obowiązują albo brakuje w nich informacji ważnych dla porównania (np. warunków oprocentowania promocyjnego).",
+"Conditions only partly read – check them on the bank's page.": "Warunki odczytano tylko częściowo – sprawdź je na stronie banku.",
+"check the conditions on the bank's page": "sprawdź warunki na stronie banku",
 "MoneyCompass checks a small number of banks – this is not the whole market.": "MoneyCompass sprawdza niewielką liczbę banków – to nie jest cały rynek.",
 "The rates file could not be used ({0}). The last verified offers are kept.": "Nie można było użyć pliku z oprocentowaniem ({0}). Zachowano ostatnio sprawdzone oferty.",
 "Verified {0}": "Sprawdzono {0}",

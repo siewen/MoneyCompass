@@ -8,6 +8,11 @@ import { missingOf, bankOf } from "./sources.mjs";
 const CRITICAL = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "ValidFrom", "ValidTo",
   "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl"];
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Fields on which two official records of the same product must agree (rate and material conditions, MC-RATES-01 Rev2 R04).
+ *  A value stated by one source and not by the other also counts: the record would otherwise be completed from a guess. */
+const CONFLICT_FIELDS = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "ValidFrom", "ValidTo",
+  "NewCustomers", "NewFunds", "AccountRequired", "Conditions"];
+const norm = (k, v) => k === "Conditions" ? JSON.stringify((v || []).map(c => String(c).replace(/\s+/g, " ").trim().toLowerCase())) : JSON.stringify(v ?? null);
 /** Fixed field order, so that the same content always produces the same bytes. */
 const ORDER = ["Id", "BankId", "Bank", "Product", "Type", "Currency", "Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths",
   "PromoMonths", "ValidFrom", "ValidTo", "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl", "SourceUrl", "SourceId", "SourceClass",
@@ -73,10 +78,19 @@ export function buildOffers(previous, results, nowIso) {
   for (const o of list) { const g = groupId(o); if (!byId.has(g)) byId.set(g, []); byId.get(g).push(o); }
   list = [];
   for (const [id, group] of byId) {
-    const off = group.filter(o => o.SourceClass === "official" || o.SourceClass === "provider"), sec = group.filter(o => o.SourceClass === "secondary");
-    if (off.length > 1 && new Set(off.map(o => o.Rate)).size > 1) {
-      for (const o of off) list.push({ ...o, Verification: "conflicting", Notes: [...o.Notes, "official sources disagree: " + off.map(x => x.SourceId + " " + x.Rate + "%").join(", ")] });
-      changes.push({ Id: id, Change: "conflicting", Reason: "official sources disagree" }); continue;
+    const off = group.filter(o => o.SourceClass === "official" || o.SourceClass === "provider").sort((a, b) => a.SourceId < b.SourceId ? -1 : a.SourceId > b.SourceId ? 1 : 0),
+      sec = group.filter(o => o.SourceClass === "secondary");
+    // MC-RATES-01 Rev2 (R04): official records of one product that disagree on the rate or on any material condition cannot both
+    // be right, and choosing one (for example the higher rate) would be a guess. The product is QUARANTINED: no record of it is
+    // published (so no duplicate id and nothing "verified"), each source's values are kept in the quarantine as evidence, and the
+    // other products are published normally.
+    const differ = off.length > 1 ? CONFLICT_FIELDS.filter(k => new Set(off.map(o => norm(k, o[k]))).size > 1) : [];
+    if (differ.length) {
+      for (const o of off) quarantine.push({ Id: id, SourceId: o.SourceId, Reasons: ["official sources disagree on: " + differ.join(", ")], Rate: o.Rate ?? null,
+        Values: Object.fromEntries(differ.map(k => [k, o[k] ?? null])), SourceUrl: o.SourceUrl, RetrievedAt: o.RetrievedAt });
+      changes.push({ Id: id, Change: "conflicting", Reason: "official sources disagree on: " + differ.join(", ") + " (" + off.map(o => o.SourceId).join(", ") + "); quarantined, not published" });
+      for (const o of off) retained.delete(o.SourceId + "|" + o.Id);
+      continue;
     }
     if (off.length) {
       const keep = { ...off[0] };
@@ -87,6 +101,13 @@ export function buildOffers(previous, results, nowIso) {
     }
     list.push(sec[0]);
     if (sec.length > 1) changes.push({ Id: id, Change: "duplicate-dropped", Reason: "listed more than once" });
+  }
+  // Guard: whatever happened above, two records with one id never reach the dataset (it would be refused as a whole).
+  const ids = list.map(o => o.Id), dupIds = new Set(ids.filter((x, i) => ids.indexOf(x) !== i));
+  if (dupIds.size) {
+    for (const o of list.filter(o => dupIds.has(o.Id))) quarantine.push({ Id: o.Id, SourceId: o.SourceId, Reasons: ["duplicate id after merging"], Rate: o.Rate ?? null });
+    for (const id of dupIds) changes.push({ Id: id, Change: "conflicting", Reason: "duplicate id after merging; quarantined, not published" });
+    list = list.filter(o => !dupIds.has(o.Id));
   }
   // Why each published record is what it is, compared with the previously published record of the same product.
   for (const o of list) {
@@ -122,7 +143,7 @@ export function assemble(previous, market, built, nowIso) {
     ...market,
     Categories: built.categories, Sources: built.sources, Offers: built.offers, Changes: built.changes, Quarantine: built.quarantine,
   };
-  const v = validateDataset(d);
+  const v = validateDataset(d, Date.parse(nowIso));
   if (!v.ok) throw new Error("candidate dataset invalid: " + v.problems.join("; "));
   if (v.rejected.length) throw new Error("candidate dataset contains invalid offers: " + v.rejected.map(r => r.Id + " (" + r.reasons.join(", ") + ")").join("; "));
   const before = previous?.SchemaVersion === SCHEMA_VERSION ? (previous.Offers || []).length : (previous?.SavingsOffers?.length || 0) + (previous?.DepositOffers?.length || 0);
