@@ -14,7 +14,8 @@ function bestMove(d, h) {
   if (!(amount > 0) || !h.Safe || h.Currency !== "PLN") return null;
   const p = promo(h);
   const now = currentRate(h), after = p && !p.ended && p.rateAfter !== null && p.rateAfter !== "" ? +p.rateAfter || 0 : now;
-  const offers = [...Rates.savings.map(o => ({ o, kind: "savings" })), ...Rates.deposits.map(o => ({ o, kind: "deposit" }))];
+  // MC-RATES-01: a move is suggested only towards offers verified within the current window (never an older or unverified one)
+  const offers = [...Rates.savings.map(o => ({ o, kind: "savings" })), ...Rates.deposits.map(o => ({ o, kind: "deposit" }))].filter(x => x.o.Current);
   let best = null;
   for (const { o, kind } of offers) {
     if (!(o.Rate > 0)) continue;
@@ -34,6 +35,37 @@ export function moves(d) {
 }
 
 const offerName = o => `${o.Bank}${o.Name ? " – " + o.Name : ""}`;
+
+// ---------------------------------------------------------------- MC-RATES-01: how a verified offer is described on every screen
+const when = iso => iso ? fmtDate(iso.slice(0, 10)) + " " + new Date(iso).toTimeString().slice(0, 5) : "–";
+/** "Savings account" or "12-month deposit" (the term the bank states). */
+export const offerKind = o => o.Type === "deposit" ? (o.TermMonths ? T("{0}-month deposit", o.TermMonths) : T("Deposit")) : T("Savings account");
+/** "Verified 03.12.2026 10:16", with a warning when the verification is older than 36 hours (aging). */
+export const verifiedText = o => o.Status === "aging" ? T("Verified {0} – more than 36 hours ago", when(o.VerifiedAt)) : T("Verified {0}", when(o.VerifiedAt));
+/** What the bank's page does not state, in the user's language ("" when everything is stated). */
+export const missingText = o => (o.Missing || []).length ? T("Not stated by the bank: {0}", o.Missing.map(m => T(m)).join(", ")) : "";
+/** Facts of an offer the bank states, as short labels. */
+export function offerFacts(o) {
+  const f = [];
+  if (o.RateKind === "promotional") f.push(T("promotional rate")); else if (o.RateKind === "conditional") f.push(T("conditional rate")); else if (o.RateKind === "variable") f.push(T("variable rate")); else if (o.RateKind === "fixed") f.push(T("fixed rate"));
+  if (o.NewCustomers) f.push(T("new customers only")); if (o.NewFunds) f.push(T("new money only")); if (o.AccountRequired) f.push(T("needs an account at the bank"));
+  if (o.ValidTo) f.push(T("valid until {0}", fmtDate(o.ValidTo)));
+  return f;
+}
+/** Status of the bank-offer data: how many verified offers, when, whether the last refresh failed or came from the offline copy. */
+export function offerStatus() {
+  const list = [...Rates.savings, ...Rates.deposits], out = [];
+  if (!list.length) out.push(T("No verified bank offers are available right now, so nothing is compared. This happens when the banks' websites could not be checked recently."));
+  else out.push(T("Offers verified on the banks' own websites: {0} from {1} banks. Last successful verification: {2}.", list.length, Rates.bankCount, when(Rates.checked)));
+  if (list.some(o => o.Status === "aging")) out.push(T("Some offers were last verified more than 36 hours ago; they are marked as older and are never shown as the best current offer."));
+  if (Rates.offline) out.push(T("Offline – showing the offers saved on this device, each with its own verification date."));
+  else if (Rates.failed && Rates.lastAttempt) out.push(T("Last refresh attempt: {0} – it failed, so the offers shown are the last verified ones.", when(Rates.lastAttempt)));
+  if (Rates.problem) out.push(T("The rates file could not be used ({0}). The last verified offers are kept.", Rates.problem));
+  const other = Rates.excluded.filter(x => x.Type === "savings" || x.Type === "deposit").length;
+  if (other) out.push(T("{0} more offers are listed by comparison sites or could not be verified recently, so they are not compared.", other));
+  out.push(T("MoneyCompass checks a small number of banks – this is not the whole market."));
+  return out.join(" ");
+}
 
 /** The badge in the My savings list: "🎁 6% until 23.02.2027 · 12 days left". */
 export function promoBadge(h) {
@@ -55,7 +87,8 @@ export function adviceCard(d) {
       ? T("The promotion at {0} ended on {1}.", h.Name, fmtDate(p.end))
       : T("The promotion at {0} ends on {1} – in {2} days.", h.Name, fmtDate(p.end), p.daysLeft))}</b></p>`).join("");
   if (!all.length) {
-    body += hint(d.Holdings.some(h => h.Safe && h.Amount > 0)
+    const current = [...Rates.savings, ...Rates.deposits].some(o => o.Current);
+    body += hint(!current ? offerStatus() : d.Holdings.some(h => h.Safe && h.Amount > 0)
       ? T("Your savings already earn about as much as today's best offers. Nothing to move right now.")
       : T("Add your savings (bank, cash) above, with their interest rate, to see where they would earn more."));
   } else {
@@ -118,6 +151,6 @@ export function promoReminder() {
 async function offerInfo(m) {
   if (!m) return;
   const { bankRowsFor, offerDetailWindow } = await import("./pages-pro.js");
-  const A = Math.max(1, Math.round(m.moved)), rows = bankRowsFor(A), i = rows.findIndex(x => x.o === m.o);
+  const A = Math.max(1, Math.round(m.moved)), rows = bankRowsFor(A), i = rows.findIndex(x => x.o.Id === m.o.Id);
   if (i >= 0) offerDetailWindow(rows, A, i);
 }

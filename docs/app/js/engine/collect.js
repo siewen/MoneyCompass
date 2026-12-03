@@ -15,7 +15,8 @@ export function collectExtras(d = State.data) {
     return { id: h.Id, name: h.Name, amount, rate: currentRate(h), safe: !!h.Safe, place: h.Place,
       promo: p && !p.ended ? { daysLeft: p.daysLeft, now: +h.RatePercent || 0, after: p.rateAfter !== null && p.rateAfter !== "" ? +p.rateAfter || 0 : 0 } : null };
   }).filter(a => a.amount > 0);
-  const offers = [...(Rates.savings || []), ...(Rates.deposits || [])].filter(o => o.Rate > 0);
+  // MC-RATES-01: the advisors count gains only against offers verified within 36 hours (aging offers are shown, never used as "best")
+  const offers = [...(Rates.savings || []), ...(Rates.deposits || [])].filter(o => o.Rate > 0 && o.Current);
   const bestRate = offers.reduce((m, o) => Math.max(m, o.Rate), 0);
 
   const loansX = (d.Loans || []).filter(l => l.Remaining > 0).map(l => {

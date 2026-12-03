@@ -118,7 +118,7 @@ export async function openSavingsCheck(fileObj = null) {
   const draw = () => {
     const r = analyse(rows, opening);
     // Compared with the best savings ACCOUNT (money stays available), not with a locked deposit
-    const best = [...Rates.savings].sort((a, b) => b.Rate - a.Rate)[0];
+    const best = [...Rates.savings].filter(o => o.Current).sort((a, b) => b.Rate - a.Rate)[0];   // MC-RATES-01: verified within 36 hours
     const bestGain = best ? r.avg * best.Rate / 100 * r.days / 365 * (1 - BELKA) - r.netEarned : 0;
     const warn = r.avg <= 0 ? `<p class="bad">${esc(T("The average balance is 0 or below – enter the balance at the start of the statement."))}</p>` : "";
     // No window title (the button already says what this is). Cards in two even columns, the month table across the bottom.

@@ -14,7 +14,7 @@ import { debtAdvice, extraEffect, applyExtra } from "./debts.js";
 import { NEW_CAT } from "./ui.js";
 import { esc, card, heading, hint, row, field, textInput, numInput, dateInput, select, check, button, values, popup, confirmBox, alertBox, toast, pickFile, ICONS, headingTip } from "./ui.js";
 import { App, requirePro } from "./app.js";
-import { moves } from "./advice.js";
+import { moves, offerKind, verifiedText, missingText, offerFacts, offerStatus } from "./advice.js";
 import { Rates, BOND_CODES, BONDS_WEBSITE, SAVINGS_RANKING, DEPOSITS_RANKING } from "./rates.js";
 import { budgetBars, offerSalary, binCard, bindBin } from "./pages-main.js";
 import * as Csv from "./csv.js";
@@ -44,46 +44,45 @@ export const Savings = {
     const A = num(f.Amount) || (safe > 0 ? Math.round(safe) : 10000);
     const period = Math.round(num(f.PeriodDays) || 365);
     const after = bankAfter ?? 0;
-    const bankRows = [...Rates.savings.map(o => ({ o, kind: T("Savings account") })), ...Rates.deposits.map(o => ({ o, kind: T("12-month deposit") }))].map(x => {
-      const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: after, PeriodDays: period, ApplyTax: f.ApplyTax !== false };
-      return { ...x, offer, r: Calc.savings(offer) };
-    }).sort((a, b) => b.r.net - a.r.net);
+    const bankRows = bankRowsFor(A, period, after, f.ApplyTax !== false);
     const mine = (num(f.Amount) || 0) > 0 ? r : null;
-    const bestBank = bankRows[0];
+    const bestBank = bankRows[0]?.o.Current ? bankRows[0] : null;   // MC-RATES-01: only an offer verified within 36 hours is put first as the highest
     const diff = v => mine ? `<span class="${v - mine.net >= 0 ? "good" : "bad"}">${v - mine.net >= 0 ? "+" : "−"}${pln(Math.abs(v - mine.net))}</span>` : "";
     const chartItems = [...(mine ? [{ label: (f.Name || T("Your offer")).slice(0, 22), value: mine.net, color: "#7E22CE", text: pln(mine.net) }] : []),
       ...bankRows.slice(0, 5).map((x, i) => ({ label: x.o.Bank.slice(0, 22), value: x.r.net, color: ["#2a78d6", "#1baf7a", "#eda100", "#e87ba4", "#008300"][i], text: pln(x.r.net) }))];
-    const checked = String(Rates.checked);
-    const checkedText = checked.length > 10 ? fmtDate(checked.slice(0, 10)) + " " + new Date(checked).toTimeString().slice(0, 5) : fmtDate(checked);
+    const statusText = offerStatus();
     const bankCard = card(heading(T("Today's bank offers compared"), "🏦") +
-      `<div class="sync-line"><span>🔄 ${esc(T("Bank offers last updated: {0}", checkedText))}${Rates.updating ? " · " + esc(T("Updating rates…")) : ""}</span>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>` +
-      hint(T("The best savings accounts and 12-month deposits right now, calculated for {0} over {1} days{2}.", pln(A), period, f.ApplyTax !== false ? ", " + T("after the 19% Belka tax") : "")) +
-      `<div class="two">${field(T("Amount to compare (zł)"), numInput("bank-amount", plain(A)))}${field(T("Rate after the promotion, for all offers (% per year)"), numInput("bank-after", plain(after), "0"))}</div>` +
-      hint(T("Most banks pay much less after a promotion ends, and the rankings don't say how much. 0% shows only what the promotion itself brings.")) +
+      `<div class="sync-line"><span>🔄 ${esc(statusText)}${Rates.updating ? " · " + esc(T("Updating rates…")) : ""}</span>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>` +
+      hint(T("Savings accounts and deposits verified on the banks' own websites, calculated for {0} over {1} days{2}.", pln(A), period, f.ApplyTax !== false ? ", " + T("after the 19% Belka tax") : "")) +
+      `<div class="two">${field(T("Amount to compare (zł)"), numInput("bank-amount", plain(A)))}${field(T("Rate after the promotion where the bank does not state it (% per year)"), numInput("bank-after", plain(after), "0"))}</div>` +
+      hint(T("Where the bank states the rate after the promotion, that rate is used. Otherwise the value above is used – 0% shows only what the promotion itself brings.")) +
       (mine && bestBank ? `<p class="${bestBank.r.net > mine.net ? "good" : ""}"><b>${esc(bestBank.r.net > mine.net
         ? T("{0} would bring about {1} more than your offer.", `${bestBank.o.Bank}${bestBank.o.Name ? " – " + bestBank.o.Name : ""}`, pln(bestBank.r.net - mine.net))
         : T("Your offer pays more than today's best bank offer."))}</b></p>` : "") +
       hbars(chartItems) +
-      `<div class="list bank-list">${bankRows.map((x, i) => `<div class="item${i === 0 ? " best" : ""}">
-        <div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Bank)}</b>${x.o.Name ? ` – ${esc(x.o.Name)}` : ""}
-          <span class="hint">${esc(x.kind)} · ${rate(x.o.Rate)} · ${esc(x.o.MaxAmount > 0 ? T("up to {0}", pln(fromPln(x.o.MaxAmount))) : T("no limit"))} · ${esc(T("{0} days", Math.min(x.o.Days || 365, period)))}${x.o.Details ? " · " + esc(x.o.Details) : ""}</span></div>
+      `<div class="list bank-list">${bankRows.map((x, i) => `<div class="item${i === 0 && bestBank ? " best" : ""}">
+        <div><b>${i === 0 && bestBank ? "🏆 " : ""}${esc(x.o.Bank)}</b>${x.o.Name ? ` – ${esc(x.o.Name)}` : ""}
+          <span class="hint">${esc(x.kind)} · ${rate(x.o.Rate)} · ${esc(x.o.MaxAmount > 0 ? T("up to {0}", pln(fromPln(x.o.MaxAmount))) : T("no limit"))} · ${esc(T("{0} days", Math.min(x.o.Days || 365, period)))}${offerFacts(x.o).length ? " · " + esc(offerFacts(x.o).join(" · ")) : ""}${x.o.Details ? " · " + esc(x.o.Details) : ""}</span>
+          <span class="hint${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}${missingText(x.o) ? " · " + esc(missingText(x.o)) : ""}</span></div>
         <div class="right"><b class="good">${pln(x.r.net)}</b><span class="hint">${rate(x.r.effective)} ${diff(x.r.net)}</span></div>
-        <div class="row-actions"><a class="btn second small" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Open offer"))}</a>
+        <div class="row-actions"><a class="btn second small" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Bank's page"))}</a>
         <button class="btn second small" data-bank="${i}">＋ ${esc(T("Compare"))}</button></div></div>`).join("")}</div>` +
-      hint(T("Top rates from the {0} rankings, checked {1}. Conditions apply – always check the bank's own terms.", "rankomat.pl", fmtDate(String(Rates.checked).slice(0, 10)))), "wide");
+      (bankRows.length ? "" : `<p class="hint">${esc(T("No current verified offers"))}</p>`) +
+      hint(T("Conditions apply – always read the bank's own terms before you open an account.")) +
+      `<p class="hint"><a href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))} ↗</a></p>`, "wide");
     const avgNet = bankRows.length ? bankRows.reduce((a, x) => a + x.r.net, 0) / bankRows.length : 0, avgRate = bankRows.length ? bankRows.reduce((a, x) => a + x.o.Rate, 0) / bankRows.length : 0;
     const bestNet = bestBank ? bestBank.r.net : 0, extra = Math.max(0, bestNet - avgNet);
     const topHead = pageHead({ icon: "scale", title: T("Compare Offers"), sub: T("Compare savings accounts, deposits and promotional offers to maximize your returns."),
-        kpis: [{ l: T("Best Offer Return"), v: pln(bestNet), icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(bankRows.length), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
-      (bestBank ? `<div class="rec-band"><div class="rec-l"><div class="rec-t">${si(IC.star, 30)}<span>${esc(T("Recommended Offer"))}</span></div>
-        <div class="rec-b"><span class="rec-logo">${esc((bestBank.o.Bank || "?").trim().charAt(0).toUpperCase())}</span><div><b class="rec-name">${esc(bestBank.o.Bank)}</b><small>${esc(bestBank.o.Name || "")}</small><span class="rec-stars">★★★★★</span></div></div></div>
+        kpis: [{ l: T("Highest Verified Return"), v: bestBank ? pln(bestNet) : "–", icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(bankRows.length), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
+      (bestBank ? `<div class="rec-band"><div class="rec-l"><div class="rec-t">${si(IC.star, 30)}<span>${esc(T("Highest Verified Offer"))}</span></div>
+        <div class="rec-b"><span class="rec-logo">${esc((bestBank.o.Bank || "?").trim().charAt(0).toUpperCase())}</span><div><b class="rec-name">${esc(bestBank.o.Bank)}</b><small>${esc(bestBank.o.Name || "")}</small><small>${esc(verifiedText(bestBank.o))}</small></div></div></div>
         <div class="rec-f"><small>${esc(T("Deposit Amount"))}</small><b>${esc(pln(A))}</b></div>
         <div class="rec-f"><small>${esc(T("Annual Return After Tax"))}</small><b class="good">${esc(pln(bestNet))}</b></div>
         <div class="rec-f"><small>${esc(T("Annual Yield"))}</small><b>${esc(A > 0 ? rate(bestNet / A * 100) : "–")}</b></div>
         <div class="rec-f"><small>${esc(T("Advantage Over Average"))}</small><b class="good">+${esc(pln(extra))}</b><button type="button" class="rec-btn" data-offer-detail="0">${esc(T("View Offer Details"))} →</button></div></div>` : "");
-    const bottomBand = bestBank ? band(T("Profit Projection"), "bars", [{ l: T("Deposit"), v: pln(A) }, { l: T("Best Current Offer"), v: pln(bestNet) }, { l: T("Average Offer"), v: pln(avgNet) }, { l: T("Additional Profit"), v: pln(extra), cls: "good" }, { l: T("Projected Additional Profit Over 5 Years"), v: pln(extra * 5), big: true, cls: "good" }], "rp-trend2") : "";
+    const bottomBand = bestBank ? band(T("Profit Projection"), "bars", [{ l: T("Deposit"), v: pln(A) }, { l: T("Highest Verified Offer"), v: pln(bestNet) }, { l: T("Average Offer"), v: pln(avgNet) }, { l: T("Additional Profit"), v: pln(extra), cls: "good" }, { l: T("Projected Additional Profit Over 5 Years"), v: pln(extra * 5), big: true, cls: "good" }], "rp-trend2") : "";
     const savedCard = card(`<div class="nw-ch"><span class="rp-si i-save">${si(IC.save, 24)}</span><h3>${esc(T("My Saved Offers"))}</h3></div>` + hint(T("Best offer on top. Tap an offer to load it into the form.")) + (ranked.length ? `<div class="list">${ranked.map((x, i) => `
-        <div class="item clickable${i === 0 ? " best" : ""}" data-load="${x.o.Id}"><div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Name)}</b><span class="hint">${esc(T("{0} · {1} for {2} days{3}, then {4} · over {5} days", pln(x.o.Amount), rate(x.o.PromoRate), x.o.PromoDays, x.o.PromoLimit > 0 ? " (" + T("up to {0}", pln(x.o.PromoLimit)) + ")" : "", rate(x.o.StandardRate), x.o.PeriodDays))}</span></div>
+        <div class="item clickable${i === 0 ? " best" : ""}" data-load="${x.o.Id}"><div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Name)}</b><span class="hint">${esc(T("{0} · {1} for {2} days{3}, then {4} · over {5} days", pln(x.o.Amount), rate(x.o.PromoRate), x.o.PromoDays, x.o.PromoLimit > 0 ? " (" + T("up to {0}", pln(x.o.PromoLimit)) + ")" : "", x.o.StandardRate == null ? T("unknown – counted as 0% until you enter it") : rate(x.o.StandardRate), x.o.PeriodDays))}</span>${x.o.VerifiedAt ? `<span class="hint">${esc(T("Verified {0}", fmtDate(String(x.o.VerifiedAt).slice(0, 10))))}</span>` : ""}</div>
         <div class="right"><b class="good">${pln(x.r.net)}</b><span class="hint">${rate(x.r.effective)}</span></div><button class="icon-btn danger" data-del-offer="${x.o.Id}">🗑</button></div>`).join("")}</div>` : hint(T("No saved offers yet."))));
     const formCard = card(`<form id="offer"><div class="nw-ch"><span class="rp-si i-calc">${si(IC.calc, 24)}</span><h3>${esc(T("Savings Offer Calculator"))}</h3></div>
         ${d.Holdings.length ? field(T("Fill in from Savings"), select("from-holding", [["", T("Choose…")], ...d.Holdings.map(h => [h.Id, `${h.Name} · ${pln(Calc.toPln(h.Amount, h.Currency, d.Settings))} · ${rate(h.RatePercent || 0)}`])], "")) +
@@ -100,16 +99,16 @@ export const Savings = {
     const top5 = bankRows.slice(0, 5), barMax = Math.max(1, ...top5.map(x => x.r.net)), barCol = ["#1FBF85", "#22C7A0", "#3B9BEA", "#5B7CF0", "#8B5CF6"];
     const okIc = `<span class="nw-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span>`;
     const rankCard = `<div class="nw-card cmp-rank"><div class="nw-ch"><span class="rp-si i-rank">${si(IC.bars, 24)}</span><h3>${esc(T("Offer Comparison Ranking"))}</h3></div>${top5.map((x, i) => `<div class="cr-row"><b class="cr-n">${i + 1}.</b><span class="cr-name">${esc(x.o.Bank)}</span><span class="cr-bar"><i style="width:${Math.max(8, x.r.net / barMax * 100)}%;background:${barCol[i]}"></i></span><span class="cr-v">${esc(pln(x.r.net))}</span></div>`).join("") || `<p class="hint">–</p>`}</div>`;
-    const soonest = bankRows.filter(x => x.o.Days && x.o.Days < 60).length;
+    const soonest = bankRows.filter(x => x.o.Type === "savings" && ["promotional", "conditional"].includes(x.o.RateKind) && x.o.Days && x.o.Days < 60).length;
     const ins = [bestBank ? T("{0} currently provides the highest return.", bestBank.o.Bank) : null,
       bestBank ? T("Switching from a standard 2% account could generate an additional {0} annually.", pln(Math.max(0, bestNet - A * 0.02 * (f.ApplyTax !== false ? 0.81 : 1)))) : null,
       soonest ? T("{0} promotional rates expire within 60 days.", soonest) : null,
       top5.length ? T("Expected annual returns range from {0} to {1}.", pln(top5[top5.length - 1].r.net), pln(top5[0].r.net)) : null,
-      T("Current savings rates remain attractive.")].filter(Boolean);
+      statusText].filter(Boolean);
     const insCard = `<div class="nw-card cmp-ins"><div class="nw-ch"><span class="rp-si i-bulb">${si(IC.bulb, 24)}</span><h3>${esc(T("AI Offer Insights"))}</h3></div><ul class="nw-ul">${ins.map(x => `<li>${okIc}<span>${esc(x)}</span></li>`).join("")}</ul></div>`;
     const tableCard = `<div class="nw-card cmp-table"><div class="nw-ch"><span class="rp-si i-table">${si(IC.table, 24)}</span><h3>${esc(T("Comparison Table"))}</h3>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>
-      <div class="cmp-ctl"><label>${esc(T("Amount to compare (zł)"))}${numInput("bank-amount", plain(A))}</label><label>${esc(T("Rate after the promotion, for all offers (% per year)"))}${numInput("bank-after", plain(after), "0")}</label></div>
-      <p class="hint">${esc(T("Bank offers last updated: {0}", checkedText))}</p><table><thead><tr><th>${esc(T("Bank"))}</th><th>${esc(T("Promotional Rate"))}</th><th>${esc(T("Effective Annual Yield"))}</th><th>${esc(T("Expected Profit"))}</th><th>${esc(T("Risk Rating"))}</th><th></th></tr></thead><tbody>${bankRows.slice(0, 8).map((x, i) => `<tr><td class="ct-bank">${i === 0 ? '<span class="ct-tr">🏆</span>' : `<span class="ct-dot">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</span>`}<span>${esc(x.o.Bank)}${x.o.Name ? `<small class="ct-sub">${esc(x.o.Name)}</small>` : ""}</span></td><td>${esc(rate(x.o.Rate))}</td><td>${esc(rate(x.r.effective))}</td><td><b>${esc(pln(x.r.net))}</b></td><td><span class="ct-risk" title="${esc(T("Covered by the deposit guarantee scheme"))}">A</span></td><td class="ct-act"><button class="nw-pill ct-details" data-offer-detail="${i}">${esc(T("Details"))} →</button> <button class="nw-pill" data-bank="${i}">＋ ${esc(T("Compare"))}</button></td></tr>`).join("")}</tbody></table></div>`;
+      <div class="cmp-ctl"><label>${esc(T("Amount to compare (zł)"))}${numInput("bank-amount", plain(A))}</label><label>${esc(T("Rate after the promotion where the bank does not state it (% per year)"))}${numInput("bank-after", plain(after), "0")}</label></div>
+      <p class="hint">${esc(statusText)}</p><table><thead><tr><th>${esc(T("Bank"))}</th><th>${esc(T("Promotional Rate"))}</th><th>${esc(T("Effective Annual Yield"))}</th><th>${esc(T("Expected Profit"))}</th><th>${esc(T("Risk Rating"))}</th><th></th></tr></thead><tbody>${bankRows.map((x, i) => `<tr><td class="ct-bank">${i === 0 && bestBank ? '<span class="ct-tr">🏆</span>' : `<span class="ct-dot">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</span>`}<span>${esc(x.o.Bank)}${x.o.Name ? `<small class="ct-sub">${esc(x.o.Name)} · ${esc(x.kind)}</small>` : ""}<small class="ct-sub${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}</small></span></td><td>${esc(rate(x.o.Rate))}</td><td>${esc(rate(x.r.effective))}</td><td><b>${esc(pln(x.r.net))}</b></td><td><span class="ct-risk" title="${esc(T("Covered by the deposit guarantee scheme"))}">A</span></td><td class="ct-act"><button class="nw-pill ct-details" data-offer-detail="${i}">${esc(T("Details"))} →</button> <button class="nw-pill" data-bank="${i}">＋ ${esc(T("Compare"))}</button></td></tr>`).join("")}</tbody></table></div>`;
     const bestCard = `<div class="nw-card cmp-best"><div class="nw-ch"><span class="rp-si">${si(IC.trend, 24)}</span><h3>${esc(T("Best Opportunity Summary"))}</h3></div><div class="cb-body"><div><small>${esc(T("Current Selection"))}:</small><b>${esc(bestBank ? bestBank.o.Bank : "–")}</b>
       <p><span>${esc(T("Expected Profit"))}:</span><em>${esc(pln(bestNet))}</em></p><p><span>${esc(T("Average Competitor"))}:</span><b>${esc(pln(avgNet))}</b></p></div><div class="cb-box"><small>${esc(T("Additional Earnings"))}:</small><b>${esc(pln(extra))}</b></div></div></div>`;
     el.innerHTML = topHead + `<div class="cmp-saved">${savedCard}</div><div class="cmp-grid">${rankCard}${insCard}<div class="cmp-calc">${formCard}${resultCard}</div>${tableCard}${bestCard}</div>
@@ -140,12 +139,12 @@ export const Savings = {
       const o = d.Offers.find(y => y.Id === x.dataset.load);
       form = { ...o }; toast(T("Loaded \"{0}\". Change it and save again to add a new version.", o.Name)); App.refresh(); window.scrollTo({ top: 0, behavior: "smooth" });
     });
-    el.querySelector('[data-action="refresh-offers"]').onclick = async () => { await Rates.refresh(true); App.refresh(); toast(T("Bank offers last updated: {0}", fmtDate(String(Rates.checked).slice(0, 10)))); };
+    el.querySelectorAll('[data-action="refresh-offers"]').forEach(b => b.onclick = async () => { await Rates.refresh(true); App.refresh(); toast(offerStatus()); });
     el.querySelector('[name="bank-amount"]').onchange = e => { const v = num(e.target.value); form = { ...(form || f), Amount: v > 0 ? v : "" }; App.refresh(); };
     el.querySelector('[name="bank-after"]').onchange = e => { bankAfter = Math.max(0, num(e.target.value) || 0); App.refresh(); };
     el.querySelectorAll("[data-bank]").forEach(b => b.onclick = () => {
       const x = bankRows[+b.dataset.bank];
-      const o = { Id: uuid(), Name: x.o.Name ? `${x.o.Bank} – ${x.o.Name}` : x.o.Bank, ...x.offer };
+      const o = { Id: uuid(), Name: x.o.Name ? `${x.o.Bank} – ${x.o.Name}` : x.o.Bank, ...x.offer, SourceUrl: x.o.Url || "", VerifiedAt: x.o.VerifiedAt || null };
       d.Offers.push(o); save(); toast(T("Saved \"{0}\" to the comparison.", o.Name)); App.refresh();
     });
 
@@ -158,11 +157,13 @@ export const Savings = {
 };
 
 /** Rows of today's best bank offers calculated for one amount (as in the Comparison Table). */
-export function bankRowsFor(A, period = 365, after = 0) {
-  return [...Rates.savings.map(o => ({ o, kind: T("Savings account") })), ...Rates.deposits.map(o => ({ o, kind: T("12-month deposit") }))].map(x => {
-    const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: after, PeriodDays: period, ApplyTax: true };
+export function bankRowsFor(A, period = 365, after = 0, tax = true) {
+  // MC-RATES-01: only verified offers (Rates.savings/deposits pass the central eligibility gate). The bank's own rate after the
+  // promotion is used when it states one; otherwise the rate the user entered (0 by default) – never an assumed rate.
+  return [...Rates.savings, ...Rates.deposits].map(o => ({ o, kind: offerKind(o) })).map(x => {
+    const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: x.o.StandardRate ?? after, PeriodDays: period, ApplyTax: tax };
     return { ...x, offer, r: Calc.savings(offer) };
-  }).sort((a, b) => b.r.net - a.r.net);
+  }).sort((a, b) => b.r.net - a.r.net || (a.o.Id < b.o.Id ? -1 : 1));
 }
 /** The offer details window: score, what we like / don't, similar offers. */
 export function offerDetailWindow(bankRows, A, idx) {
@@ -180,11 +181,12 @@ export function offerDetailWindow(bankRows, A, idx) {
     if (!lim) like.push(T("No limit on the amount."));
     else if (lim >= A) like.push(T("The limit ({0}) covers your amount ({1}).", pln(lim), pln(A)));
     else dont.push(T("The rate applies only up to {0} – your amount is {1}.", pln(lim), pln(A)));
-    if ((o.Days || 365) >= 365) like.push(T("The rate is paid for a full year.")); else dont.push(T("The rate is paid for {0} days only, then it usually drops – the ranking does not say to what.", o.Days));
-    if (/zmienn|wibor|variable/.test(txt)) dont.push(T("The rate is variable and can change."));
-    if (/now(e|ych|i)|new/.test(txt)) dont.push(T("Only for new money or new customers."));
-    if (/konto osobiste|z kontem|personal account/.test(txt)) dont.push(T("Needs a personal account at the bank."));
-    if (!/now(e|ych|i)|new|konto osobiste|z kontem/.test(txt)) like.push(T("No extra conditions are listed."));
+    if ((o.Days || 365) >= 365) like.push(T("The rate is paid for a full year.")); else if (o.StandardRate != null) dont.push(T("The rate is paid for {0} days only, then {1}.", o.Days, rate(o.StandardRate))); else dont.push(T("The rate is paid for {0} days only, then it usually drops – the bank's page does not say to what.", o.Days));
+    if (o.RateKind === "variable" || /zmienn|wibor|variable/.test(txt)) dont.push(T("The rate is variable and can change."));
+    if (o.NewCustomers || o.NewFunds || /now(e|ych|i)|new/.test(txt)) dont.push(T("Only for new money or new customers."));
+    if (o.AccountRequired || /konto osobiste|z kontem|personal account/.test(txt)) dont.push(T("Needs a personal account at the bank."));
+    if (o.ConditionsStatus === "none-confirmed") like.push(T("The bank states that there are no extra conditions."));
+    else dont.push(T("Not every condition may be listed here – read the bank's terms."));
     like.push(T("Deposits are guaranteed by the BFG up to €100,000 per bank."));
     return { like, dont };
   };
@@ -196,12 +198,13 @@ export function offerDetailWindow(bankRows, A, idx) {
       <div class="od-grid"><aside><h4>${esc(T("Similar offers"))}</h4>${others.map(k => { const y = bankRows[k]; return `<div class="od-sim"><div class="od-logo">${esc((y.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><b>${esc(y.o.Bank)}</b><small>${esc(y.o.Name || y.kind)}</small></div><div class="od-r"><b>${esc(rate(y.o.Rate))}</b><span class="od-st">${stars(scoreOf(y))}</span></div><button class="sv-btn ghost" data-od="${k}">${esc(T("Details"))} →</button></div>`; }).join("")}</aside>
       <main><div class="od-h"><h2>${esc(x.o.Bank)}</h2><span class="od-sc"><b>${sc}</b> / 100 <small class="od-sl">${esc(T("Offer score"))}</small></span><span class="od-st">${stars(sc)}</span></div>
         <small class="od-name">${esc(x.o.Name || "")} · ${esc(x.kind)}</small>
+        <p class="hint${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}${offerFacts(x.o).length ? " · " + esc(offerFacts(x.o).join(" · ")) : ""}</p>
         <p class="hint">${esc(T("MoneyCompass score: 40 points for the rate, 25 for how well the amount limit covers your amount, 20 for how long the rate is paid, 15 if there are no extra conditions. Based on the listed data, not an editorial review."))}</p>
         <div class="od-cols"><div><h3 class="od-l">✓ ${esc(T("What we like"))}</h3><ul>${pc.like.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div><div><h3 class="od-d">✕ ${esc(T("What we don't"))}</h3><ul>${(pc.dont.length ? pc.dont : [T("Nothing negative found in the listed data.")]).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div></div>
-        <div class="od-today"><div class="od-logo big">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><small>${esc(T("Rate"))}</small><b>${esc(rate(x.o.Rate))}</b></div><div><small>${esc(T("Limit"))}</small><b>${esc(x.o.MaxAmount > 0 ? pln(fromPln(x.o.MaxAmount)) : T("no limit"))}</b></div><div><small>${esc(T("You keep (after tax)"))}</small><b class="good">${esc(pln(x.r.net))}</b></div><div class="od-btns"><a class="sv-btn" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("View offer"))} →</a><button class="sv-btn ghost" data-od-add="${i}">＋ ${esc(T("Compare"))}</button></div></div>
-        ${x.o.Details ? `<p class="hint">${esc(x.o.Details)}</p>` : ""}</main></div>`;
+        <div class="od-today"><div class="od-logo big">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><small>${esc(T("Rate"))}</small><b>${esc(rate(x.o.Rate))}</b></div><div><small>${esc(T("Limit"))}</small><b>${esc(x.o.MaxAmount > 0 ? pln(fromPln(x.o.MaxAmount)) : T("no limit"))}</b></div><div><small>${esc(T("You keep (after tax)"))}</small><b class="good">${esc(pln(x.r.net))}</b></div><div class="od-btns"><a class="sv-btn" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Bank's page"))} →</a><button class="sv-btn ghost" data-od-add="${i}">＋ ${esc(T("Compare"))}</button></div></div>
+        ${x.o.Details ? `<p class="hint">${esc(x.o.Details)}</p>` : ""}${missingText(x.o) ? `<p class="hint warn">${esc(missingText(x.o))}</p>` : ""}</main></div>`;
       pp.el.querySelectorAll("[data-od]").forEach(b => b.onclick = () => draw(+b.dataset.od));
-      pp.el.querySelector("[data-od-add]").onclick = () => { const y = bankRows[i]; d.Offers.push({ Id: uuid(), Name: y.o.Name ? `${y.o.Bank} – ${y.o.Name}` : y.o.Bank, ...y.offer }); save(); toast(T("Saved \"{0}\" to the comparison.", y.o.Bank)); pp.close(); App.refresh(); };
+      pp.el.querySelector("[data-od-add]").onclick = () => { const y = bankRows[i]; d.Offers.push({ Id: uuid(), Name: y.o.Name ? `${y.o.Bank} – ${y.o.Name}` : y.o.Bank, ...y.offer, SourceUrl: y.o.Url || "", VerifiedAt: y.o.VerifiedAt || null }); save(); toast(T("Saved \"{0}\" to the comparison.", y.o.Bank)); pp.close(); App.refresh(); };
     };
     draw(idx);
   };
@@ -237,7 +240,7 @@ export async function openOptimize() {
     });
     showTab(optTab);
     p.el.querySelector('[data-action="refresh-rates"]').onclick = () => Rates.refresh(true);
-    const openOd = o => { const A = exampleAmount(), rows = bankRowsFor(A), i = rows.findIndex(x => x.o === o); if (i >= 0) offerDetailWindow(rows, A, i); };
+    const openOd = o => { const A = exampleAmount(), rows = bankRowsFor(A), i = rows.findIndex(x => x.o.Id === o?.Id); if (i >= 0) offerDetailWindow(rows, A, i); };
     p.el.querySelectorAll("[data-od-offer]").forEach(b => b.onclick = () => { const [list, i] = b.dataset.odOffer.split(":"); openOd((list === "s" ? Rates.savings : Rates.deposits)[+i]); });
     p.el.querySelectorAll("[data-od-top]").forEach(b => b.onclick = () => { const m = moves(D())[0]; if (m) openOd(m.o); });
     p.el.querySelectorAll("[data-compare]").forEach(b => b.onclick = async () => {
@@ -245,7 +248,7 @@ export async function openOptimize() {
       const o = (list === "s" ? Rates.savings : Rates.deposits)[+i];
       const offer = Rates.toCompare(o, exampleAmount());
       D().Offers.push(offer); save();
-      await alertBox(T("Added to Compare offers"), T("{0} is now in the Compare offers tab. Enter the rate after the promotion there – it is 0% until you do.", offer.Name));
+      await alertBox(T("Added to Compare offers"), offer.StandardRate == null ? T("{0} is now in the Compare offers tab. Enter the rate after the promotion there – it is 0% until you do.", offer.Name) : T("{0} is now in the Compare offers tab.", offer.Name));
     });
   };
   const listener = () => { if (!p.closed) draw(); };
@@ -262,7 +265,7 @@ function optHero(d, advice, gain, parts) {
   const eng = currentAssessment(), engOn = !!(eng && eng.snap && eng.snap.has), nCount = engOn ? eng.potential.counted.length : advice.length, nActive = engOn ? improvements(eng).length : advice.length;
   const hc = healthCheck(d), score = hc.length ? Math.round(hc.filter(x => x.state === "good").length / hc.length * 100) : 0;
   const money = advice.filter(a => a.kind === "money" || a.kind === "tip"), quick = advice.filter(a => a.kind !== "warning");
-  const mv = moves(d)[0], isDep = !!mv && Rates.deposits.includes(mv.o), p = Calc.portfolio(d), inc = Calc.totalIncome(d), avg = Calc.spending(d), spend = avg.essential + avg.nonEssential;
+  const mv = moves(d)[0], isDep = !!mv && mv.o.Type === "deposit", p = Calc.portfolio(d), inc = Calc.totalIncome(d), avg = Calc.spending(d), spend = avg.essential + avg.nonEssential;
   const debt = d.Loans.reduce((x, l) => x + (l.Remaining > 0 ? loanPlan(l).remainingNow : 0), 0), em = Calc.emergency(d.Settings);
   const kp = (l, v, sub, icon, cls = "") => `<div class="nw-card opt-k"><span class="opt-ki">${si(IC[icon], 30)}</span><div><small>${l.includes("<button") ? l : esc(l)}</small><b class="${cls}">${v}</b><em>${esc(sub)}</em></div></div>`;
   const top = mv ? { title: T("Move Savings to a Better Account"), text: T("Your money can work harder. Move your savings to an account with a higher interest rate and earn about {0} more per year with little effort.", pln(mv.gain)), gain: mv.gain, from: mv.h.Name, to: mv.o.Bank, amount: Calc.toPln(mv.h.Amount, mv.h.Currency, d.Settings), url: Rates.link(mv.o) }
@@ -304,12 +307,12 @@ function optimizeHtml() {
   const offerRows = (list, key) => list.slice(0, 5).map((o, i) => {
     const inOffer = o.MaxAmount > 0 ? Math.min(amt, fromPln(o.MaxAmount)) : amt, days = Math.min(Math.max(o.Days || 365, 1), 365);
     const net = inOffer * o.Rate / 100 * days / 365 * (1 - BELKA);
-    return `<div class="offer"><div><b>${esc(o.Bank)}</b>${o.Name ? `<div>${esc(o.Name)}</div>` : ""}${o.Details ? `<span class="hint">${esc(o.Details)}</span>` : ""}
+    return `<div class="offer"><div><b>${esc(o.Bank)}</b>${o.Name ? `<div>${esc(o.Name)} · ${esc(offerKind(o))}</div>` : ""}${o.Details ? `<span class="hint">${esc(o.Details)}</span>` : ""}<span class="hint${o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(o))}</span>
       <div class="good small">${esc(days >= 365 ? (key === "s" ? T("On {0}: about {1} a year after tax – a savings account, your money stays available.", pln(inOffer), pln(net)) : T("On {0}: about {1} after tax in a year.", pln(inOffer), pln(net))) : T("On {0}: about {1} after tax in {2} days.", pln(inOffer), pln(net), days))}</div></div>
       <div class="offer-right"><b class="rate">${rate(o.Rate)}</b><button class="nw-pill ct-details" data-od-offer="${key}:${i}">${esc(T("Details"))} →</button>
       <button class="btn second small" data-compare="${key}:${i}">＋ ${esc(T("Compare"))}</button></div></div>`;
   }).join("<hr>");
-  const offersStatus = T("Top rates from the {0} rankings, checked {1}. Conditions apply – always check the bank's own terms.", "rankomat.pl", fmtDate(String(Rates.checked).slice(0, 10)));
+  const offersStatus = offerStatus() + " " + T("Conditions apply – always read the bank's own terms before you open an account.");
   const kind = { warning: [ICONS.alert, "bad"], safety: [ICONS.shield, "primary"], money: [ICONS.coins, "good"], tip: [ICONS.bulb, "warn"], insight: [ICONS.chart, "info"] };
   const option = (icon, title, text, now, risk, access, best) => card(`<h3><span class="h-icon">${icon}</span>${esc(title)}</h3><p>${esc(text)}</p>
     <div class="facts"><span>${esc(T("Now"))}</span><div><b>${now}</b></div><span>${esc(T("Risk"))}</span><div><span class="risk ${risk[0]}">${esc(T(RISK_LABEL[risk[0]]))}</span> ${esc(risk[1].includes(" – ") ? risk[1].slice(risk[1].indexOf(" – ") + 3) : risk[1])}</div>
@@ -335,8 +338,8 @@ function optimizeHtml() {
         hc.map(x => `<div class="h-row"><span class="h-dot ${x.state}"></span><span class="h-label">${esc(x.label)}</span><b class="h-val ${x.state === "good" ? "" : x.state}">${esc(x.value)}</b><span class="h-aim">${esc(T("aim: {0}", x.aim))}</span></div>`).join("") + "</div>");
     })()}
   </div></div><div class="opt-panel" data-optp="accounts" hidden><div class="grid optimize-grid">
-    ${card(heading(T("Best savings accounts now"), "🏦") + hint(offersStatus) + offerRows(Rates.savings, "s") + `<a class="btn second" href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("Open the full ranking"))}</a>`)}
-    ${card(heading(T("Best 12-month deposits now"), "🔒") + hint(offersStatus) + offerRows(Rates.deposits, "d") + `<a class="btn second" href="${DEPOSITS_RANKING}" target="_blank" rel="noopener">${esc(T("Open the full ranking"))}</a>`)}
+    ${card(heading(T("Verified savings accounts"), "🏦") + hint(offersStatus) + offerRows(Rates.savings, "s") + `<a class="btn second" href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))}</a>`)}
+    ${card(heading(T("Verified deposits"), "🔒") + hint(offersStatus) + offerRows(Rates.deposits, "d") + `<a class="btn second" href="${DEPOSITS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))}</a>`)}
   </div></div><div class="opt-panel" data-optp="ways" hidden><div class="grid optimize-grid">
     ${card(heading(T("Ways to save money in Poland"), "🗺️") + hint(T("From the safest and most flexible to long-term. Rates change often – always check the current conditions.")) + `<p>📈 ${esc(status)}</p>` + button("⟳ " + esc(T("Refresh rates")), "refresh-rates"))}
     ${option("🏦", T("Savings account (konto oszczędnościowe)"), T("Pay in and take out any time. Banks pay the best rates as 3–6 month promotions for new money, then much less."),
