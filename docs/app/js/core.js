@@ -87,14 +87,37 @@ function dropProtoKeys(v) {
 // no total turns into NaN. Only these money and rate fields are touched (an Id that looks like a number stays text).
 const NUMERIC = new Set(["Amount", "Rate", "RatePercent", "Remaining", "MonthlyPayment", "MonthlyLimit", "Target", "TargetAmount", "Saved", "SavedAmount", "Balance",
   "Price", "Quantity", "Units", "Fee", "StandardRate", "MaxAmount", "MinAmount", "Principal", "Interest", "Value", "Cost", "Original"]);
-function toNumber(v) {
-  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
-  if (typeof v === "string") { const n = Number(v.trim().replace(/[\s ]/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; }
-  return 0;
+// MC-TECH-01 (L-12): a stored value that is NOT a number (unreadable text, true/false, a list or object, "Infinity") is no longer turned into 0 and
+// forgotten. The field still counts as 0 (so no total becomes NaN), but the ORIGINAL value is kept, unchanged, in the entry's "Unreadable" record
+// ({ <field>: <original> }), it is saved with the profile, and the app reports it (unreadableFields). A genuine 0 has no such record. An empty text ("")
+// counts as an empty optional field (0), as before; a missing (undefined) or null field is left as it is. Once the field holds a valid number other
+// than 0 again (the user corrected it), the record of that field is dropped.
+export const UNREADABLE = "Unreadable";
+/** The number a stored value stands for, or null when it is not a number at all. */
+function readNumberValue(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") { const t = v.trim().replace(/[\s ]/g, ""); if (t === "") return 0; const n = Number(t.replace(",", ".")); return Number.isFinite(n) ? n : null; }
+  return null;
 }
+function toNumber(v) { const n = readNumberValue(v); return n === null ? 0 : n; }
 function numericFields(e) {
   if (!e || typeof e !== "object") return;
-  for (const k of Object.keys(e)) if (NUMERIC.has(k) && e[k] !== null && e[k] !== undefined && !(typeof e[k] === "number" && Number.isFinite(e[k]))) e[k] = toNumber(e[k]);
+  let bad = e[UNREADABLE] && typeof e[UNREADABLE] === "object" && !Array.isArray(e[UNREADABLE]) ? e[UNREADABLE] : null;
+  if (e[UNREADABLE] !== undefined && !bad) delete e[UNREADABLE];                  // not a record of ours: dropped (it never carries amounts)
+  for (const k of Object.keys(e)) {
+    if (!NUMERIC.has(k) || e[k] === null || e[k] === undefined || (typeof e[k] === "number" && Number.isFinite(e[k]))) continue;
+    const n = readNumberValue(e[k]);
+    if (n === null) { bad = bad || {}; if (!(k in bad)) bad[k] = e[k]; e[k] = 0; } else e[k] = n;
+  }
+  if (bad) for (const k of Object.keys(bad)) if (!(NUMERIC.has(k) && e[k] === 0)) delete bad[k];   // corrected since (or not an amount field)
+  if (bad && Object.keys(bad).length) e[UNREADABLE] = bad; else delete e[UNREADABLE];
+}
+/** Every stored value of a profile that could not be read as a number: [{ where: "Expenses" | "Settings", id, field, original }]. */
+export function unreadableFields(d) {
+  const out = [];
+  for (const k of COLLECTIONS) for (const e of Array.isArray(d?.[k]) ? d[k] : []) for (const [field, original] of Object.entries(e?.[UNREADABLE] || {})) out.push({ where: k, id: e.Id ?? "", field, original });
+  for (const [field, original] of Object.entries(d?.Settings?.[UNREADABLE] || {})) out.push({ where: "Settings", id: "", field, original });
+  return out;
 }
 export function normalise(d) {
   const base = newData();
@@ -103,8 +126,13 @@ export function normalise(d) {
     if (!Array.isArray(out[k])) out[k] = [];
     else for (const e of out[k]) numericFields(e);
   out.Settings = Object.assign(newSettings(), out.Settings || {});
-  const defaults = newSettings();
-  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number" && typeof out.Settings[k] !== "number") out.Settings[k] = toNumber(out.Settings[k]);
+  const defaults = newSettings(), sb = out.Settings[UNREADABLE] && typeof out.Settings[UNREADABLE] === "object" && !Array.isArray(out.Settings[UNREADABLE]) ? out.Settings[UNREADABLE] : {};
+  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number" && !(typeof out.Settings[k] === "number" && Number.isFinite(out.Settings[k]))) {
+    const n = readNumberValue(out.Settings[k]);
+    if (n === null) { if (!(k in sb)) sb[k] = out.Settings[k]; out.Settings[k] = 0; } else out.Settings[k] = n;   // L-12: kept and reported, as for entries
+  }
+  for (const k of Object.keys(sb)) if (!(typeof defaults[k] === "number" && out.Settings[k] === 0)) delete sb[k];
+  if (Object.keys(sb).length) out.Settings[UNREADABLE] = sb; else delete out.Settings[UNREADABLE];
   if (!Array.isArray(out.Settings.Modules)) out.Settings.Modules = [];
   // Savings goals are now part of the Budget plan: whoever used goals gets the Budget plan ("goals" is kept so that older profile files stay compatible)
   if (out.Settings.Modules.includes("goals") && !out.Settings.Modules.includes("budget")) out.Settings.Modules.push("budget");
@@ -166,6 +194,8 @@ const TAB = uuid();
 const say = (type, detail) => { try { window.dispatchEvent(detail === undefined ? new Event(type) : new CustomEvent(type, { detail })); } catch { /* not in a browser */ } };
 export const storageReady = () => State.storage.state === "ready";
 const writable = () => storageReady() && !State.recovery && !State.conflict && !!State.id;
+/** Can the open profile be saved right now (storage ready, no recovery view, no unresolved conflict)? */
+export const canSave = () => writable();
 /** "saved" | "unsaved" | "saving" | "failed" | "conflict" | "recovery" | "unavailable" (no usable storage) | "starting". */
 export function saveStatus() {
   if (State.storage.state === "starting" || State.storage.state === "migrating") return "starting";
@@ -409,7 +439,11 @@ async function openProfile(id, fallback = false) {
   const rec = await readStoredProfile(id);
   if (rec.kind === "missing" && !fallback) return openAnother(id);
   State.recovery = null; State.conflict = null; dirty = false; saveFailed = false; State.id = id;
-  if (rec.kind === "ok") { State.data = rec.data; rev = rec.rev; baseText = rec.raw; }
+  if (rec.kind === "ok") {
+    State.data = rec.data; rev = rec.rev; baseText = rec.raw;
+    const bad = unreadableFields(rec.data); State.notices = State.notices.filter(n => n.code !== "unreadable-numbers");
+    if (bad.length) State.notices.push({ code: "unreadable-numbers", fields: bad.map(b => ({ where: b.where, id: b.id, field: b.field })) });   // L-12 (never the values themselves)
+  }
   else if (rec.kind === "storage" || rec.kind === "missing") { State.data = newData(); rev = 0; baseText = null; enterRecovery(id, "storage", null, 0); }
   else { State.data = newData(); rev = rec.rev; baseText = rec.raw; enterRecovery(id, rec.kind, rec.raw, rec.rev); }   // the stored text stays exactly as it is
   markFileBase(); snapshot(); status();

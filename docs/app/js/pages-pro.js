@@ -18,7 +18,7 @@ import { moves, offerKind, verifiedText, missingText, offerFacts, offerStatus } 
 import { Rates, BOND_CODES, BONDS_WEBSITE, SAVINGS_RANKING, DEPOSITS_RANKING } from "./rates.js";
 import { budgetBars, offerSalary, binCard, bindBin } from "./pages-main.js";
 import * as Csv from "./csv.js";
-import { toBin, loanPlan, planLoan, loanNextPayment, lang, ruleFor, healthCheck, loanSchedule } from "./core.js";
+import { toBin, loanPlan, planLoan, loanNextPayment, lang, ruleFor, healthCheck, loanSchedule, mainCur, canSave } from "./core.js";
 
 const D = () => State.data;
 const locked = (title, text) => `<div class="grid">${card(`<div class="locked">🔒<h3>${esc(title)}</h3><p>${esc(text)}</p>${button(esc(T("Enter license key")), "unlock", "main")}</div>`)}</div>`;
@@ -726,7 +726,10 @@ export function statementPlan(d, file, { from = null, to = null, mode = "all" } 
   let state = { allDates: all.map(r => r.date) };
   const sign = r => r.amount ?? r.original;   // a row without a rate keeps its direction, so it is counted as skipped below
   const outgoing = rows.filter(r => sign(r) < 0), incoming = rows.filter(r => sign(r) > 0);
-  const items = [], known = []; let dup = 0, foreign = 0, ownIn = 0;
+  const items = [], known = [], rejected = []; let dup = 0, foreign = 0, ownIn = 0;
+  // MC-TECH-01 (L-15): a row that cannot be converted (no exchange rate for its currency) is never stored as 0 or 1:1 and never dropped silently:
+  // it is counted and listed with its reason. Rows in another currency keep their own currency and amount (OriginalCurrency, OriginalAmount).
+  const reject = (r, reason) => { foreign++; rejected.push({ date: r.date, description: r.description, currency: r.currency, original: r.original, reason }); };
   // Your own accounts – from this file and from every bank you imported before. Money moved between them
   // (e.g. Pekao → Millennium) is neither an expense nor income, also when the bank calls it a normal transfer.
   const digits = a => String(a || "").replace(/\D/g, "").slice(-26);
@@ -737,36 +740,37 @@ export function statementPlan(d, file, { from = null, to = null, mode = "all" } 
   const remember = (x, r) => { if (x && r.info && Object.keys(r.info).length > Object.keys(x.Info || {}).length) known.push([x, r.info]); };
   for (const r of outgoing.filter(r => !ownMove(r))) {
     const v = inMain(r) === null ? null : -inMain(r);
-    if (v === null) { foreign++; continue; }
+    if (v === null) { reject(r, "no exchange rate"); continue; }
     const old = d.Expenses.find(e => sameDay(e.Date, r.date) && Math.abs(e.Amount - v) < 0.005 && e.Description === r.description);
     if (old) { dup++; remember(old, r); continue; }
     items.push({ row: r, pln: v, category: ruleFor(d, r.description) || Csv.category(r) });
   }
-  const transfers = outgoing.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
+  for (const r of rows.filter(ownMove)) if (inMain(r) === null) reject(r, "no exchange rate (move between your own accounts)");
+  const transfers = outgoing.filter(ownMove).filter(r => inMain(r) !== null)
     .filter(r => { const old = d.Transfers.find(t => sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description); remember(old, r); return !old; })
     .map(r => ({ row: r, pln: -r.amount,
       // To your current account in another bank: a move, not savings (unless it says so)
       toSavings: mine.has(digits(r.info?.OtherAccount)) ? Csv.isSavingsTransfer(r) : !r.ownAccount || Csv.isSavingsTransfer(r) })).sort((a, b) => b.row.date - a.row.date);
   // Money coming back from your own accounts (e.g. from savings to the current account): not income – but it lowers the savings
-  const back = incoming.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
+  const back = incoming.filter(ownMove).filter(r => inMain(r) !== null)
     .filter(r => !d.Transfers.some(t => t.Back && sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description))
     .map(r => ({ row: r, pln: r.amount }));
   const received = [];
   for (const r of incoming) {
     const v = inMain(r);
-    if (v === null) { foreign++; continue; }
+    if (v === null) { if (!ownMove(r)) reject(r, "no exchange rate"); continue; }   // (an own-account row without a rate was listed above)
     const old = d.Received.find(x => sameDay(x.Date, r.date) && Math.abs(x.Amount - v) < 0.005 && x.Description === r.description);
     if (old) { remember(old, r); continue; }
     // From your own account (e.g. salary account in another bank): "Not income" at first – a move between your accounts.
     // Still listed, because when that bank's statement is not imported, this may be your only sign of the salary: switch it to Salary.
-    if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r) }); continue; }
-    received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r) });
+    if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r), ...origin(r) }); continue; }
+    received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r), ...origin(r) });
   }
   received.sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
   // Only part of the statement: the other side is left out (nothing of it is added)
   if (mode === "out") { received.length = 0; back.length = 0; }
   if (mode === "in") { items.length = 0; transfers.length = 0; }
-  return { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
+  return { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, rejected, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
 }
 
 
@@ -779,7 +783,7 @@ export function applyStatementPlan(d, state, v = {}) {
   received.forEach((r, n) => { if (v["kind-" + n]) r.Kind = v["kind-" + n]; });
   for (const i of items) {
     const c = findCategory(i.category);
-    d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row) });
+    d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row), ...origin(i.row) });
   }
   d.Received.push(...received);
   // Money received earlier from an account that turns out to be yours (now that this bank is imported too): not income
@@ -794,8 +798,25 @@ export function applyStatementPlan(d, state, v = {}) {
   }
   // Transfers to your own accounts (savings, another bank): kept as moves, never as expenses – and they never change a
   // savings account. Its balance comes only from its own statement (Savings → Import savings account statement).
-  for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row) });
+  for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row), ...origin(t.row) });
   return fixedOwn;
+}
+
+/**
+ * MC-TECH-01 (L-16): stores a statement import as ONE change and resolves only after the storage transaction has committed it: { ok: true, fixedOwn }, or
+ * { ok: false, error: "not-writable" | "conflict" | "save-failed", restored }. When it was not stored, this window's data goes back to what it was before
+ * the import (unless something else was typed meanwhile), so trying again adds the same rows once, never twice. A conflict with another window keeps the
+ * imported version as a recovery copy (core.js). `d` must still be the open profile: a profile switch or reload since the preview is refused.
+ */
+export async function commitStatementImport(d, state, v = {}) {
+  if (d !== State.data || !canSave()) return { ok: false, error: State.conflict ? "conflict" : "not-writable", restored: true };
+  const before = JSON.stringify(d);
+  const fixedOwn = applyStatementPlan(d, state, v);
+  const after = JSON.stringify(d);
+  if (await save()) return { ok: true, fixedOwn };
+  const untouched = State.data === d && JSON.stringify(d) === after;
+  if (untouched) { const orig = JSON.parse(before); for (const k of Object.keys(d)) if (!(k in orig)) delete d[k]; Object.assign(d, orig); }
+  return { ok: false, error: State.conflict ? "conflict" : "save-failed", restored: untouched };
 }
 
 /** mode: "all" (salary, income and expenses together), "out" (only the expenses) or "in" (only the money received). */
@@ -829,6 +850,9 @@ export async function openBankImport(fileObj = null, mode = "all") {
     if (transfers.length) lines.push(T("{0} transfers to your own accounts – not expenses (listed in Outflows).", transfers.length));
     if (received.length) lines.push(T("{0} payments received – choose below how each one counts.", received.length));
     if (foreign) lines.push(T("{0} payments in other currencies are skipped (no exchange rate).", foreign));
+    // MC-TECH-01 (L-15): each row that is not imported is named with its reason
+    for (const x of (state.rejected || []).slice(0, 10)) lines.push("– " + T("Not imported: {0} · {1} · {2} {3} – {4}", fmtDate(x.date), x.description, x.original, x.currency, T(x.reason)));
+    if ((state.rejected || []).length > 10) lines.push("– " + T("and {0} more not imported for the same reasons", state.rejected.length - 10));
     if (state.ownIn) lines.push(T("{0} payments came from your own accounts – marked \"Not income\". If your salary arrives in an account whose statement you don't import, choose Salary for them below.", state.ownIn));
     const cols = Csv.columnCount(file);
     const colOptions = [[-1, "–"], ...Array.from({ length: cols }, (_, i) => [i, Csv.columnName(file, i)])];
@@ -897,9 +921,17 @@ export async function openBankImport(fileObj = null, mode = "all") {
   const doImport = async () => {
     const v = values(p.el);
     const { items, transfers, received } = state;
-    const fixedOwn = applyStatementPlan(d, state, v);
+    // MC-TECH-01 (L-16): "Import finished" only after the import is stored; otherwise the dialog stays open with the same file, ready to try again
+    const r = await commitStatementImport(d, state, v);
+    if (!r.ok) {
+      await alertBox(T("Import not saved"), r.error === "conflict" ? T("This profile was changed in another window, so the import was not stored and nothing was overwritten. The imported version is kept in Recovery copies. Resolve the conflict first, then import the file again if needed.")
+        : r.error === "not-writable" ? T("Your profile cannot be saved right now, so nothing was imported. Reload the page and import the file again.")
+        : r.restored ? T("The browser could not store the import, so nothing was imported and your data is as before. You can try again: nothing will be added twice.")
+        : T("The browser could not store the import yet. The entries stay in this window and saving is tried again; save your profile to a file to be safe."));
+      if (d === State.data) draw(); return;
+    }
+    const fixedOwn = r.fixedOwn;
     if (fixedOwn) toast(T("{0} earlier payments were moves between your own accounts in different banks – no longer counted as income or expenses.", fixedOwn), "good");
-    save();
     let msg = !received.length ? T("{0} expenses were added. You find them in the Outflows tab.", items.length)
       : !items.length ? T("{0} payments received were added. You find them in the Inflows tab.", received.length)
       : T("{0} expenses were added (Outflows tab) and {1} payments received (Inflows tab).", items.length, received.length);
@@ -916,6 +948,8 @@ export async function openBankImport(fileObj = null, mode = "all") {
 
 // The bank's details of an imported transaction (accounts, name, title), for the ⓘ button
 const withInfo = r => r.info && Object.keys(r.info).length ? { Info: r.info } : {};
+// MC-TECH-01 (L-15): a row in another currency than the profile's keeps the statement's own currency and amount next to the converted Amount
+const origin = r => r.currency && r.currency !== mainCur() && Number.isFinite(r.original) ? { OriginalCurrency: r.currency, OriginalAmount: Math.abs(r.original) } : {};
 /** "ING ··2874": your bank and the end of your account number, as the "from" of a regular deposit */
 function accountName(info) {
   if (!info) return "";
