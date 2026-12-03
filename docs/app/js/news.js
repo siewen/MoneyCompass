@@ -155,8 +155,8 @@ export const NEWS = [
     pl: ["✨ Spokojniejszy Przegląd: sugestie i „Optymalizuj moje finanse” w jednej karcie, jeden wykres miesięczny zamiast trzech, wyjaśnienia pod małym ⓘ (na telefonie dotknij) i czyste nagłówki bez emoji. Raporty są w zakładce Raporty."],
   } },
   { build: 63, date: "2026-11-02", items: {
-    en: ["🔒 Saved profile files are now always encrypted (.mcbak) and can't be read in Notepad. Set a password for profile files in Options so that only you can open them. Older .json files still load."],
-    pl: ["🔒 Zapisane pliki profilu są teraz zawsze szyfrowane (.mcbak) i nie da się ich odczytać w Notatniku. Ustaw hasło do plików profilu w Opcjach, aby tylko Ty mógł je otworzyć. Starsze pliki .json nadal się wczytują."],
+    en: ["🔒 Profile files are saved as .mcbak. Only a password for profile files (Options) protects them: without one, anyone who can open the file can read it (MC-TECH-01: the earlier scrambling used a key that is public, so it is no longer used). Older .json files still load."],
+    pl: ["🔒 Pliki profilu są zapisywane jako .mcbak. Chroni je tylko hasło do plików profilu (Opcje): bez niego każdy, kto otworzy plik, może go odczytać (MC-TECH-01: wcześniejsze szyfrowanie używało publicznego klucza, więc nie jest już stosowane). Starsze pliki .json nadal się wczytują."],
   } },
   { build: 62, date: "2026-11-02", items: {
     en: ["👆 Fingerprint and face unlock is more reliable, and if it fails the lock screen now says why."],

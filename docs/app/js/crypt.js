@@ -4,8 +4,8 @@
 // The key itself lives in memory for this session only: after MoneyCompass is opened again, protected files and automatic backups need the password once.
 // Earlier versions stored the derived key itself ("mc-filekey:<id>"). Such a key is still used (so nothing stops working after the update) until the user
 // enters the password once; then the check record replaces it and the stored key is removed.
-// MC-DATA-01 (DATA-003): without a file password, backups are scrambled with a key that is part of MoneyCompass (it is in the public source). That keeps a
-// file from being read in a text editor; it is NOT confidentiality, and the app says so. Only a file password protects the content.
+// MC-TECH-01 (DATA-003): without a file password, backups are ordinary readable files that say so (protection "none"); there is no key built into
+// MoneyCompass any more (it was in the public source, so it only gave an illusion of confidentiality). Only a file password protects the content.
 import { State, store, profileProblem } from "./core.js";
 
 const ROUNDS = 600000, MAGIC = "MoneyCompassEncrypted";
@@ -124,18 +124,63 @@ export async function profileFileText(data, id = State.id) {
   return JSON.stringify({ [MAGIC]: 1, Kdf: "PBKDF2-SHA256", Rounds: k.rounds, Salt: k.salt, Iv: b64(iv), Data: b64(ct) }, null, 1);
 }
 
-// Automatic backup file (.mcbak): with a file password set, encrypted with that password (real protection). Without one, scrambled with a key built into
-// MoneyCompass: it can't be read in a text editor and it opens after the browser data is deleted, but ANYONE WITH MONEYCOMPASS CAN OPEN IT (DATA-003).
-const BUILTIN = Uint8Array.from("4d43a7f2c91e5b08d63af1729e0c84b5173ad96e2fb4c80e5a91d3762cf0b84e".match(/../g), h => parseInt(h, 16));
-/** The backup text; null when the profile is protected and the password has to be entered first (nothing is ever written unprotected instead). */
-export async function backupFileText(data, id = State.id) {
-  if (fileProtected(id)) return profileFileText(data, id);
-  const json = JSON.stringify(data);
-  const k = await crypto.subtle.importKey("raw", BUILTIN, "AES-GCM", false, ["encrypt"]);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(json));
-  return JSON.stringify({ [MAGIC]: 1, Kdf: "builtin", Iv: b64(iv), Data: b64(ct) });
+// MC-TECH-01 (DATA-003): backup and profile files are written in backup format 2. There is NO key built into MoneyCompass any more:
+//  * with a file password: AES-256-GCM with a key derived from the password (PBKDF2-SHA-256) – real protection, exactly as before;
+//  * without one: an ordinary, readable JSON file that says plainly that it is NOT encrypted (protection "none"). Its SHA-256 integrity value only
+//    detects accidental damage (a truncated or garbled file); it is not authentication, since anyone can recompute it.
+// The mark "MoneyCompassBackup" says which it is: { format: 2, protection: "password" | "none", kind, created, gen?, profile?, integrity? }.
+// An unprotected file is still a complete profile file, so even an earlier MoneyCompass version can load it (rollback stays possible).
+// Files of every earlier version stay readable: built-in-key files ("Kdf": "builtin", read only, never written), password files and plain profiles.
+export const BACKUP_FORMAT = 2, MARK = "MoneyCompassBackup";
+export const UNPROTECTED_NOTICE = "NOT ENCRYPTED: anyone who can open this file can read the financial data in it. Set a file password in MoneyCompass to protect your backups.";
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async text => hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+/** A short, non-personal tag of a profile id (it names the backup generations of that profile). */
+export const profileTag = id => String(id || "").replace(/[^0-9a-z]/gi, "").toLowerCase().slice(0, 12) || "profile";
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+/** Why a backup mark cannot be trusted: "" when it is valid; "unsupported" for a newer format; "damaged" otherwise. */
+export function markProblem(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return "damaged";
+  if (Number.isInteger(m.format) && m.format > BACKUP_FORMAT) return "unsupported";
+  if (m.format !== BACKUP_FORMAT) return "damaged";
+  if (m.protection !== "none" && m.protection !== "password") return "damaged";
+  if (!["generation", "single", "manual"].includes(m.kind)) return "damaged";
+  if (typeof m.created !== "string" || !ISO.test(m.created)) return "damaged";
+  if (m.gen !== undefined && !(typeof m.gen === "string" && /^[0-9a-f]{16}$/.test(m.gen))) return "damaged";
+  if (m.profile !== undefined && !(typeof m.profile === "string" && /^[0-9a-z]{1,12}$/.test(m.profile))) return "damaged";
+  if (m.protection === "none" && !(m.integrity && m.integrity.alg === "SHA-256" && typeof m.integrity.value === "string" && /^[0-9a-f]{64}$/.test(m.integrity.value))) return "damaged";
+  return "";
 }
+/**
+ * The text of a backup or profile file of `data` for profile `id`; null when the profile is password-protected and the password was not entered in
+ * this session (nothing is ever written unprotected instead). info: { kind: "generation" | "single" | "manual", gen, created }.
+ */
+export async function backupFileText(data, id = State.id, info = {}) {
+  const protectedNow = fileProtected(id);                // decided before the first await, together with data and id
+  const clean = { ...data }; delete clean[MARK];
+  const mark = { format: BACKUP_FORMAT, protection: protectedNow ? "password" : "none", kind: info.kind || "single", created: info.created || new Date().toISOString(),
+    ...(info.gen ? { gen: info.gen } : {}), profile: profileTag(id) };
+  if (protectedNow) {
+    const t = await profileFileText(clean, id); if (t === null) return null;
+    return JSON.stringify({ [MARK]: mark, ...JSON.parse(t) }, null, 1);
+  }
+  const body = JSON.stringify(clean);
+  mark.notice = UNPROTECTED_NOTICE;
+  mark.integrity = { alg: "SHA-256", value: await sha256(body), note: "detects accidental damage only; this is not authentication" };
+  return JSON.stringify({ [MARK]: mark, ...clean });
+}
+/** What a parsed file is: { format: "v2-none" | "v2-password" | "legacy-builtin" | "legacy-password" | "plain" | "unknown", mark? }. */
+export function fileFormat(x) {
+  if (!x || typeof x !== "object") return { format: "unknown" };
+  if (Object.prototype.hasOwnProperty.call(x, MARK)) { const m = x[MARK]; return { format: m?.protection === "password" ? "v2-password" : m?.protection === "none" ? "v2-none" : "unknown", mark: m }; }
+  if (isBuiltinFile(x)) return { format: "legacy-builtin" };
+  if (isEncryptedFile(x)) return { format: "legacy-password" };
+  return { format: "plain" };
+}
+
+// Files written by earlier versions WITHOUT a file password were encrypted with a key built into MoneyCompass (it is in the public source, so it never
+// gave confidentiality: DATA-003). Such files are still READ, so nobody loses a backup; this version never WRITES with that key.
+const BUILTIN = Uint8Array.from("4d43a7f2c91e5b08d63af1729e0c84b5173ad96e2fb4c80e5a91d3762cf0b84e".match(/../g), h => parseInt(h, 16));
 /** A backup encrypted with the built-in key (opens without a password). */
 export const isBuiltinFile = x => isEncryptedFile(x) && x.Kdf === "builtin";
 export async function openBuiltin(x) {
@@ -164,13 +209,25 @@ export function headerProblem(x) {
 }
 /**
  * Read the text of a profile or backup file (before anything stored is touched).
- * Returns { data } for a valid profile, { error: "not-a-profile" | "unsupported" | "damaged" | "bad-collection" | "too-large" }, or { cancelled: true }
+ * Returns { data, format } for a valid profile (format: see fileFormat), { error: "not-a-profile" | "unsupported" | "damaged" | "bad-collection" | "too-large" }, or { cancelled: true }
  * when no password was given. askPassword(retry) is asked for a password of a protected file again until it is right or the user gives up (returns null).
  */
 export async function readBackupText(text, askPassword) {
   if (typeof text !== "string" || text.length > MAX_FILE_BYTES) return { error: "too-large" };
   let data;
   try { data = JSON.parse(text); } catch { return { error: "not-a-profile" }; }
+  const format = fileFormat(data).format;
+  // MC-TECH-01: a format-2 file is checked BEFORE anything in it is used: its mark, then (unprotected) the integrity value over the profile, or
+  // (protected) that it really is password-encrypted. A file that claims one protection and has the other is refused, never guessed.
+  if (data && typeof data === "object" && Object.prototype.hasOwnProperty.call(data, MARK)) {
+    const m = data[MARK], problem = markProblem(m); if (problem) return { error: problem };
+    const rest = { ...data }; delete rest[MARK];
+    if (m.protection === "none") {
+      if (isEncryptedFile(rest)) return { error: "damaged" };
+      if (await sha256(JSON.stringify(rest)) !== m.integrity.value) return { error: "damaged" };
+    } else if (!isEncryptedFile(rest) || isBuiltinFile(rest)) return { error: "damaged" };
+    data = rest;
+  }
   if (unsupportedFile(data)) return { error: "unsupported" };
   if (isEncryptedFile(data) && headerProblem(data)) return { error: headerProblem(data) === "version" || headerProblem(data) === "kdf" ? "unsupported" : "damaged" };
   if (isBuiltinFile(data)) { data = await openBuiltin(data); if (!data) return { error: "damaged" }; }
@@ -185,7 +242,7 @@ export async function readBackupText(text, askPassword) {
   const problem = profileProblem(data);
   if (problem === "not-a-profile") return { error: "not-a-profile" };
   if (problem) return { error: "bad-collection", detail: problem };
-  return { data };
+  return { data, format };
 }
 /** Open a protected file with its password: the profile object, or null when the password is wrong (or the header is not valid). */
 export async function decryptFile(x, password) {

@@ -10,7 +10,7 @@ import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
 import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword, fileProtectionProblem, legacyKeyStored } from "./crypt.js";
 import { Rates } from "./rates.js";
-import { autoSupported, backupInfo, backupLine, chooseBackupFile, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
+import { autoSupported, folderSupported, backupInfo, backupLine, chooseBackup, chooseBackupFile, chooseBackupFolder, setKeep, KEEP_MIN, KEEP_MAX, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
 import { openBankImport } from "./pages-pro.js";
 import { ico } from "./nw.js";
 
@@ -61,7 +61,9 @@ export function openProfile() {
           ${bk.file ? `<p class="nw-sr s">${ico("doc")}<span>${esc(T("Backup File"))}</span><em class="f">${esc(bk.file)}</em></p>` : ""}
           <div class="nw-bt">${button(ico("gear") + esc(T("Settings")), "to-settings", "nw-sm")}</div></div>
         <div class="nw-card"><div class="nw-ch">${ico("bars", "cy")}<h3>${esc(T("Activity & Privacy"))}</h3></div>
-          <ul class="nw-ul s">${["Local data encryption enabled", "Biometric protection enabled", "Automatic backups enabled", "No personal data shared"].map(x => `<li>${ok}<span>${esc(T(x))}</span></li>`).join("")}</ul></div>
+          <ul class="nw-ul s">${[[fileProtected(), fileProtected() ? "Profile files and backups are encrypted with your file password" : "Profile files and backups are not password-protected"],
+            [false, "Data in this browser is not encrypted; a PIN only locks the screen"], [hasPin(), hasPin() ? "Screen lock (PIN) enabled" : "No screen lock"],
+            [bkOn, bkOn ? "Automatic backups enabled" : "Automatic backup is off"], [true, "No personal data shared"]].map(([good, x]) => `<li>${good ? ok : `<span class="nw-ok">–</span>`}<span>${esc(T(x))}</span></li>`).join("")}</ul></div>
       </div>
       <div class="nw-foot">${ico("shield", "big")}<div><b>${esc(T("Account Health"))}</b><small>${esc(T("Your MoneyCompass data stays only on this device."))}</small></div>
         <div class="nw-fs"><small>${esc(T("Security"))}</small><b>${esc(hasPin() ? T("Protected") : T("No PIN"))}</b></div><div class="nw-fs"><small>${esc(T("Backup"))}</small><b>${esc(bkOn ? T("Enabled") : T("Off"))}</b></div>
@@ -151,12 +153,12 @@ export async function saveProfileFile() {
   if (locked && needsFilePassword() && !(await askFilePassword())) return false;   // asked BEFORE anything is marked as saved (cancelled: nothing is written, nothing recorded)
   const now = new Date(); D().Settings.LastProfileSaved = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);  // local time
   save();
-  // Always encrypted (.mcbak): with the file password when one is set, otherwise with the key built into MoneyCompass,
-  // so the file can never be read in Notepad or another program.
-  const text = await protectedText(D()); if (text === null) return false;     // protected, and the password was not entered: nothing is written unprotected instead
+  // MC-TECH-01 (DATA-003): encrypted with the file password when one is set; otherwise an ordinary readable file that is marked "not encrypted"
+  // (there is no built-in key any more: it was public, so it only looked like protection).
+  const text = await protectedText(D(), "manual"); if (text === null) return false;     // protected, and the password was not entered: nothing is written unprotected instead
   download(`MoneyCompass-profile-${stamp()}${locked ? "-protected" : ""}.mcbak`, text, "application/octet-stream");
   markFileBase(); drawBackupBar(saveProfileFile);
-  toast(locked ? "🔒 " + T("Profile saved, protected with your password") : T("Profile saved"));
+  toast(locked ? "🔒 " + T("Profile saved, protected with your password") : T("Profile saved. The file is not password-protected: anyone who can open it can read your data."));
   return true;
 }
 /** Enter the file password for this session (MC-DATA-01, DATA-008: it is never stored). True when it is right. */
@@ -171,9 +173,9 @@ export async function askFilePassword() {
 }
 App.askFilePassword = askFilePassword;
 /** The backup text of data; asks for the file password first when this session does not have it yet. null when cancelled. */
-async function protectedText(data) {
-  let text = await backupFileText(data);
-  if (text === null && await askFilePassword()) text = await backupFileText(data);
+async function protectedText(data, kind = "single") {
+  let text = await backupFileText(data, undefined, { kind });
+  if (text === null && await askFilePassword()) text = await backupFileText(data, undefined, { kind });
   return text;
 }
 /** Ask for a password in a box with hidden letters: the text, or null when cancelled. */
@@ -312,7 +314,7 @@ export function openConflict() {
   const on = (sel, fn) => p.el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
   on('[data-cf="theirs"]', async () => { if (await resolveConflict("theirs")) { p.close(); App.rebuild(); toast(T("This window now shows the stored version. Your version is in Recovery copies."), "good"); } });
   on('[data-cf="mine"]', async () => { if (await resolveConflict("mine")) { p.close(); App.rebuild(); toast(T("Your version was saved. The other version is in Recovery copies."), "good"); } else toast(T("The stored version changed again. Look at it once more before you decide."), "bad"); });
-  on('[data-cf="file"]', async () => { const t = await protectedText(D()); if (t !== null) download(`MoneyCompass-my-version-${stamp()}.mcbak`, t, "application/octet-stream"); });
+  on('[data-cf="file"]', async () => { const t = await protectedText(D(), "manual"); if (t !== null) download(`MoneyCompass-my-version-${stamp()}.mcbak`, t, "application/octet-stream"); });
   return p;
 }
 App.openConflict = openConflict;
@@ -375,10 +377,12 @@ export function openOptions() {
       <div class="nw-card st-c">${hd("cloud", T("Automatic backup"))}
         ${rowI("cloud", T("Status"), bkOn ? T("Enabled") : T("Off"), bkOn)}
         <p class="backup-line">${esc(backupLine())}</p>
-        <p class="hint">${fileProtected() ? "🔒 " + esc(T("The backup is encrypted with your file password.")) : "⚠️ " + esc(T("Without a file password the backup is only scrambled with a key that is part of MoneyCompass: anyone who has MoneyCompass can open it. Set a file password to protect it."))}</p>
-        <p class="hint">${esc(T("The automatic backup keeps one file, which is replaced after every change. Save a profile file now and then to keep older versions."))}</p>
+        <p class="hint">${fileProtected() ? "🔒 " + esc(T("The backup is encrypted with your file password.")) : "⚠️ " + esc(T("Without a file password the backup is NOT encrypted: anyone who can open the backup files can read your data. Set a file password to protect it."))}</p>
+        <p class="hint">${esc(backupInfo().mode === "folder" ? T("Every backup is a new file in the folder. The newest ones are kept; an older one is removed only after a new backup was written and checked, and files that MoneyCompass did not make are never touched.")
+          : folderSupported() ? T("This setup keeps one file, which is replaced after every change. Choose a backup folder to keep several versions (the file stays where it is).") : T("The automatic backup keeps one file, which is replaced after every change. Save a profile file now and then to keep older versions."))}</p>
+        ${backupInfo().mode === "folder" ? `<label class="field"><span>${esc(T("Backups kept per profile"))}</span>${select("bkkeep", Array.from({ length: KEEP_MAX - KEEP_MIN + 1 }, (_, i) => [String(i + KEEP_MIN), String(i + KEEP_MIN)]), String(backupInfo().keep))}</label>` : ""}
         ${autoSupported() ? `<div class="st-btns">${backupInfo().status === "off" ? `<button class="btn main" data-action="bk-on">${ico("folder")} ${esc(T("Choose where to keep it…"))}</button>`
-          : `<button class="btn second" data-action="bk-on">${ico("folder")} ${esc(T("Choose another file…"))}</button><button class="btn second" data-action="bk-off">${esc(T("Turn off"))}</button>`}</div>` : ""}
+          : `<button class="btn second" data-action="bk-on">${ico("folder")} ${esc(backupInfo().mode === "folder" ? T("Choose another folder…") : T("Choose another file…"))}</button>${backupInfo().mode !== "folder" && folderSupported() ? `<button class="btn second" data-action="bk-folder">${ico("folder")} ${esc(T("Use a backup folder…"))}</button>` : ""}<button class="btn second" data-action="bk-off">${esc(T("Turn off"))}</button>`}</div>` : ""}
         <p class="hint">${esc(T("A copy of your profile is saved in a file on this computer after every change. Choose a folder like Documents or OneDrive."))}</p></div>
       <div class="nw-card st-c">${hd("lock", T("Password for profile files"))}
         ${rowI("lock", T("Status"), fileProtected() ? T("Protected") : T("Off"), fileProtected())}
@@ -425,15 +429,20 @@ export function openOptions() {
   };
   el.querySelector('[data-action="file-pw-unlock"]')?.addEventListener("click", async () => { if (await askFilePassword()) { toast("🔒 " + T("Password entered. Protected files can be saved again."), "good"); p.close(); openOptions(); } });
   el.querySelector('[data-action="file-pw-off"]')?.addEventListener("click", async () => {
-    if (!(await confirmBox(T("Turn off the password?"), T("New profile files will be encrypted with MoneyCompass's own key again (they open without a password). Files you saved before stay protected with the old password."), T("Turn off"), T("Cancel")))) return;
+    if (!(await confirmBox(T("Turn off the password?"), T("New profile files and backups will NOT be encrypted: anyone who can open them can read your data. Files you saved before stay protected with the old password."), T("Turn off"), T("Cancel")))) return;
     if (!removeFilePassword()) { toast(T("The browser could not remove the password. Your profile files are still protected."), "bad"); return; }
     p.close(); openOptions();
   });
   el.querySelector('[data-action="bk-on"]')?.addEventListener("click", async () => {
-    if (await chooseBackupFile()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }
+    const b = backupInfo(), choose = b.status === "off" ? chooseBackup : b.mode === "folder" ? chooseBackupFolder : chooseBackupFile;
+    if (await choose()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }
   });
+  el.querySelector('[data-action="bk-folder"]')?.addEventListener("click", async () => {
+    if (await chooseBackupFolder()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }
+  });
+  el.querySelector('select[name="bkkeep"]')?.addEventListener("change", e => { if (!setKeep(+e.target.value)) toast(T("The setting could not be stored in this browser."), "bad"); });
   el.querySelector('[data-action="bk-off"]')?.addEventListener("click", async () => {
-    if (!(await confirmBox(T("Turn off the automatic backup?"), T("The backup file stays where it is, but it is no longer updated."), T("Turn off"), T("Cancel")))) return;
+    if (!(await confirmBox(T("Turn off the automatic backup?"), T("The backup files stay where they are, but they are no longer updated."), T("Turn off"), T("Cancel")))) return;
     await stopBackup(); p.close(); openOptions();
   });
   el.querySelector('select[name="autolock"]').onchange = async e => {
