@@ -11,11 +11,13 @@
 //   not-static   – the official product pages do not carry rates in their HTML (filled in by scripts); not collected
 //   no-retail    – no consumer savings/deposit offer from this institution (sold, corporate-only, or brand discontinued)
 //   not-attempted – listed for completeness; not investigated in MC-RATES-02
+// `findings` (optional) records the outcome for a product category that has no source, e.g. loan pages that were examined.
 export const INSTITUTIONS = [
   { id: "pko-bank-polski", name: "PKO Bank Polski", aliases: /pko/i, website: "https://www.pkobp.pl/", kind: "commercial bank", status: "integrated" },
   { id: "bank-pekao", name: "Bank Pekao", aliases: /pekao/i, website: "https://www.pekao.com.pl/", kind: "commercial bank", status: "integrated" },
   { id: "erste-bank-polska", name: "Erste Bank Polska", aliases: /erste|santander(?! consumer)/i, website: "https://www.erste.pl/", kind: "commercial bank", status: "not-static",
-    note: "santander.pl redirects to erste.pl (Santander Bank Polska now trades as Erste Bank Polska); the deposit and savings pages load their rates with scripts, the HTML carries only banner texts" },
+    note: "santander.pl redirects to erste.pl (Santander Bank Polska now trades as Erste Bank Polska); the deposit and savings pages load their rates with scripts, the HTML carries only banner texts",
+    findings: { loan: "loan pages show only banner RRSO values without a nominal rate or the loan's terms; not integrated (no nominal rate is ever inferred)" } },
   { id: "ing-bank-slaski", name: "ING Bank Śląski", aliases: /\bING\b/, website: "https://www.ing.pl/", kind: "commercial bank", status: "integrated" },
   { id: "mbank", name: "mBank", aliases: /mbank/i, website: "https://www.mbank.pl/", kind: "commercial bank", status: "not-static",
     note: "the savings pages answer with a 225-byte script shell or 404 to a plain request; the rate page /pomoc/oprocentowanie/ links to documents without rates in its HTML" },
@@ -29,7 +31,8 @@ export const INSTITUTIONS = [
   { id: "velobank", name: "VeloBank", aliases: /velo/i, website: "https://www.velobank.pl/", kind: "commercial bank", status: "integrated" },
   { id: "nest-bank", name: "Nest Bank", aliases: /nest/i, website: "https://nestbank.pl/", kind: "commercial bank", status: "not-static",
     note: "the home page carries no savings links in its HTML; the product addresses tried answer 404" },
-  { id: "bank-pocztowy", name: "Bank Pocztowy", aliases: /pocztowy/i, website: "https://www.pocztowy.pl/", kind: "commercial bank", status: "integrated" },
+  { id: "bank-pocztowy", name: "Bank Pocztowy", aliases: /pocztowy/i, website: "https://www.pocztowy.pl/", kind: "commercial bank", status: "integrated",
+    findings: { loan: "the official rate page (/indywidualni/oprocentowanie/) states a nominal rate, an RRSO and a representative example; not integrated: the app would rank a representative example as a comparable borrowing rate, which needs a qualified display first (brief §17)" } },
   { id: "bos-bank", name: "BOŚ Bank", aliases: /bo[sś] ?bank|ochrony środowiska/i, website: "https://www.bosbank.pl/", kind: "commercial bank", status: "inaccessible",
     note: "HTTP 403 to the collector's identified request; not retried, not worked around" },
   { id: "toyota-bank", name: "Toyota Bank", aliases: /toyota/i, website: "https://www.toyotabank.pl/", kind: "commercial bank (captive)", status: "integrated" },
