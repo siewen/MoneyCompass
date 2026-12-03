@@ -85,7 +85,7 @@ export function parseNexo(text) {
     const type = r[c.type] || "", t = norm(type), details = (r[c.details] || "").toLowerCase();
     if (details.startsWith("rejected") || details.startsWith("pending")) { rejected++; continue; }
     const inCur = (r[c.inCur] || "").toUpperCase(), outCur = (r[c.outCur] || "").toUpperCase();
-    const inAmt = num(r[c.inAmt]), outAmt = num(r[c.outAmt]), usd = Math.abs(num(r[c.usd]));
+    const inAmt = num(r[c.inAmt], "data"), outAmt = num(r[c.outAmt], "data"), usd = Math.abs(num(r[c.usd], "data"));   // MC-CALC-01: program-written file, dot decimal
     if (d) {
       const m = d.getFullYear() * 12 + d.getMonth();
       if (curMonth !== null && m !== curMonth) { snapshot(); for (let k = curMonth + 1; k < m; k++) { curMonth = k; snapshot(); } }
@@ -98,7 +98,7 @@ export function parseNexo(text) {
     let counted = true;
     const walletMove = /^transfer(in|out)$/.test(t) && /wallet/.test(details);   // between your Savings and Credit Line wallet
     // Fees: Nexo's own fee column, and the card's currency-conversion fee
-    const feeAmt = c.fee >= 0 ? num(r[c.fee]) : 0, feeCur = c.feeCur >= 0 ? (r[c.feeCur] || "").toUpperCase() : "";
+    const feeAmt = c.fee >= 0 ? num(r[c.fee], "data") : 0, feeCur = c.feeCur >= 0 ? (r[c.feeCur] || "").toUpperCase() : "";
     if (feeAmt > 0 && feeCur) { const fu = feeAmt * (["USD", "USDX", "XUSD", "USDT", "USDC"].includes(feeCur) ? 1 : price[feeCur] || (feeCur.startsWith("EUR") ? price.EURX || 1.1 : 0)); feesUsd += fu; flow("fee", fu); }
     if (t === "nexocardtransactionfee") { feesUsd += usd; flow("fee", usd); }
     if (CREDIT.has(t)) { skipped[type] = (skipped[type] || 0) + 1; continue; }

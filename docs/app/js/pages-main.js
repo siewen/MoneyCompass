@@ -537,9 +537,13 @@ export const Income = {
     el.querySelector('[data-action="calc-net"]').onclick = () => {
       const g = num(form.gross.value);
       if (!(g > 0)) { toast(T("Please enter an amount bigger than 0."), "bad"); return; }
-      form.amount.value = plain(netFromGross(g));
+      // MC-CALC-01 (CALC-005): the net pay of a real month (January), not a yearly average; December shown too when it differs
+      const n1 = netFromGross(g, 1), n12 = netFromGross(g, 12);
+      if (n1 === null) { toast(T("Please enter an amount bigger than 0."), "bad"); return; }
+      form.amount.value = plain(n1);
       form.amount.classList.add("flash"); setTimeout(() => form.amount.classList.remove("flash"), 900);
-      toast(T("Net about {0} – you can still change it.", pln(netFromGross(g))));
+      toast(Math.abs(n1 - n12) >= 1 ? T("Net about {0} in January and about {1} in December (more tax once the year's income passes 120 000 zł). You can still change it.", pln(n1), pln(n12))
+        : T("Net about {0} – you can still change it.", pln(n1)));
     };
     form.onsubmit = ev => { ev.preventDefault(); saveIncome(form); };
     el.querySelector('[data-action="save-income"]').onclick = () => saveIncome(form);
@@ -1127,6 +1131,8 @@ export const Emergency = {
       const form = root.querySelector("#em");
       const apply = () => {
         const v = values(form);
+        // MC-CALC-01: negative costs or buffer are not saved (they would lower the emergency fund target)
+        if ([v.monthly, v.yearly, v.buffer].some(x => num(x) < 0)) { toast(T("Amounts and the buffer cannot be negative."), "bad"); return; }
         s.MonthlyEssentials = num(v.monthly) || 0; s.YearlyCosts = num(v.yearly) || 0;
         s.EmergencyMonths = +v.months; s.BufferPercent = num(v.buffer) ?? 0;
         save(); App.refresh();

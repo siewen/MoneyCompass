@@ -5,6 +5,7 @@ import { EXTRA } from "./lang-extra.js";
 import { NEW } from "./lang-new.js";
 import { ADV } from "./lang-advisors.js";
 import { openDb, closeDb, run, getOne, getEntries } from "./db.js";
+import { TAX } from "./tax-rates.js";
 
 // ---------------------------------------------------------------- storage helpers
 
@@ -27,16 +28,25 @@ export const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
 // ---------------------------------------------------------------- dates (saved as "2026-10-31T00:00:00", local time, no zone)
 
 export function today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+/** A saved date ("2026-10-31T00:00:00", local calendar day, no zone) → Date. An EMPTY value means today (long-standing rule for
+ *  optional dates). MC-CALC-01: a value that is not a real calendar date ("31.12.2026", "2026-02-31", "2026-13-01") is NOT replaced
+ *  by today or rolled into the next month: it gives an invalid Date, which every comparison treats as "no date". */
 export function parseDate(v) {
   if (!v) return today();
-  if (v instanceof Date) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : today();
+  if (v instanceof Date) return isNaN(v) ? new Date(NaN) : new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(String(v).trim());
+  if (!m) return new Date(NaN);
+  const y = +m[1], mo = +m[2] - 1, day = +m[3], d = new Date(y, mo, day);
+  return d.getFullYear() === y && d.getMonth() === mo && d.getDate() === day ? d : new Date(NaN);
 }
+/** Is this a real calendar date (empty counts as no)? */
+export const validDate = v => !!v && !isNaN(parseDate(v));
 const pad = n => String(n).padStart(2, "0");
-export const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00:00`;
-export const inputDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const fmtDate = d => { d = parseDate(d); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const okDate = d => d instanceof Date && !isNaN(d);
+/** Invalid dates are never written back as "NaN-NaN-NaN": they give "". */
+export const isoDate = d => okDate(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00:00` : "";
+export const inputDate = d => okDate(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : "";
+export const fmtDate = d => { d = parseDate(d); return okDate(d) ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` : "–"; };
 export const monthStart = d => new Date(d.getFullYear(), d.getMonth(), 1);
 export function addMonths(d, n) {
   // The 31st becomes the last day of a shorter month
@@ -779,10 +789,11 @@ function withCurrency(text) {
   const c = mainCur(); if (c === "PLN") return text;
   return text.replace(/\(zł\)/g, "(" + SYMBOL[c] + ")").replace(/złotych|złote|złoty|Złoty/g, CURRENCY_NAMES[c]);
 }
-/** 1 unit of a currency in złoty (NBP rates); 0 when not known yet. */
-export const plnRate = (cur, s = State.data?.Settings || {}) => cur === "PLN" ? 1 : cur === "USD" ? (s.UsdToPln || 0) : cur === "EUR" ? (s.EurToPln || 0) : 1;
-/** A fixed amount in złoty (Polish limits and rules, bank offers) in the main currency. */
-export const fromPln = v => { const r = plnRate(mainCur()); return r > 0 ? v / r : v; };
+/** 1 unit of a currency in złoty (NBP rates); 0 when not known yet, and 0 for a currency the app has no rate for (MC-CALC-01: was 1). */
+export const plnRate = (cur, s = State.data?.Settings || {}) => { const r = cur === "PLN" ? 1 : cur === "USD" ? +s.UsdToPln : cur === "EUR" ? +s.EurToPln : 0; return Number.isFinite(r) && r > 0 ? r : 0; };
+/** A fixed amount in złoty (Polish limits and rules, bank offers) in the main currency; null when that currency's rate is not known
+ *  (MC-CALC-01: was the złoty amount unchanged, i.e. an assumed rate of 1). */
+export const fromPln = v => { const r = plnRate(mainCur()); return r > 0 ? v / r : null; };
 export function monthsCount(n) {
   switch (lang()) {
     case "pl": return n === 1 ? "1 miesiąc" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? `${n} miesiące` : `${n} miesięcy`;
@@ -791,29 +802,90 @@ export function monthsCount(n) {
 }
 const locales = { en: "en-GB", pl: "pl-PL" };
 export const locale = () => locales[lang()];
-export const monthName = d => { const s = parseDate(d).toLocaleDateString(locale(), { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
-export const monthShort = d => parseDate(d).toLocaleDateString(locale(), { month: "short" }).replace(".", "");
+export const monthName = d => { d = parseDate(d); if (isNaN(d)) return "–"; const s = d.toLocaleDateString(locale(), { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const monthShort = d => { d = parseDate(d); return isNaN(d) ? "–" : d.toLocaleDateString(locale(), { month: "short" }).replace(".", ""); };
 
 // ---------------------------------------------------------------- numbers
 
 const nf = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" });
 const round2 = v => Math.round((v + Number.EPSILON) * 100) / 100;
-export const pln = v => { const n = nf.format(round2(v || 0)).replace(/ /g, " "), c = mainCur(); return c === "EUR" ? n + " €" : c === "USD" ? (n.startsWith("-") ? "-$" + n.slice(1) : "$" + n) : n + " zł"; };
-export const rate = v => (v || 0).toFixed(2).replace(".", ",") + "%";
+/** MC-CALC-01 rounding policy: amounts are kept as entered or calculated (binary floating point), every money amount shown is rounded
+ *  half away from zero to the grosz here; a non-finite amount (NaN, ±Infinity) is never shown as a number: "–". Empty (null/undefined) is 0. */
+const bad = v => typeof v === "number" && !Number.isFinite(v);
+export const pln = v => { if (bad(v)) return "–"; const n = nf.format(round2(v || 0)).replace(/ /g, " "), c = mainCur(); return c === "EUR" ? n + " €" : c === "USD" ? (n.startsWith("-") ? "-$" + n.slice(1) : "$" + n) : n + " zł"; };
+export const rate = v => bad(v) ? "–" : (v || 0).toFixed(2).replace(".", ",") + "%";
 export function amount(v, cur) {
+  if (bad(v)) return "–";
   const n = nf.format(round2(v || 0)).replace(/ /g, " ");
   return cur === "USD" ? "$" + n : cur === "EUR" ? "€" + n : cur === "PLN" ? n + " zł" : n + " " + cur;
 }
-/** "1 234,50", "1234.5" → 1234.5. Empty → null. */
-export function num(text) {
-  if (text === null || text === undefined) return null;
-  let v = String(text).replace(/[\s zł%]/g, "");
-  if (!v) return null;
-  const c = v.lastIndexOf(","), d = v.lastIndexOf(".");
-  if (c >= 0 && d >= 0) v = c > d ? v.replace(/\./g, "").replace(",", ".") : v.replace(/,/g, "");
-  else if (c >= 0) v = v.replace(",", ".");
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+/** MC-CALC-01 numeric input policy. Typed numbers follow the screen language:
+ *   English: "," groups thousands, "." is the decimal mark ("1,234" = 1234; "1.234" = 1.234).
+ *   Polish:  "," is the decimal mark, spaces (also no-break spaces) and "." group thousands ("1,234" = 1.234; "1 234,50" = 1234.5).
+ *   In both: a mark that cannot group thousands (not followed by exactly 3 digits, or after more than 3 digits or a leading 0) is the
+ *   decimal mark ("12,5", "1234,567", "0,125"); with both marks the last one is the decimal mark and the other must group by 3 digits.
+ *   Polish "1.234" (a dot before exactly 3 digits) could mean 1234 or 1.234: it is AMBIGUOUS and is not read (status "ambiguous").
+ *   Letters, exponents, "Infinity", broken grouping and amounts beyond ±1e12 are INVALID. Nothing invalid becomes 0.
+ *   mode "data": files written by programs (broker and crypto exports): "." is always the decimal mark, "," groups thousands.
+ *  Returns { value, status: "ok" | "empty" | "invalid" | "ambiguous" }. */
+export const NUM_LIMIT = 1e12;
+export function readNumber(text, mode) {
+  if (text === null || text === undefined) return { value: null, status: "empty" };
+  if (typeof text === "number") return Number.isFinite(text) && Math.abs(text) <= NUM_LIMIT ? { value: text, status: "ok" } : { value: null, status: "invalid" };
+  const loc = mode || (State.data?.Settings ? lang() : "pl");
+  let s = String(text).replace(/[\u00a0\u202f\u2007\t]/g, " ").trim().replace(/\s*(zł|%)$/i, "").trim();
+  if (!s) return { value: null, status: "empty" };
+  const invalid = { value: null, status: "invalid" };
+  let sign = 1;
+  if (/^[-−+]/.test(s)) { sign = s[0] === "+" ? 1 : -1; s = s.slice(1).trim(); }
+  if (!/^[\d., ]+$/.test(s) || !/\d/.test(s)) return invalid;
+  let intPart = s, frac = "";
+  const groups = (str, ch) => new RegExp(`^\\d{1,3}(?:\\${ch}\\d{3})+$`).test(str);
+  if (s.includes(" ")) {   // spaces only group thousands: 1 234 567 or 1 234,50
+    const m = /^(\d{1,3}(?: \d{3})+)([.,]\d+)?$/.exec(s);
+    if (!m) return invalid;
+    intPart = m[1].replace(/ /g, ""); frac = m[2] ? m[2].slice(1) : "";
+  } else if (/^[.,]|[.,]$|[.,]{2}/.test(s)) {
+    if (!/^[.,]\d+$/.test(s)) return invalid;   // ",5" / ".5" = 0.5
+    intPart = "0"; frac = s.slice(1);
+  } else {
+    const seps = s.replace(/\d/g, "");
+    if (new Set(seps).size === 2) {
+      const at = Math.max(s.lastIndexOf(","), s.lastIndexOf(".")), dec = s[at], grp = dec === "," ? "." : ",", head = s.slice(0, at);
+      if (s.indexOf(dec) !== at || !groups(head, grp)) return invalid;
+      intPart = head.split(grp).join(""); frac = s.slice(at + 1);
+    } else if (seps.length > 1) {
+      if (!groups(s, seps[0])) return invalid;
+      intPart = s.split(seps[0]).join("");
+    } else if (seps.length === 1) {
+      const ch = seps[0], [a, b] = s.split(ch);
+      const couldGroup = b.length === 3 && a.length <= 3 && a[0] !== "0";
+      if (!couldGroup) { intPart = a; frac = b; }
+      else if (loc === "pl") { if (ch === ",") { intPart = a; frac = b; } else return { value: null, status: "ambiguous" }; }
+      else if (ch === ",") intPart = a + b;   // English and data: "1,234" = 1234
+      else { intPart = a; frac = b; }
+    }
+  }
+  const n = sign * Number(intPart + (frac ? "." + frac : ""));
+  if (!Number.isFinite(n) || Math.abs(n) > NUM_LIMIT) return invalid;
+  return { value: n === 0 ? 0 : n, status: "ok" };
+}
+/** A typed number → number, or null when it is empty, invalid or ambiguous (see readNumber). */
+export const num = (text, mode) => readNumber(text, mode).value;
+/** Why a typed number cannot be used, in the screen language; "" when it can (or is empty). */
+export function numberProblem(text, mode) {
+  const r = readNumber(text, mode), t = String(text ?? "").trim();
+  if (r.status === "ambiguous") return T("“{0}” is unclear: it could be {1} or {2}. Type it without the dot ({1}) or with a decimal comma ({2}).", t, t.replace(".", ""), t.replace(".", ","));
+  if (r.status === "invalid") return T("“{0}” is not a number this app can read. Use digits with one decimal mark, e.g. 1,234.56.", t);
+  return "";
+}
+/** Loan interest rate as typed: "" when usable (empty = 0 %), otherwise why not. 100 % a year or more is treated as a typing mistake
+ *  (MC-CALC-01 plausibility rule, CALC-013; it is not a legal limit). */
+export function loanRateProblem(text, mode) {
+  const p = numberProblem(text, mode); if (p) return p;
+  const v = num(text, mode);
+  if (v === null) return "";
+  return v < 0 || v >= 100 ? T("An interest rate of {0}% a year is not plausible for a loan. Enter the yearly rate from your loan agreement, between 0 and 100%.", String(text).trim()) : "";
 }
 export const plain = v => (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
 
@@ -906,10 +978,19 @@ export const MODULES = [
 /** What is saved for a goal: the balance of its linked savings account, or the amount typed in. */
 export function goalSaved(g, d = State.data) {
   const h = g.HoldingId && d.Holdings.find(x => x.Id === g.HoldingId);
-  return h ? Calc.toPln(h.Amount, h.Currency, d.Settings) : (g.Saved || 0);
+  return h ? Calc.toPln(h.Amount, h.Currency, d.Settings) : (g.Saved || 0);   // null: the account's currency has no rate yet
+}
+/** What a goal needs a month: (target − saved) ÷ whole calendar months until the target month (at least 1; overdue → 1, the whole rest now).
+ *  perMonth is null when it cannot be known (saved amount in a currency without a rate, missing or invalid target date or target). */
+export function goalMonthly(g, d = State.data) {
+  const saved = goalSaved(g, d), t = parseDate(g.TargetDate || null), target = +g.Target;
+  if (saved === null || !g.TargetDate || isNaN(t) || !Number.isFinite(target) || !Number.isFinite(saved)) return { perMonth: null, months: null, saved, overdue: false };
+  const diff = (t.getFullYear() - today().getFullYear()) * 12 + t.getMonth() - today().getMonth(), months = Math.max(1, diff);
+  return { perMonth: saved >= target ? 0 : (target - saved) / months, months, saved, overdue: diff < 0 };
 }
 /** Savings rate as text: below −100% the number means nothing (you spend many times what comes in), so it says so. */
-export const savingsRateText = (left, income) => { const r = Math.round(left / income * 100); return r < -100 ? "< −100%" : r + "%"; };
+export const savingsRateText = (left, income) => { if (!(income > 0) || !Number.isFinite(income) || !Number.isFinite(left)) return "–";   // MC-CALC-01: no income → not available (was Infinity/NaN)
+  const r = Math.round(left / income * 100); return r < -100 ? "< −100%" : r + "%"; };
 export const moduleOn = code => license.isPro && State.data.Settings.Modules.includes(code);
 export function setModule(code, on) {
   const list = State.data.Settings.Modules.filter(m => m !== code);
@@ -980,7 +1061,10 @@ export function convertProfile(d, to) {
   if (to === from) return null;
   const a = plnRate(from, s), b = plnRate(to, s);
   if (!(a > 0) || !(b > 0)) return T("The exchange rates are not known yet. Connect to the internet (NBP rates) or enter them in Savings → Exchange rates.");
-  const f = a / b, r = v => typeof v === "number" ? Math.round(v * f * 100) / 100 : v;
+  // MC-CALC-01: converted on a copy and adopted only when every amount stays a finite number (all-or-nothing; nothing half-converted)
+  const live = d; d = JSON.parse(JSON.stringify(live));
+  const s2 = d.Settings; let broken = false;
+  const f = a / b, r = v => { if (typeof v !== "number") return v; const x = Math.round(v * f * 100) / 100; if (!Number.isFinite(x)) broken = true; return x; };
   const fix = (o, keys) => { if (o) for (const k of keys) if (typeof o[k] === "number") o[k] = r(o[k]); };
   const byKind = {
     expense: o => fix(o, ["Amount"]), received: o => fix(o, ["Amount"]), transfer: o => fix(o, ["Amount"]),
@@ -994,9 +1078,12 @@ export function convertProfile(d, to) {
   d.Loans.forEach(byKind.loan); d.Goals.forEach(byKind.goal); d.Budgets.forEach(byKind.budget); (d.Recurring || []).forEach(byKind.recurring);
   d.Offers.forEach(byKind.offer); (d.SavingsChecks || []).forEach(byKind.check);
   for (const x of d.Deleted || []) byKind[x.Kind]?.(x.Item);
-  fix(s, ["MonthlyEssentials", "YearlyCosts"]);
-  if (s.SavingsHistory) for (const k in s.SavingsHistory) s.SavingsHistory[k] = r(s.SavingsHistory[k]);
-  s.Currency = to;
+  fix(s2, ["MonthlyEssentials", "YearlyCosts"]);
+  if (s2.SavingsHistory) for (const k in s2.SavingsHistory) s2.SavingsHistory[k] = r(s2.SavingsHistory[k]);
+  if (broken) return T("The amounts cannot be converted with these exchange rates (a result would not be a valid number). Nothing was changed.");
+  s2.Currency = to;
+  for (const k of Object.keys(live)) if (!(k in d)) delete live[k];
+  Object.assign(live, d);
   save();
   return null;
 }
@@ -1062,7 +1149,8 @@ export const Calc = {
   groupMonths(expenses) {
     const map = new Map();
     for (const e of expenses) {
-      const d = parseDate(e.Date), key = d.getFullYear() * 12 + d.getMonth();
+      const d = parseDate(e.Date); if (isNaN(d)) continue;   // MC-CALC-01: an entry without a real date belongs to no month (was: today's month)
+      const key = d.getFullYear() * 12 + d.getMonth();
       if (!map.has(key)) map.set(key, { key, start: monthStart(d), items: [] });
       map.get(key).items.push(e);
     }
@@ -1125,7 +1213,9 @@ export const Calc = {
       salary += x.salary; extra += x.extra;
     }
     // Salary is paid once a month; extra income is turned into "per month" by the days really covered
-    salary /= months.length; extra /= cov.units;
+    // MC-CALC-01 (CALC-006): extra income received in a calendar month is that month's income, like the salary: both are divided by the
+    // number of months. (Dividing by the covered fraction of a month inflated it up to 31× when only a few days had data.)
+    salary /= months.length; extra /= months.length;
     return { perMonth: salary + extra, salary, extra, months: months.length };
   },
   totalIncome(d) { return this.periodIncome(d).perMonth; },
@@ -1178,6 +1268,10 @@ export const Calc = {
     return { ...avg, essential: avg.essential + loans + rec.essential, nonEssential: avg.nonEssential + rec.other, monthsUsed: Math.max(1, avg.monthsUsed) };
   },
   savings(o) {
+    // MC-CALC-01: an input that is present but not a usable number (text, NaN, ±Infinity, negative rate) gives no result at all
+    const fin = (v, min = 0) => { if (v === undefined || v === null || v === "") return true; const x = typeof v === "number" ? v : typeof v === "string" && /\d/.test(v) ? Number(v) : NaN; return Number.isFinite(x) && x >= min; };   // numeric strings from imported JSON still count
+    if (!fin(o.Amount, -Infinity) || !fin(o.PeriodDays, -Infinity) || !fin(o.PromoDays, -Infinity) || !fin(o.PromoRate) || !fin(o.StandardRate) || !fin(o.PromoLimit))
+      return { promo: null, after: null, gross: null, tax: null, net: null, effective: null, invalid: true };
     if (!(o.Amount > 0) || !(o.PeriodDays > 0)) return { promo: 0, after: 0, gross: 0, tax: 0, net: 0, effective: 0 };
     const promoDays = Math.min(Math.max(o.PromoDays || 0, 0), o.PeriodDays);
     const afterDays = o.PeriodDays - promoDays;
@@ -1195,7 +1289,7 @@ export const Calc = {
     const main = s?.Currency || "PLN", cur = currency || main;
     if (cur === main) return value;
     const a = plnRate(cur, s), b = plnRate(main, s);
-    return a > 0 && b > 0 ? value * a / b : (cur === "PLN" ? value : 0);
+    return a > 0 && b > 0 ? value * a / b : null;   // MC-CALC-01: unknown, not 0 and not the unconverted amount (CALC-004)
   },
   rateMissing(currency, s) { const m = s?.Currency || "PLN"; return (currency || m) !== m && (!(plnRate(currency, s) > 0) || !(plnRate(m, s) > 0)); },
   stepN(start, freq, n) {
@@ -1489,7 +1583,8 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
   // 1. Category tips (cigarettes, shopping, groceries...): the biggest ones first, at most 6
   let n = 0;
   for (const c of cats) {
-    const r = categoryRule(c.category); if (!r || c.perMonth < fromPln(r.min) || n >= 6) continue;
+    const r = categoryRule(c.category); if (!r) continue;
+    const min = fromPln(r.min); if (min === null || c.perMonth < min || n >= 6) continue;   // MC-CALC-01: no rate → no złoty threshold → no tip
     const name = T(c.category), year = c.perMonth * 12, save = year * r.cut;
     add(r.info ? "insight" : "money", T(r.title, pln(r.title.includes("a year") ? year : c.perMonth)),
       T(r.text, pln(c.perMonth), pln(year), pln(futureValue(c.perMonth, rateForGrowth, 5)), pln(save)), save, "expenses");
@@ -1502,15 +1597,15 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
     const sumBy = m => m.items.reduce((map, e) => map.set(e.Category, (map.get(e.Category) || 0) + e.Amount), new Map());
     const now = sumBy(lastM), prev = before.map(sumBy);
     const ups = [...now.entries()].map(([k, v]) => ({ k, v, was: prev.reduce((s, m) => s + (m.get(k) || 0), 0) / prev.length }))
-      .filter(x => x.was > 0 && x.v - x.was >= fromPln(150) && x.v >= x.was * 1.3).sort((a, b) => (b.v - b.was) - (a.v - a.was)).slice(0, 2);
+      .filter(x => x.was > 0 && x.v - x.was >= (fromPln(150) ?? Infinity) && x.v >= x.was * 1.3).sort((a, b) => (b.v - b.was) - (a.v - a.was)).slice(0, 2);
     for (const u of ups) add("insight", T("\"{0}\" went up in {1}", T(u.k), monthName(lastM.start)),
       T("{0} in {1}, against {2} a month on average before (+{3}%). A one-off – or a new habit worth watching?", pln(u.v), monthName(lastM.start), pln(u.was), Math.round((u.v / u.was - 1) * 100)), 0, "expenses");
   }
   // 3. Many small payments ("latte effect")
   const cov = Calc.coverage(d);
-  const small = cov.months.flatMap(m => m.items).filter(e => e.Amount > 0 && e.Amount < fromPln(30) && e.Category !== LOAN_CATEGORY);
+  const small = cov.months.flatMap(m => m.items).filter(e => e.Amount > 0 && e.Amount < (fromPln(30) ?? -Infinity) && e.Category !== LOAN_CATEGORY);
   const smallCount = small.length / cov.units, smallSum = small.reduce((s, e) => s + e.Amount, 0) / cov.units;
-  if (smallCount >= 25 && smallSum >= fromPln(250))
+  if (smallCount >= 25 && smallSum >= (fromPln(250) ?? Infinity))
     add("money", T("Small payments add up: {0} a month", pln(smallSum)),
       T("About {0} payments under 30 zł a month – coffee, snacks, small shopping – together {1} a month, {2} a year. Set a weekly limit for them, or take one cash amount per week. A fifth less saves {3} a year.", Math.round(smallCount), pln(smallSum), pln(smallSum * 12), pln(smallSum * 12 * 0.2)), smallSum * 12 * 0.2, "expenses");
   // 4. Too much in "Other": the plan can't see where it goes
@@ -1531,10 +1626,10 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
         T("A common rule is at most 30–35%. Over a few years it can pay to look at a cheaper flat, a flatmate, or – with a mortgage – a refinance (see Loans vs. the market)."), 0, "expenses");
   }
   // 7. Savings goals: is the monthly surplus enough?
-  const open = (d.Goals || []).map(g => ({ g, saved: goalSaved(g, d) })).filter(x => x.saved < x.g.Target && x.g.TargetDate);
+  // MC-CALC-01: goals whose need cannot be known (no rate for the linked account, invalid date) are left out instead of counted as 0 saved
+  const open = (d.Goals || []).map(g => goalMonthly(g, d)).filter(x => x.perMonth > 0);
   if (open.length) {
-    const monthsTo = t => Math.max(1, (t.getFullYear() - today().getFullYear()) * 12 + t.getMonth() - today().getMonth());
-    const need = open.reduce((s, x) => s + (x.g.Target - x.saved) / monthsTo(parseDate(x.g.TargetDate)), 0);
+    const need = open.reduce((s, x) => s + x.perMonth, 0);
     if (left < need)
       add("safety", T("Your goals need {0} a month", pln(need)),
         T("To reach your savings goals on time you need {0} a month, but only {1} is left after your outflows. Push a date back, lower a target, or find the difference in the tips above.", pln(need), pln(Math.max(0, left))), 0, "budget");
@@ -1555,7 +1650,7 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
       T("Your safe money is well above your target. Money you won't need for years can earn more, e.g. in 4- or 10-year inflation-linked treasury bonds (COI, EDO) or an IKE without the 19% tax."), extra * 0.01, "portfolio");
   }
   // 11. IKZE: lower income tax
-  if (left > 300 && missing <= 0 && target > 0) {
+  if (left > 300 && missing <= 0 && target > 0 && fromPln(11304) !== null) {   // MC-CALC-01: the IKZE limit needs the złoty rate
     const yearly = Math.min(left * 12, fromPln(11304));
     add("money", T("IKZE could lower your tax by about {0} a year", pln(yearly * 0.12)),
       T("Payments into an IKZE are deducted from your taxable income: putting {0} a year in returns about {1} in your tax settlement (12% tax bracket; 32% above 120 000 zł). The money is for retirement.", pln(yearly), pln(yearly * 0.12)), yearly * 0.12, "portfolio");
@@ -1613,15 +1708,25 @@ export function summary(d) {
 /** Estimate of the monthly net pay from the gross pay for an employment contract (umowa o pracę) in Poland, 2026 rules:
  *  social insurance 13.71%, health insurance 9%, income tax 12% (32% above 120 000 zł a year), tax-free amount
  *  30 000 zł a year (300 zł less tax per month), costs of earning 250 zł per month. Without PPK and the under-26 relief. */
-export function netFromGross(gross) {
-  if (!(gross > 0)) return 0;
-  const social = Math.round(gross * 0.1371 * 100) / 100;
-  const health = Math.round((gross - social) * 0.09 * 100) / 100;
-  const base = Math.max(0, Math.round(gross - social - 250));
-  const yearly = base * 12;
-  const yearTax = yearly <= 120000 ? yearly * 0.12 - 3600 : 120000 * 0.12 - 3600 + (yearly - 120000) * 0.32;
-  const tax = Math.max(0, Math.round(yearTax / 12));
-  return Math.round((gross - social - health - tax) * 100) / 100;
+// MC-CALC-01 (CALC-005): the net pay of one month (1 = January … 12 = December) of a year with the same gross every month and one
+// employer, as payroll withholds it: each social contribution rounded to the grosz, pension and disability stop at the yearly cap
+// (TAX.zusYearLimit), health 9 % of (gross − social), monthly tax base rounded to the złoty, advance = 12 % (32 % for the part of the
+// running total above TAX.pit.threshold) − 1/12 of the yearly reduction (PIT-2), rounded to the złoty. Standard costs 250 zł, no PPK,
+// no reliefs. All figures from tax-rates.js. Invalid gross or month → null (was 0 and the yearly average); 0 gross → 0.
+export function netFromGross(gross, month = 1) {
+  if (typeof gross !== "number" || !Number.isFinite(gross) || gross < 0 || !Number.isInteger(month) || month < 1 || month > 12) return null;
+  if (gross === 0) return 0;
+  const z = TAX.zus, p = TAX.pit, red = p.taxFree * p.low / 12, g2 = v => Math.round(v * 100) / 100;
+  let cumGross = 0, cumBase = 0, net = 0;
+  for (let m = 1; m <= month; m++) {
+    const capped = Math.min(gross, Math.max(0, TAX.zusYearLimit - cumGross)); cumGross += gross;
+    const social = g2(capped * z.pension) + g2(capped * z.disability) + g2(gross * z.sickness);
+    const health = g2((gross - social) * TAX.health), base = Math.max(0, Math.round(gross - social - TAX.kup.standard));
+    const low = Math.max(0, Math.min(base, p.threshold - cumBase)), high = base - low; cumBase += base;
+    const advance = Math.max(0, Math.round(low * p.low + high * p.high - red));
+    net = g2(gross - social - health - advance);
+  }
+  return net;
 }
 
 // ---------------------------------------------------------------- repeating expenses (🔁)

@@ -5,6 +5,7 @@ export const TAX = {
   checked: "2026-11",
   // Employment contract (umowa o pracę), employee side
   zus: { pension: 0.0976, disability: 0.015, sickness: 0.0245 },   // social insurance, % of gross (together 13.71%)
+  minWage: 4806,                   // minimum wage 2026 (Rozporządzenie RM 11.09.2025, Dz.U. 2025 poz. 1242); Labour/Solidarity Fund due on a self-employed base of at least this
   zusYearLimit: 282600,            // pension and disability stop once the gross for the year passes this (30 × average wage)
   health: 0.09,                    // health insurance, % of (gross − social insurance); not deductible from tax
   pit: { low: 0.12, high: 0.32, threshold: 120000, taxFree: 30000 },   // tax-free amount 30 000 zł = 3 600 zł less tax a year
@@ -20,7 +21,10 @@ export const TAX = {
     linear: 0.19, healthDeductLimit: 14100,   // flat tax: health insurance paid can be deducted from the income, up to this amount a year
     zusPlus: { factor: 0.5, min: 1441.8, max: 5652, revenueLimit: 120000 },   // small ZUS Plus: base = income of last year / days * 30 * 0.5, between min and max                                           // flat tax
     health: { min: 432.54, minJan: 314.96, scale: 0.09, linear: 0.049, lump: [[60000, 5537.18], [300000, 9228.64], [Infinity, 16611.55]] },   // lump: yearly revenue limit → base; 9% of the base
-    lumpRates: [0.17, 0.15, 0.14, 0.125, 0.12, 0.10, 0.085, 0.055, 0.03, 0.02],
+    // MC-CALC-01 (TAX-009): the general flat ryczałt rates (art. 12 ust. 1 of the ryczałt act). 12.5% is only the band above 100 000 zł of
+    // the progressive 8.5%/12.5% scale (rental, accommodation and some other revenue) and 2% only for own farm products: neither is a flat
+    // rate the calculator can apply to a whole year, so they are not offered.
+    lumpRates: [0.17, 0.15, 0.14, 0.12, 0.10, 0.085, 0.055, 0.03],
   },
   family: {   // yearly tax return (PIT): child relief and who can use it
     childRelief: [0, 1112.04, 2224.08, 4224.12, 6924.12], childExtra: 2700,   // a year, for 1, 2, 3, 4 children, and for every child after the 4th

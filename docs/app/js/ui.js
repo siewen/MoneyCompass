@@ -1,5 +1,5 @@
 // Small UI helpers: escaping, cards, fields, pop-up windows, messages.
-import { T, State, save } from "./core.js";
+import { T, State, save, numberProblem } from "./core.js";
 
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -254,6 +254,37 @@ export function promptBox(title, label, value = "") {
     input.addEventListener("keydown", e => { if (e.key === "Enter") done(true); });
   });
 }
+
+// ---------- MC-CALC-01: typed numbers that cannot be read (letters, broken grouping, Polish "1.234") ----------
+// Every number field (numInput: inputmode="decimal") is checked here, once for the whole app: the field is marked (aria-invalid) with
+// the reason under it, its own change/input handlers do not run while it is unreadable (so nothing stores 0 or a stale guess), and a
+// save button next to it does nothing until it is fixed. Empty stays allowed (it means "not given").
+const NUM_FIELD = 'input[inputmode="decimal"]';
+/** Marks or clears one number field; true when it can be used. */
+export function checkNumberField(inp, typing = false) {
+  const v = inp.value.trim(), msg = typing && /^[-−+]?$|[.,]$/.test(v) ? "" : numberProblem(inp.value);
+  let note = inp.nextElementSibling && inp.nextElementSibling.classList.contains("num-err") ? inp.nextElementSibling : null;
+  if (msg) {
+    if (!note) { note = document.createElement("small"); note.className = "num-err"; note.id = "num-err-" + Math.random().toString(36).slice(2, 9); note.setAttribute("role", "alert"); inp.after(note); }
+    note.textContent = msg; inp.setAttribute("aria-invalid", "true"); inp.setAttribute("aria-describedby", note.id);
+  } else if (inp.hasAttribute("aria-invalid")) { inp.removeAttribute("aria-invalid"); inp.removeAttribute("aria-describedby"); note?.remove(); }
+  return !numberProblem(inp.value);
+}
+for (const type of ["input", "change"]) document.addEventListener(type, e => {
+  const inp = e.target; if (!(inp instanceof HTMLInputElement) || !inp.matches(NUM_FIELD)) return;
+  if (!checkNumberField(inp, type === "input")) e.stopImmediatePropagation();   // the field's own handlers wait for a readable number
+}, true);
+const blockUnreadable = (e, scope) => {
+  const bad = [...scope.querySelectorAll(NUM_FIELD)].filter(i => !checkNumberField(i));
+  if (!bad.length) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  bad[0].focus(); toast(numberProblem(bad[0].value), "bad");
+};
+document.addEventListener("click", e => {
+  const btn = e.target instanceof Element ? e.target.closest('button[data-action^="save"], button[data-action^="add-"], button.btn.main, button[type="submit"]') : null; if (!btn) return;
+  blockUnreadable(e, btn.closest(".popup") || btn.closest("form") || btn.closest(".card, section, details") || document.body);
+}, true);
+document.addEventListener("submit", e => { if (e.target instanceof HTMLFormElement) blockUnreadable(e, e.target); }, true);   // Enter in a field
 
 let toastTimer;
 export function toast(text, kind = "good") {

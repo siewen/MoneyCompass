@@ -23,7 +23,8 @@ export function budgetDash(d) {
   const limits = d.Budgets.filter(b => b.MonthlyLimit > 0);
   const rows = limits.map(b => ({ c: b.Category, lim: b.MonthlyLimit, sp: Calc.spentThisMonth(b.Category) })).map(x => ({ ...x, pc: x.lim ? x.sp / x.lim * 100 : 0 }));
   const total = rows.reduce((s, x) => s + x.lim, 0), spent = rows.reduce((s, x) => s + x.sp, 0), left = total - spent, usage = total ? Math.round(spent / total * 100) : 0;
-  const score = Math.max(0, Math.round(100 - rows.filter(x => x.pc > 80 && x.pc <= 100).length * 10 - rows.filter(x => x.pc > 100).length * 25));
+  // MC-CALC-01 (CALC-012): without any limit there is nothing to score: null ("not available"), not 100
+  const score = rows.length ? Math.max(0, Math.round(100 - rows.filter(x => x.pc > 80 && x.pc <= 100).length * 10 - rows.filter(x => x.pc > 100).length * 25)) : null;
   const { day, n } = dim(), start = new Date(today().getFullYear(), today().getMonth(), 1), cats = new Set(rows.map(x => x.c));
   const perDay = Array(n).fill(0);
   d.Expenses.filter(e => cats.has(e.Category) && parseDate(e.Date) >= start && parseDate(e.Date) < addMonths(start, 1)).forEach(e => { perDay[parseDate(e.Date).getDate() - 1] += e.Amount; });
@@ -86,7 +87,9 @@ export function loansDash(d, debtFree) {
   const running = d.Loans.filter(x => x.Remaining > 0), now = x => loanPlan(x).remainingNow;
   const payments = Calc.loanPayments(d), income = Calc.totalIncome(d), share = income > 0 ? payments / income : 0;
   const rem = running.reduce((a, x) => a + now(x), 0), orig = running.reduce((a, x) => a + (x.Original > 0 ? x.Original : now(x)), 0), paid = orig > 0 ? Math.max(0, Math.min(100, Math.round((1 - rem / orig) * 100))) : 0;
-  const dScore = !running.length ? 100 : income > 0 ? Math.max(0, Math.round(100 - share * 200)) : 50;
+  // MC-CALC-01 (CALC-012): the score needs your income (debt payments ÷ income). Without income it is null ("not available"):
+  // an empty profile no longer reads as a near-perfect score, and debts without a known income no longer read as 50.
+  const dScore = !(income > 0) ? null : !running.length ? 100 : Math.max(0, Math.round(100 - share * 200));
   const sim = factor => { const b = running.map(x => now(x)), out = []; for (let m = 0; m <= 60; m++) { out.push(b.reduce((a, v) => a + v, 0)); running.forEach((x, i) => { b[i] = Math.max(0, b[i] * (1 + (x.RatePercent || 0) / 1200) - (x.MonthlyPayment || 0) * factor); }); if (!b.some(v => v > 0)) { out.push(0); break; } } return out; };
   const cur = sim(1), acc = sim(1.2), len = Math.max(cur.length, acc.length), step = Math.max(1, Math.ceil(len / 8));
   const idx = Array.from({ length: Math.ceil(len / step) }, (_, i) => i * step), at = k => addMonths(today(), k);
@@ -101,8 +104,8 @@ export function loansDash(d, debtFree) {
   const mp = dcard("calx", "table", T("Monthly Debt Payments"), running.map(x => `<div class="cr-row bp-row"><span class="cr-name">${esc(x.Name)}</span><span class="cr-bar"><i style="width:${payments ? Math.round(x.MonthlyPayment / payments * 100) : 0}%;background:#3B9BFF"></i></span><b>${esc(pln(x.MonthlyPayment))}</b></div>`).join("") || `<p class="hint">–</p>`);
   const br = dcard("pie", "table", T("Debt Breakdown"), running.length ? donutList(running.map((x, i) => ({ label: x.Name, value: now(x), color: COLORS.cats[i % COLORS.cats.length], text: pln(now(x)) })), pln(rem), "", t => Math.round(t / Math.max(1, rem) * 100) + "%") : `<p class="hint">–</p>`);
   const tm = ChartData.trend(d).slice(-2), surplus = income > 0 ? 1 - ((Calc.spending(d).essential + Calc.spending(d).nonEssential) / income) : 0, up = tm.length === 2 && (tm[1].income - tm[1].expenses) >= (tm[0].income - tm[0].expenses);
-  const lvl = dScore >= 75 ? T("Strong") : dScore >= 50 ? T("Fair") : T("Needs work");
-  const fs = dcard("shield", "res", T("Financial Strength Score"), `<div class="bp-ov-b">${ring(dScore, dScore + "", "/100", 110, "#22E39A")}<div class="bp-ov-f"><small>${esc(T("Status"))}:</small><b class="${dScore >= 75 ? "good" : "warn"}">${esc(lvl)}</b></div></div>${list([T("Savings Rate: {0}", surplus >= 0.2 ? T("Excellent") : surplus > 0 ? T("OK") : T("Low")), T("Debt Ratio: {0}", share < 0.3 ? T("Healthy") : T("High")), T("Growth Trend: {0}", up ? T("Positive") : T("Negative"))], i => (i === 0 && surplus <= 0) || (i === 1 && share >= 0.3) || (i === 2 && !up))}`);
+  const lvl = dScore === null ? T("Not available – add your income") : dScore >= 75 ? T("Strong") : dScore >= 50 ? T("Fair") : T("Needs work");
+  const fs = dcard("shield", "res", T("Financial Strength Score"), `<div class="bp-ov-b">${ring(dScore ?? 0, dScore === null ? "–" : dScore + "", dScore === null ? "" : "/100", 110, "#22E39A")}<div class="bp-ov-f"><small>${esc(T("Status"))}:</small><b class="${dScore >= 75 ? "good" : "warn"}">${esc(lvl)}</b></div></div>${list([T("Savings Rate: {0}", surplus >= 0.2 ? T("Excellent") : surplus > 0 ? T("OK") : T("Low")), T("Debt Ratio: {0}", share < 0.3 ? T("Healthy") : T("High")), T("Growth Trend: {0}", up ? T("Positive") : T("Negative"))], i => (i === 0 && surplus <= 0) || (i === 1 && share >= 0.3) || (i === 2 && !up))}`);
   const onTrack = !running.length || share < 0.4;
   const bandH = `<div class="dz-band ln-band"><span class="rp-si i-res">${si(IC.check, 48)}</span><div class="dz-bt"><h3>${esc(onTrack ? T("Your debt freedom plan is on track!") : T("Your debt load is high – an accelerated plan can help."))}</h3><small>${esc(running.length ? T("With your current strategy, you could be debt-free by {0}.", debtFree) : T("You have no active debts."))}</small></div><div class="ln-bars">${idx.map((k, i) => `<i style="height:${Math.max(6, Math.round((1 - (pick(cur)[i] || 0) / Math.max(1, cur[0])) * 60) + 6)}px"></i>`).join("")}</div><button class="btn main rp-gen" data-action="l-extra">${esc(T("View Detailed Plan"))} →</button></div>`;
   return { kpis: { rem, payments, dScore }, html: `<div class="bp-row1">${plan}${fc}${insC}</div><div class="em-r2">${port}${mp}${br}${fs}</div>${bandH}` };

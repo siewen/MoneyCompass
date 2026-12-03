@@ -25,6 +25,12 @@ export function paymentFor(A, n, ratePct) {
 export function extraEffect(l, amount, mode, extraMonthly = 0) {
   const p = loanPlan(l), now = p.remainingNow, payment = +l.MonthlyPayment || 0;
   const before = simulate(now, payment, l.RatePercent);
+  // MC-CALC-01: an overpayment must be a finite amount between 0 and the principal still owed (a negative one used to RAISE the debt);
+  // with neither a one-off nor a monthly extra there is nothing to calculate
+  const ok = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  if (amount === undefined || amount === null || amount === "") amount = 0;
+  if (!ok(amount) || !ok(extraMonthly) || amount > now + 0.005 || (amount === 0 && extraMonthly === 0))
+    return { invalid: true, before, after: before, newPayment: payment, saved: null, left: now, next: p.next || loanNextPayment(l), monthsEarlier: null };
   const left = Math.max(0, now - (amount || 0));
   if (mode === "lower") {
     const n = before.months === Infinity ? 0 : before.months;
@@ -40,6 +46,7 @@ export function extraEffect(l, amount, mode, extraMonthly = 0) {
 /** Records an extra repayment: lowers what is left and, if chosen, the monthly payment. */
 export function applyExtra(l, amount, mode, date) {
   const e = extraEffect(l, amount, mode);
+  if (e.invalid) return e;   // MC-CALC-01: nothing is recorded for an impossible overpayment
   (l.Extra ||= []).push({ Date: isoDate(date || today()), Amount: amount, Mode: mode });
   l.Remaining = Math.round(e.left * 100) / 100;
   l.NextPayment = isoDate(e.next);

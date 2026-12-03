@@ -239,9 +239,10 @@ export function transactions(file, c) {
     if (!amount) continue;
     const cur = /\b(PLN|EUR|USD|GBP|CHF)\b/.exec(cell(c.Currency) + " " + cell(c.Amount));
     // Bank statements are in their own currency (Polish banks: złoty): amounts go into the profile's main currency
-    const currency = cur ? cur[1] : "PLN", inMain = Math.round(Calc.toPln(amount, currency, State.data.Settings) * 100) / 100 || amount;
+    // MC-CALC-01: without a rate the amount is NOT taken 1:1 (it was: "|| amount"); it stays unconverted (amount null, rateMissing)
+    const currency = cur ? cur[1] : "PLN", conv = Calc.toPln(amount, currency, State.data.Settings), inMain = conv === null ? null : Math.round(conv * 100) / 100;
     list.push({
-      date, amount: inMain, original: amount, currency,
+      date, amount: inMain, original: amount, currency, rateMissing: conv === null,
       description: describe(cell(c.Counterparty), cell(c.Description), r),
       bankCategory: cell(c.Category),
       allText: r.filter(x => parseAmount(x) === null && !parseDate(x)).join(" "),

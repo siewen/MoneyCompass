@@ -20,6 +20,7 @@ function bestMove(d, h) {
   for (const { o, kind } of offers) {
     if (!(o.Rate > 0)) continue;
     const days = Math.min(Math.max(o.Days || 365, 30), 365);
+    if (o.MaxAmount > 0 && fromPln(o.MaxAmount) === null) continue;   // MC-CALC-01: the offer's złoty limit cannot be expressed without the rate
     const moved = o.MaxAmount > 0 ? Math.min(amount, fromPln(o.MaxAmount)) : amount;
     // What the moved money would earn where it is now, over the same days (the promo may end on the way)
     const left = p && !p.ended ? Math.max(0, Math.min(days, p.daysLeft)) : 0;
