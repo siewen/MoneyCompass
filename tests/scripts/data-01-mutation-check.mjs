@@ -16,7 +16,8 @@ const MUTANTS = [
   ["MUT-02", "docs/app/js/core.js", "if (curRev === baseRev && (cur ? cur.text === base : base === null)) { P.put(", "if (true) { P.put(", "TC-CON-002", T.CON, "the revision check is removed: last writer wins again"],
   ["MUT-03", "docs/app/js/core.js", "      t.objectStore(\"recovery\").put(copy, copy.rid);\n", "\n", "TC-CON-002", T.CON, "a conflict no longer keeps this window's version"],
   ["MUT-04", "docs/app/js/core.js", "  if (writable()) save();", "  if (false) save();", "TC-CON-008", T.CON, "switching profiles no longer commits what is on screen"],
-  ["MUT-05", "docs/app/js/core.js", "(!!State.id && storageReady() && JSON.stringify(State.data) !== screenBase)", "false", "TC-CON-019", T.CON, "an edit not yet handed to save() counts as saved"],
+  ["MUT-05", "docs/app/js/core.js", "(!!State.id && storageReady() && profileJSON(State.data) !== screenBase)", "false",   // MC-TECH-01 Rev2 adaptation: the anchor follows the Rev2 code (stored text via profileJSON); same mutant
+    "TC-CON-019", T.CON, "an edit not yet handed to save() counts as saved"],
   ["MUT-06", "docs/app/js/core.js", "if (cur && cur.text === text) {", "if (false) {", "TC-CON-016", T.CON, "saving unchanged data writes a new revision"],
   ["MUT-07", "docs/app/js/core.js", "export const KEEP_ROUTINE_COPIES = 5;", "export const KEEP_ROUTINE_COPIES = 500;", "TC-CON-012", T.CON, "routine recovery copies are no longer bounded"],
   ["MUT-08", "docs/app/js/core.js", "if (Object.prototype.hasOwnProperty.call(v, \"__proto__\")) delete v[\"__proto__\"];", ";", "TC-STO-012", T.STO, "DATA-015 guard removed"],
