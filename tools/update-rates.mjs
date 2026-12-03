@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { retrieve, pool } from "./rates/fetch.mjs";
 import { SOURCES, SourceError } from "./rates/sources.mjs";
 import { buildOffers, assemble } from "./rates/publish.mjs";
+import { checkDocuments, applyReview } from "./rates/reviews.mjs";
+import { warsawDate } from "../docs/app/js/offers.js";
 
 const OUT = process.env.MC_RATES_OUT || fileURLToPath(new URL("../docs/app/rates.json", import.meta.url));
 const NOW = process.env.MC_RATES_NOW || new Date().toISOString();
@@ -75,8 +77,14 @@ async function collect(sources, only) {
     if (!picked(source)) return { source, skipped: "not selected for this run" };
     const fetched = await retrieve(source.url);
     if (!fetched.ok) return { source, fetch: fetched };
-    try { return { source, fetch: fetched, offers: source.parse(fetched.text, source) }; }
+    let offers;
+    try { offers = source.parse(fetched.text, source); }
     catch (e) { return { source, fetch: fetched, parseError: { kind: e instanceof SourceError ? e.kind : "parser", message: e.message } }; }
+    // MC-RATES-02 Rev2: reviewed official promotion rules complete the page's conditions only while the document is unchanged
+    // (reviews.mjs); a changed or unreachable document leaves the records as the page states them and is reported here.
+    if (!source.review) return { source, fetch: fetched, offers };
+    const applied = applyReview(offers, source.review, await checkDocuments(source.review, retrieve, warsawDate(Date.parse(NOW))));
+    return { source, fetch: fetched, offers: applied.offers, review: applied.problems.join("; ") || null };
   }, source => ({ source, fetch: { ok: false, kind: "timeout", status: null, error: "run deadline reached before this source was started", attempts: 0 } }));
 }
 const built = buildOffers(old, results, NOW);

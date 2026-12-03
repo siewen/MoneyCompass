@@ -44,14 +44,16 @@ export async function retrieve(url, { expect = "html", minBytes = 200 } = {}) {
     let r;
     try {
       const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(LIMITS.timeoutMs), redirect: "follow" });
-      const text = await res.text();
+      // MC-RATES-02 Rev2: an official PDF (promotion rules) is read as bytes, so that its SHA-256 can be compared with the reviewed copy
+      const bytes = expect === "pdf" ? Buffer.from(await res.arrayBuffer()) : null, text = bytes ? "" : await res.text();
       if (res.status === 401 || res.status === 403 || res.status === 429) r = { ok: false, kind: "access-denied", status: res.status, error: "HTTP " + res.status, retry: false };
       else if (res.status >= 500) r = { ok: false, kind: "http", status: res.status, error: "HTTP " + res.status, retry: true };
       else if (!res.ok) r = { ok: false, kind: "http", status: res.status, error: "HTTP " + res.status, retry: false };
-      else if (text.trim().length < minBytes) r = { ok: false, kind: "empty", status: res.status, error: "empty or truncated answer (" + text.length + " bytes)", retry: true };
+      else if ((bytes ? bytes.length : text.trim().length) < minBytes) r = { ok: false, kind: "empty", status: res.status, error: "empty or truncated answer (" + (bytes ? bytes.length : text.length) + " bytes)", retry: true };
+      else if (bytes && bytes.subarray(0, 5).toString("latin1") !== "%PDF-") r = { ok: false, kind: "error-page", status: res.status, error: "the answer is not a PDF document", retry: false };
       else if (expect === "html" && BLOCKED.test(text.slice(0, 20000))) r = { ok: false, kind: "access-denied", status: res.status, error: "block or challenge page", retry: false };
       else if (expect === "html" && ERROR_PAGE.test(text.slice(0, 5000))) r = { ok: false, kind: "error-page", status: res.status, error: "error page returned with HTTP " + res.status, retry: false };
-      else r = { ok: true, kind: "ok", status: res.status, text, url: res.url || url, error: null, retry: false };
+      else r = { ok: true, kind: "ok", status: res.status, text, ...(bytes ? { bytes } : {}), url: res.url || url, error: null, retry: false };
       if (!r.ok) r.text = "";
     } catch (e) {
       const timeout = e?.name === "TimeoutError" || e?.name === "AbortError" || /timed? ?out|aborted/i.test(e?.message || "");

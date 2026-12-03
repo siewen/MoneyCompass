@@ -69,6 +69,8 @@ export function validateOffer(o) {
   for (const k of ["ValidFrom", "ValidTo"]) if (!nullOr(o[k] ?? null, isDay)) p.push(k);
   if (isDay(o.ValidFrom) && isDay(o.ValidTo) && o.ValidFrom > o.ValidTo) p.push("ValidFrom after ValidTo");
   for (const k of ["NewCustomers", "NewFunds", "AccountRequired"]) if (!bool3(o[k] ?? null)) p.push(k);
+  // MC-RATES-02 Rev2 (§2): optional; true = the source presents the offer as a promotion even though its rate is fixed or variable
+  if (!bool3(o.Promotion ?? null)) p.push("Promotion");
   if (!(Array.isArray(o.Conditions) && o.Conditions.every(c => typeof c === "string" && c.trim()))) p.push("Conditions");
   if (!CONDITION_STATUS.includes(o.ConditionsStatus)) p.push("ConditionsStatus");
   else if (o.ConditionsStatus === "none-confirmed" ? o.Conditions?.length : ["verified", "partial"].includes(o.ConditionsStatus) && !o.Conditions?.length) p.push("ConditionsStatus does not match Conditions");
@@ -115,17 +117,28 @@ export function freshness(o, now) {
  *    read completely (not "partial"), the promotion length, the rate after the promotion (savings), and who may get it
  *    (new customers only? new money only? an account needed?). An official page that leaves any of these open does not make the
  *    offer comparable. */
+/** MC-RATES-02 Rev2 (§2): rate STABILITY (RateKind) and promotional ELIGIBILITY are separate questions. A fixed-rate deposit is
+ *  still a promotion when only new money, only new customers, or only those who meet the offer's terms may get it: who may get
+ *  the rate then decides whether it is paid at all, exactly as for a promotional rate. Such an offer is one whose RateKind is
+ *  promotional/conditional, or whose source marks it as a promotion (Promotion: true), or that is limited to new funds or new
+ *  customers. Loans are not affected (no promotional-eligibility rules for loans). */
+export function promotionalTerms(o) {
+  if (["promotional", "conditional"].includes(o.RateKind)) return true;
+  return !String(o.Type || "").startsWith("loan-") && (o.Promotion === true || o.NewFunds === true || o.NewCustomers === true);
+}
+
 export function materialGaps(o) {
-  const g = [], promo = ["promotional", "conditional"].includes(o.RateKind);
+  const g = [], promo = ["promotional", "conditional"].includes(o.RateKind), terms = promotionalTerms(o);
   if (!o.RateKind) g.push("rate type");
   if (o.Type === "deposit" && !o.TermMonths) g.push("term");
   if (promo && !o.PromoMonths && !o.PromoDays && o.Type !== "deposit") g.push("promotion length");
   if (!o.Type.startsWith("loan-") && o.MaxAmount == null && o.MaxAmountUnlimited !== true) g.push("maximum amount");
   if (o.ConditionsStatus === "unavailable") g.push("conditions");
   if (!o.OfficialUrl) g.push("official link");
-  if (promo) {
-    if (o.ConditionsStatus === "partial") g.push("complete conditions of the promotional rate");
-    if (o.Type === "savings" && o.StandardRate == null) g.push("standard rate after the promotion");
+  if (terms) {
+    // a fixed rate does not make incompletely read promotion terms harmless: the terms decide who is paid the rate (§2)
+    if (o.ConditionsStatus === "partial") g.push(promo ? "complete conditions of the promotional rate" : "complete conditions of the promotion");
+    if (promo && o.Type === "savings" && o.StandardRate == null) g.push("standard rate after the promotion");
     if (o.NewCustomers == null) g.push("new-customer requirement");
     if (o.NewFunds == null) g.push("new-funds requirement");
     if (o.AccountRequired == null) g.push("account requirement");
@@ -134,7 +147,7 @@ export function materialGaps(o) {
   // product at all. When the source establishes NOTHING about who may open it (no new-customer, new-funds or account requirement
   // known, conditions not read completely and no explicit "no additional conditions"), the offer is not compared: unknown
   // eligibility is never read as "available to everyone". One established fact is enough; the rest stay caveats shown with it.
-  if (!promo && o.RateKind && !o.Type.startsWith("loan-") && o.NewCustomers == null && o.NewFunds == null && o.AccountRequired == null
+  if (!terms && o.RateKind && !o.Type.startsWith("loan-") && o.NewCustomers == null && o.NewFunds == null && o.AccountRequired == null
     && !["verified", "none-confirmed"].includes(o.ConditionsStatus)) g.push("eligibility (who may open it)");
   return g;
 }

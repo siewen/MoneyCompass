@@ -6,16 +6,16 @@ import { SCHEMA_VERSION, validateOffer, validateDataset, warsawDate, POLICY } fr
 import { missingOf, bankOf } from "./sources.mjs";
 
 const CRITICAL = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "PromoDays", "ValidFrom", "ValidTo",
-  "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl"];
+  "NewCustomers", "NewFunds", "AccountRequired", "Promotion", "Conditions", "ConditionsStatus", "OfficialUrl"];
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Fields on which two official records of the same product must agree (rate and material conditions, MC-RATES-01 Rev2 R04).
  *  A value stated by one source and not by the other also counts: the record would otherwise be completed from a guess. */
 const CONFLICT_FIELDS = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "PromoDays", "ValidFrom", "ValidTo",
-  "NewCustomers", "NewFunds", "AccountRequired", "Conditions"];
+  "NewCustomers", "NewFunds", "AccountRequired", "Promotion", "Conditions"];
 const norm = (k, v) => k === "Conditions" ? JSON.stringify((v || []).map(c => String(c).replace(/\s+/g, " ").trim().toLowerCase())) : JSON.stringify(v ?? null);
 /** Fixed field order, so that the same content always produces the same bytes. */
 const ORDER = ["Id", "BankId", "Bank", "Product", "Type", "Currency", "Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths",
-  "PromoMonths", "PromoDays", "ValidFrom", "ValidTo", "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl", "SourceUrl", "SourceId", "SourceClass",
+  "PromoMonths", "PromoDays", "ValidFrom", "ValidTo", "NewCustomers", "NewFunds", "AccountRequired", "Promotion", "Conditions", "ConditionsStatus", "OfficialUrl", "SourceUrl", "SourceId", "SourceClass",
   "RetrievedAt", "VerifiedAt", "Verification", "Missing", "Notes"];
 const ordered = o => Object.fromEntries([...ORDER.filter(k => k in o).map(k => [k, o[k]]), ...Object.keys(o).filter(k => !ORDER.includes(k)).sort().map(k => [k, o[k]])]);
 
@@ -45,7 +45,7 @@ export function buildOffers(previous, results, nowIso) {
     }
     const ok = r.fetch.ok && !r.parseError && r.offers?.length > 0;
     const status = { Id: s.id, Category: s.category, Url: s.url, SourceClass: s.sourceClass, AttemptedAt: nowIso, Attempts: r.fetch.attempts ?? 1,
-      Status: ok ? "ok" : "failed", Problem: ok ? null : r.parseError ? `${r.parseError.kind}: ${r.parseError.message}` : `${r.fetch.kind}: ${r.fetch.error}`,
+      Status: ok ? "ok" : "failed", Problem: ok ? (r.review ? "promotion rules not applied: " + r.review : null) : r.parseError ? `${r.parseError.kind}: ${r.parseError.message}` : `${r.fetch.kind}: ${r.fetch.error}`,
       LastSuccessAt: ok ? nowIso : (previous?.Sources || []).find(x => x.Id === s.id)?.LastSuccessAt ?? null, Accepted: 0, Rejected: 0 };
     if (!ok) {
       // Last-known-good: keep what this source published before, unchanged (its VerifiedAt does not move).

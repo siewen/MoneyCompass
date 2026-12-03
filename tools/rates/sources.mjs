@@ -3,6 +3,7 @@
 // rely on and never infer a missing value from another product: what a page does not state stays null.
 import { offerId, slug } from "../../docs/app/js/offers.js";
 import { INSTITUTIONS, institution, institutionOf } from "./registry.mjs";
+import { REVIEWS } from "./reviews.mjs";
 
 export class SourceError extends Error { constructor(kind, message) { super(message); this.kind = kind; } }
 const fail = (kind, msg) => { throw new SourceError(kind, msg); };
@@ -271,7 +272,7 @@ function pocztowyLokaty(html, src) {
     if (single !== null) {
       if (!promo || +promo[2] !== months) fail("structure", "a single-rate deposit table that is not the named promotional deposit");
       const conditions = [promoWho, promoLim ? `Na lokatę można wpłacić od ${promoLim[1].trim()} zł do ${promoLim[2].trim()} zł; jedna lokata promocyjna na klienta; wymagane zgody marketingowe.` : null].filter(Boolean);
-      out.push(base(src, { Type: "deposit", Product: promo[1].trim(), Rate: single, RateKind: "fixed", TermMonths: months, MinAmount: promoLim ? plNumber(promoLim[1]) : null,
+      out.push(base(src, { Type: "deposit", Product: promo[1].trim(), Rate: single, RateKind: "fixed", Promotion: true, TermMonths: months, MinAmount: promoLim ? plNumber(promoLim[1]) : null,
         MaxAmount: promoLim ? plNumber(promoLim[2]) : null, ValidFrom: plDate(promo[3]), ValidTo: plDate(promo[4]), AccountRequired: promoWho ? true : null,
         Conditions: conditions, ConditionsStatus: conditions.length ? "partial" : "unavailable", Notes: ["only for people who open a personal account (ROR) during the promotion"] }));
     } else {
@@ -435,7 +436,8 @@ function loanRanking(type) {
 // url · sourceClass · adapter (the parser's name) · format · enabled · access (known restrictions) · limitations.
 const official = (id, inst, category, url, adapter, parse, more = {}) => {
   const i = institution(inst);
-  return { id, institution: inst, bankId: i.id, bank: i.name, category, url, sourceClass: "official", adapter, format: "html", enabled: true, access: "public page, no login", limitations: null, parse, ...more };
+  // review (MC-RATES-02 Rev2): official promotion rules bound by SHA-256 that complete the page's conditions (reviews.mjs), or null
+  return { id, institution: inst, bankId: i.id, bank: i.name, category, url, sourceClass: "official", adapter, format: "html", enabled: true, access: "public page, no login", limitations: null, parse, review: REVIEWS[id] || null, ...more };
 };
 const secondary = (id, category, url, adapter, parse, more = {}) =>
   ({ id, institution: null, category, url, sourceClass: "secondary", adapter, format: "html", enabled: true, access: "public page, no login",
