@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { runCollector, allSources, allDown, ranking, SEED, NOW, URLS, sha256, SAVINGS6, DEPOSITS6, bondsPage, loansPage, LOANS4, seeded, down,
   toyotaDepositPage, vwPage, ingPage, OFFICIAL } from "../helpers/collector.mjs";
-import { buildOffers } from "../../tools/rates/publish.mjs";
-import { validateOffer } from "../../docs/app/js/offers.js";
+import { buildOffers, assemble } from "../../tools/rates/publish.mjs";
+const MARKET = {};   // market data is not part of the publish checks in TC-RAT-088
 
 const run = (over, seed = SEED, now = NOW) => runCollector(allSources(over), seed, now);
 const of = (d, pred) => d.Offers.filter(pred);
@@ -240,7 +240,9 @@ test("TC-RAT-060 a candidate that fails validation or would be unexpectedly empt
   assert.equal(bad.code, 2); assert.equal(bad.unchanged, true); assert.match(bad.stderr, /invalid offers: volkswagen-bank-plus-konto-oszczednosciowe-savings \(Rate\)/);
 });
 
-test("TC-RAT-061 duplicates and conflicts: one record per product; a ranking's different rate is noted on the official record; disagreeing official records become 'conflicting'", () => {
+// Rev: MC-RATES-01 Rev2 – Rev1 expected TWO "conflicting" records with the same id here; that is the R04 defect (the whole dataset
+// was then refused by assemble()). A conflicting product is now quarantined: no record, evidence kept (TC-RAT-088).
+test("TC-RAT-061 duplicates and conflicts: one record per product; a ranking's different rate is noted on the official record; disagreeing official records are quarantined (Rev: MC-RATES-01 Rev2)", () => {
   const rows = [["Toyota Bank", "Lokata Plus", "9,90", "2 000 - 100 000 zł · Konto osobiste"], ...DEPOSITS6];
   const d = run({ deposits: ranking(rows) }).data, tp = d.Offers.filter(o => o.Id === "toyota-bank-lokata-plus-deposit-12m");
   assert.equal(tp.length, 1); assert.equal(tp[0].Rate, 3.4, "the official page prevails over the ranking (never the higher rate)");
@@ -251,8 +253,36 @@ test("TC-RAT-061 duplicates and conflicts: one record per product; a ranking's d
     AccountRequired: null, Conditions: ["x"], ConditionsStatus: "partial", OfficialUrl: "https://testbank.example/" + src, SourceUrl: "https://testbank.example/" + src, SourceId: src, SourceClass: "official", Notes: [] });
   const src = id => ({ id, category: "deposit", sourceClass: "official", url: "https://testbank.example/" + id });
   const b = buildOffers({}, [{ source: src("tb-a"), fetch: { ok: true }, offers: [rec("tb-a", 4)] }, { source: src("tb-b"), fetch: { ok: true }, offers: [rec("tb-b", 4.5)] }], NOW);
-  assert.deepEqual(b.offers.map(o => o.Verification), ["conflicting", "conflicting"]);
-  assert.ok(b.offers.every(o => validateOffer(o).length === 0));
+  assert.deepEqual(b.offers, [], "no record of a product whose official sources disagree");
+  assert.deepEqual(b.quarantine.map(q => q.SourceId), ["tb-a", "tb-b"]); assert.ok(b.changes.some(c => c.Change === "conflicting"));
+});
+
+test("TC-RAT-088 R04 conflicting official sources: the product is quarantined with each source's values, unrelated products are published, no duplicate id, never the higher rate", () => {
+  const rec = (src, over = {}) => ({ Id: "testbank-lokata-deposit-12m", BankId: "testbank", Bank: "Testbank", Product: "Lokata", Type: "deposit", Currency: "PLN", Rate: 4, RateKind: "fixed",
+    StandardRate: null, PromoRate: null, MinAmount: null, MaxAmount: 1000, MaxAmountUnlimited: false, TermMonths: 12, PromoMonths: null, ValidFrom: null, ValidTo: null, NewCustomers: false, NewFunds: false,
+    AccountRequired: false, Conditions: ["Lokata dla klientów indywidualnych."], ConditionsStatus: "verified", OfficialUrl: "https://testbank.example/" + src, SourceUrl: "https://testbank.example/" + src, SourceId: src, SourceClass: "official", Notes: [], ...over });
+  const src = id => ({ id, category: "deposit", sourceClass: "official", url: "https://testbank.example/" + id });
+  const other = rec("tb-c", { Id: "otherbank-lokata-deposit-12m", BankId: "otherbank", Bank: "Otherbank" });
+  const build = (a, b, prev = {}) => buildOffers(prev, [{ source: src("tb-a"), fetch: { ok: true }, offers: [rec("tb-a", a)] }, { source: src("tb-b"), fetch: { ok: true }, offers: [rec("tb-b", b)] },
+    { source: src("tb-c"), fetch: { ok: true }, offers: [other] }], NOW);
+  // 1. the rate differs: quarantined, the other product goes through, the dataset can be assembled
+  const r = build({ Rate: 4 }, { Rate: 4.5 });
+  assert.deepEqual(r.offers.map(o => o.Id + ":" + o.Verification), ["otherbank-lokata-deposit-12m:verified"], "R04: duplicate conflicting records");
+  assert.deepEqual(r.quarantine.map(q => [q.SourceId, q.Values.Rate, q.SourceUrl]), [["tb-a", 4, "https://testbank.example/tb-a"], ["tb-b", 4.5, "https://testbank.example/tb-b"]], "evidence of both sources");
+  assert.match(r.changes.find(c => c.Id === "testbank-lokata-deposit-12m").Reason, /disagree on: Rate .*quarantined/);
+  const d = assemble({}, MARKET, r, NOW); assert.equal(d.Offers.length, 1); assert.ok(!d.Offers.some(o => o.Rate === 4.5), "never the higher rate");
+  // 2. the same rate but a material condition differs (amount limit, eligibility, validity, condition text)
+  for (const [a, b, field] of [[{ MaxAmount: 1000 }, { MaxAmount: 50000 }, "MaxAmount"], [{ NewCustomers: false }, { NewCustomers: true }, "NewCustomers"], [{ ValidTo: null }, { ValidTo: "2026-12-31" }, "ValidTo"],
+    [{}, { Conditions: ["Lokata tylko dla nowych środków."] }, "Conditions"]]) {
+    const x = build(a, b); assert.deepEqual(x.offers.map(o => o.Id), ["otherbank-lokata-deposit-12m"], field); assert.deepEqual(Object.keys(x.quarantine[0].Values), [field]);
+  }
+  // 3. two official pages that agree (whitespace and case in the conditions aside) are one verified record
+  const same = build({}, { Conditions: ["  lokata dla klientów   indywidualnych. "] });
+  assert.deepEqual(same.offers.map(o => o.Id + ":" + o.Verification), ["otherbank-lokata-deposit-12m:verified", "testbank-lokata-deposit-12m:verified"]); assert.deepEqual(same.quarantine, []);
+  // 4. a product verified in an earlier run that now conflicts is not kept as "verified"
+  const prev = { SchemaVersion: 2, Offers: same.offers, Sources: [] };
+  const again = build({ Rate: 4 }, { Rate: 4.5 }, prev);
+  assert.ok(!again.offers.some(o => o.Id === "testbank-lokata-deposit-12m")); assert.ok(!again.changes.some(c => c.Id === "testbank-lokata-deposit-12m" && c.Change === "withdrawn"));
 });
 
 test("TC-RAT-062 Polish number formats: decimal comma or point, 'tys.' and 'mln' amounts, a rate never taken from a row number", () => {

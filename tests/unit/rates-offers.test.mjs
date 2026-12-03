@@ -2,18 +2,21 @@
 // Every record here is SYNTHETIC test data (invented bank "Testbank"); no live source is used.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateOffer, validateDataset, freshness, eligibility, warsawDate, offerId, rateDays, POLICY, SCHEMA_VERSION } from "../../docs/app/js/offers.js";
+import { validateOffer, validateDataset, mergeOffers, materialGaps, freshness, eligibility, warsawDate, offerId, rateDays, POLICY, SCHEMA_VERSION } from "../../docs/app/js/offers.js";
 
 const T0 = Date.parse("2026-12-03T09:00:00.000Z");
 const h = n => T0 + n * 3600_000;
-/** A complete, verified synthetic savings offer verified at T0. */
+/** A complete, verified synthetic savings offer verified at T0.
+ *  Rev: MC-RATES-01 Rev2 – "complete" now includes what R02 makes material for a promotional rate: the conditions read in full,
+ *  the rate after the promotion and who may get it. (Before Rev2 this fixture left those open and still counted as complete;
+ *  that incomplete shape is now TC-RAT-077's subject.) */
 export const offer = (over = {}) => ({
   Id: "testbank-konto-test-savings", BankId: "testbank", Bank: "Testbank", Product: "Konto Test", Type: "savings", Currency: "PLN",
-  Rate: 4.25, RateKind: "promotional", StandardRate: null, PromoRate: 4.25, MinAmount: null, MaxAmount: 100000, MaxAmountUnlimited: false,
-  TermMonths: null, PromoMonths: 3, ValidFrom: null, ValidTo: null, NewCustomers: true, NewFunds: null, AccountRequired: null,
-  Conditions: ["dla nowych klientów"], ConditionsStatus: "partial", OfficialUrl: "https://testbank.example/konto", SourceUrl: "https://testbank.example/konto",
+  Rate: 4.25, RateKind: "promotional", StandardRate: 1.0, PromoRate: 4.25, MinAmount: null, MaxAmount: 100000, MaxAmountUnlimited: false,
+  TermMonths: null, PromoMonths: 3, ValidFrom: null, ValidTo: null, NewCustomers: true, NewFunds: false, AccountRequired: false,
+  Conditions: ["dla nowych klientów"], ConditionsStatus: "verified", OfficialUrl: "https://testbank.example/konto", SourceUrl: "https://testbank.example/konto",
   SourceId: "testbank-konto", SourceClass: "official", RetrievedAt: "2026-12-03T09:00:00.000Z", VerifiedAt: "2026-12-03T09:00:00.000Z", Verification: "verified",
-  Missing: ["standard rate after the promotion"], Notes: [], ...over });
+  Missing: [], Notes: [], ...over });
 
 test("TC-RAT-040 a complete verified offer is valid; an unknown or zero rate is a problem, never a value", () => {
   assert.deepEqual(validateOffer(offer()), []);
@@ -60,7 +63,7 @@ test("TC-RAT-044 an invalid or future verification timestamp is never treated as
   assert.equal(freshness(offer({ VerifiedAt: null, Verification: "unverified" }), T0), "unverified");
 });
 
-test("TC-RAT-045 the single eligibility gate excludes expired, stale, unverified, ranking-only, conflicting and incomplete offers; aging is never 'best'", () => {
+test("TC-RAT-045 the single eligibility gate excludes expired, stale, unverified, ranking-only, conflicting and incomplete offers; aging is never 'best' (Rev: MC-RATES-01 Rev2)", () => {
   const no = (o, now = T0) => eligibility(o, now).ok;
   assert.equal(no(offer()), true); assert.equal(eligibility(offer(), T0).best, true);
   const aging = eligibility(offer(), h(40)); assert.equal(aging.ok, true); assert.equal(aging.status, "aging"); assert.equal(aging.best, false);
@@ -101,4 +104,80 @@ test("TC-RAT-048 stable identity: the id is built from bank, product, type and t
   assert.equal(offerId("ING Bank Śląski", "Otwarte Konto Oszczędnościowe Bonus", "savings"), "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings");
   assert.equal(rateDays(offer({ Type: "deposit", TermMonths: 6 })), 183); assert.equal(rateDays(offer({ PromoMonths: 3 })), 91);
   assert.equal(rateDays(offer({ RateKind: "variable", PromoMonths: null })), 365, "a non-promotional rate applies for the whole period");
+});
+
+// ------------------------------------------------------------------------------------------------ MC-RATES-01 Rev2 (independent review R01–R03)
+test("TC-RAT-076 R01 validity window: an offer starting in the future is 'not-yet-active' and never compared; both dates are inclusive Warsaw days; nothing is invented", () => {
+  const at = s => Date.parse(s);
+  const fut = offer({ ValidFrom: "2026-12-20" });
+  assert.equal(freshness(fut, T0), "not-yet-active", "R01: a future offer looked current");
+  assert.deepEqual(eligibility(fut, T0), { ok: false, status: "not-yet-active", best: false, reasons: ["not-yet-active"], caveats: [] });
+  // winter boundary (UTC+1): the start day begins at 00:00 Warsaw = 23:00 UTC the day before
+  const w = offer({ ValidFrom: "2026-12-20", ValidTo: "2026-12-31", VerifiedAt: "2026-12-19T22:00:00.000Z", RetrievedAt: "2026-12-19T22:00:00.000Z" });
+  assert.equal(freshness(w, at("2026-12-19T22:59:59Z")), "not-yet-active", "23:59:59 on the 19th in Warsaw");
+  assert.equal(freshness(w, at("2026-12-19T23:00:00Z")), "current", "00:00 on the 20th in Warsaw: active");
+  // summer boundary (UTC+2) and the inclusive last day ("ważna do 31.07.2026" = through 31 July)
+  const s = offer({ ValidFrom: "2026-07-01", ValidTo: "2026-07-31", VerifiedAt: "2026-07-31T12:00:00.000Z", RetrievedAt: "2026-07-31T12:00:00.000Z" });
+  assert.equal(freshness(s, at("2026-06-30T21:59:59Z")), "not-yet-active");
+  assert.equal(freshness(s, at("2026-07-31T21:59:59Z")), "current", "the whole published last day is still valid");
+  assert.equal(freshness(s, at("2026-07-31T22:00:00Z")), "expired", "00:00 on 1 August in Warsaw");
+  // a one-day offer is valid during that day only
+  const one = offer({ ValidFrom: "2026-12-03", ValidTo: "2026-12-03" });
+  assert.equal(freshness(one, at("2026-12-02T22:59:59Z")), "not-yet-active"); assert.equal(freshness(one, T0), "current"); assert.equal(freshness(one, at("2026-12-03T23:00:00Z")), "expired");
+  // active, unknown start, unknown end: no invented restriction
+  assert.equal(freshness(offer({ ValidFrom: "2026-10-16" }), T0), "current");
+  assert.equal(freshness(offer({ ValidFrom: null, ValidTo: null }), T0), "current");
+  assert.ok(validateOffer(offer({ ValidFrom: "2026-12-20", ValidTo: "2026-12-10" })).includes("ValidFrom after ValidTo"));
+});
+
+test("TC-RAT-077 R02 a promotional or conditional rate with partly read conditions, an unknown rate after the promotion or unknown eligibility is never compared", () => {
+  const no = o => eligibility(o, T0);
+  for (const [over, gap] of [[{ ConditionsStatus: "partial" }, "complete conditions of the promotional rate"], [{ StandardRate: null }, "standard rate after the promotion"],
+    [{ NewCustomers: null }, "new-customer requirement"], [{ NewFunds: null }, "new-funds requirement"], [{ AccountRequired: null }, "account requirement"], [{ PromoMonths: null }, "promotion length"]]) {
+    const e = no(offer(over)); assert.equal(e.ok, false, gap); assert.equal(e.best, false); assert.deepEqual(e.reasons, ["missing " + gap]);
+  }
+  for (const over of [{ RateKind: "conditional", ConditionsStatus: "partial" }, { RateKind: "conditional", NewCustomers: null }]) assert.equal(no(offer(over)).ok, false, JSON.stringify(over));
+  // the Rev1 shape (official page, partial conditions, rate after the promotion and eligibility not stated) passed the gate before Rev2
+  const rev1 = offer({ StandardRate: null, NewFunds: null, AccountRequired: null, ConditionsStatus: "partial", Missing: ["standard rate after the promotion"] });
+  assert.equal(no(rev1).ok, false, "R02: a materially incomplete official offer entered the comparison");
+  assert.equal(rev1.ConditionsStatus, "partial"); assert.deepEqual(rev1.Conditions, ["dla nowych klientów"], "the source information itself is not changed");
+  // a promotional deposit pays its rate for the whole term: no 'rate after the promotion' is needed there
+  assert.ok(!materialGaps(offer({ Type: "deposit", Id: "testbank-lokata-deposit-3m", TermMonths: 3, StandardRate: null })).includes("standard rate after the promotion"));
+});
+
+test("TC-RAT-078 R02 a fixed or variable rate whose page leaves eligibility open stays comparable, always with those points listed; never 'no restriction'", () => {
+  const fixed = offer({ RateKind: "fixed", PromoMonths: null, StandardRate: null, ConditionsStatus: "partial", NewCustomers: null, NewFunds: null, AccountRequired: true });
+  const e = eligibility(fixed, T0);
+  assert.equal(e.ok, true); assert.equal(e.best, true);
+  assert.deepEqual(e.caveats, ["complete conditions", "new-customer requirement", "new-funds requirement"]);
+  assert.deepEqual(eligibility(offer(), T0).caveats, [], "a complete offer has nothing to check");
+  assert.equal(fixed.NewCustomers, null, "an unknown requirement stays unknown");
+  assert.deepEqual(eligibility(offer({ ConditionsStatus: "unavailable", Conditions: [], RateKind: "fixed" }), T0).reasons, ["missing conditions"], "unreadable conditions stay material for every rate type");
+});
+
+test("TC-RAT-079 R03 dataset validation: unusable metadata or a file whose every record is invalid is refused as a whole", () => {
+  const ok = { SchemaVersion: SCHEMA_VERSION, GeneratedAt: "2026-12-03T09:00:00.000Z", Categories: {}, Sources: [], Offers: [offer()] };
+  assert.equal(validateDataset(ok, T0).ok, true);
+  const bad = (over, why) => { const v = validateDataset({ ...ok, ...over }, T0); assert.equal(v.ok, false, why); return v.problems.join("; "); };
+  assert.match(bad({ GeneratedAt: undefined }, "no generation time"), /GeneratedAt/);
+  assert.match(bad({ GeneratedAt: "2026-12-04T09:00:00.000Z" }, "made tomorrow"), /GeneratedAt in the future/);
+  assert.match(bad({ Categories: [] }, "categories as a list"), /Categories/);
+  assert.match(bad({ Sources: [null] }, "a broken source entry"), /Sources/);
+  assert.match(bad({ Offers: "x" }, "offers not a list"), /Offers is not a list/);
+  assert.match(bad({ Offers: [offer({ Rate: 0 }), offer({ Id: "testbank-b-savings", Rate: -1 })] }, "every record invalid"), /no valid offer record \(2 rejected\)/);
+  assert.match(bad({ SchemaVersion: 3 }, "a newer, unknown schema"), /unsupported schema 3/);
+  const part = validateDataset({ ...ok, Offers: [offer(), offer({ Id: "testbank-b-savings", Rate: 0 })] }, T0);
+  assert.equal(part.ok, true, "one invalid record among valid ones is a partial refresh"); assert.deepEqual(part.rejected.map(r => r.Id), ["testbank-b-savings"]);
+});
+
+test("TC-RAT-080 R03 merging a valid file: a broken record keeps its last-known-good version, a product no longer listed is withdrawn, an empty file replaces nothing", () => {
+  const a = offer({ Id: "testbank-a-savings", VerifiedAt: "2026-12-02T09:00:00.000Z" }), b = offer({ Id: "testbank-b-savings", VerifiedAt: "2026-12-02T09:00:00.000Z" }), c = offer({ Id: "testbank-c-savings" });
+  const file = offers => validateDataset({ SchemaVersion: SCHEMA_VERSION, GeneratedAt: "2026-12-03T09:00:00.000Z", Offers: offers }, T0);
+  const m = mergeOffers([a, b], file([offer({ Id: "testbank-a-savings", Rate: 4.5 }), offer({ Id: "testbank-b-savings", Rate: 0 })]));
+  assert.deepEqual(m.offers.map(o => [o.Id, o.Rate, o.VerifiedAt]), [["testbank-a-savings", 4.5, "2026-12-03T09:00:00.000Z"], ["testbank-b-savings", 4.25, "2026-12-02T09:00:00.000Z"]],
+    "the broken b keeps its previous record with its OLD verification time");
+  assert.deepEqual(m.kept, ["testbank-b-savings"]); assert.equal(m.refused, null);
+  const w = mergeOffers([a, b], file([c])); assert.deepEqual(w.offers.map(o => o.Id), ["testbank-c-savings"], "a and b withdrawn by the collector"); assert.deepEqual(w.kept, []);
+  const e = mergeOffers([a, b], file([])); assert.deepEqual(e.offers, [a, b]); assert.match(e.refused, /no offers/);
+  assert.deepEqual(mergeOffers([], file([])).offers, [], "nothing held, nothing offered: nothing to refuse");
 });

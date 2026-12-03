@@ -88,10 +88,15 @@ test("TC-RAT-028 RATES-001 the client adopts the loan offers delivered in rates.
   assert.deepEqual(Rates.loanOffers("cash"), [], "ranking-only loans never enter a comparison");
 });
 
-test("TC-RAT-029 RATES-007 an offer with no known standard rate is not compared as if the post-promotion rate were exactly zero", () => {
-  const c = Rates.toCompare({ Bank: "B", Name: "N", Rate: 5, MaxAmount: 0, Days: 90 }, 10000); assert.notEqual(c.StandardRate, 0, "RATES-007: StandardRate " + c.StandardRate);
+// Rev: MC-RATES-01 Rev2 – the Volkswagen promotion (rate after the promotion not stated) is no longer compared at all (R02), which is
+// stronger than "compared with an unknown, not zero, rate"; the RATES-007 guarantee for an offer entered by hand stays unchanged.
+test("TC-RAT-029 RATES-007 an offer with no known standard rate is not compared as if the post-promotion rate were exactly zero (Rev: MC-RATES-01 Rev2)", () => {
+  const c = Rates.toCompare({ Bank: "B", Name: "N", Rate: 5, MaxAmount: 0, Days: 90, StandardRate: null }, 10000); assert.notEqual(c.StandardRate, 0, "RATES-007: StandardRate " + c.StandardRate);
+  assert.equal(c.StandardRate, null);
   serve(live); return Rates.refresh(true).then(() => {
-    const vw = Rates.savings.find(o => /Volkswagen/.test(o.Bank)); assert.equal(vw.StandardRate, null); assert.equal(Rates.toCompare(vw, 10000).StandardRate, null);
+    assert.ok(!Rates.savings.some(o => /Volkswagen/.test(o.Bank)), "a promotion whose rate after the promotion is unknown is not compared");
+    const vw = Rates.excluded.find(x => /Volkswagen/.test(x.Bank)); assert.ok(vw.Reasons.includes("missing standard rate after the promotion"), vw.Reasons.join(", "));
+    assert.equal(Rates.data.Offers.find(o => /Volkswagen/.test(o.Bank)).StandardRate, null, "the record itself keeps the unknown as null");
   });
 });
 
@@ -110,10 +115,15 @@ test("TC-RAT-031 RATES-015 loan offers are ranked on one consistent measure (RRS
   assert.deepEqual(Rates.loanOffers("cash").map(o => o.Bank), ["b-bank", "a-bank", "c-bank"], "RATES-015: nominal rate mixed with RRSO");
 });
 
-test("TC-RAT-032 a valid rates.json is adopted: exchange rates, bonds, offers and each offer's own verification time (Rev: MC-RATES-01)", async () => {
+// Rev: MC-RATES-01 Rev2 – of the 3 official savings offers only the Toyota Bank account (variable rate) is comparable; ING OKO Bonus
+// (conditional rate, new-customer and account requirements not stated) and Volkswagen (promotion, rate after it not stated, conditions
+// partly read) have material gaps (R02). All 14 official deposits (fixed rates) stay comparable, with their open points listed.
+test("TC-RAT-032 a valid rates.json is adopted: exchange rates, bonds, offers and each offer's own verification time (Rev: MC-RATES-01 Rev2)", async () => {
   serve(live); await Rates.refresh(true);
   assert.equal(Rates.data.Usd, live.Usd); assert.deepEqual(Rates.data.Bonds, live.Bonds); assert.equal(Rates.data.OfferMeta.GeneratedAt, live.GeneratedAt);
-  assert.equal(Rates.savings.length, of("savings", "official").length); assert.equal(Rates.deposits.length, of("deposit", "official").length);
+  assert.deepEqual(Rates.savings.map(o => o.Bank), ["Toyota Bank"]); assert.equal(Rates.deposits.length, of("deposit", "official").length);
+  assert.deepEqual(Rates.excluded.filter(x => x.Source === "official").map(x => x.Bank).sort(), ["ING Bank Śląski", "Volkswagen Bank"]);
+  assert.ok(Rates.deposits.every(o => o.Caveats.includes("new-customer requirement")), "what the page leaves open is carried to the screen");
   const latest = live.Offers.map(o => o.VerifiedAt).filter(Boolean).sort().at(-1);
   assert.equal(Rates.checked, latest, "the verification time comes from the offers, not from the download");
   assert.ok([...Rates.savings, ...Rates.deposits].every(o => o.Url && o.Current && o.Status === "current"));
@@ -163,4 +173,98 @@ test("TC-RAT-039 offers stored by the previous app version (schema 1) are never 
   core.store.set("mc-rates", JSON.stringify({ Usd: 4, SavingsOffers: [{ Bank: "Old", Name: "n", Rate: 9, MaxAmount: 0, Days: 90 }], OffersChecked: "2026-12-03T08:00:00.000Z" }));
   Rates.data = Object.assign({ Offers: [] }, JSON.parse(core.store.get("mc-rates")));
   assert.deepEqual(Rates.savings, []); assert.equal(Rates.bestOffer(), null); assert.equal(Rates.checked, null);
+});
+
+// ------------------------------------------------------------------------------------------------ MC-RATES-01 Rev2 (independent review R03)
+/** The client after one good refresh with the live fixture: the "previously usable collection". */
+const primed = async () => { serve(live); await Rates.refresh(true); assert.equal(Rates.failed, false); return structuredClone(Rates.data.Offers); };
+const later = (over = {}) => ({ ...structuredClone(live), GeneratedAt: "2026-12-03T11:00:00.000Z", ...over });
+
+test("TC-RAT-081 R03 a file whose every offer record is invalid does not replace the usable offers held", async () => {
+  const held = await primed();
+  serve(later({ Offers: live.Offers.map(o => ({ ...o, Rate: 0 })) })); await Rates.refresh(true);
+  assert.deepEqual(Rates.data.Offers, held, "R03: the stored collection was replaced by an empty one");
+  assert.equal(Rates.failed, true); assert.match(Rates.problem, /no valid offer record/);
+  assert.equal(Rates.deposits.length, 14, "the previous offers are still compared, with their own (older) verification times");
+});
+
+test("TC-RAT-082 R03 an unexpectedly empty file replaces nothing; the market data in it may still be used", async () => {
+  const held = await primed();
+  serve(later({ Offers: [], Usd: 4.1 })); await Rates.refresh(true);
+  assert.deepEqual(Rates.data.Offers, held); assert.equal(Rates.failed, true); assert.match(Rates.problem, /contains no offers/);
+  assert.equal(Rates.data.Usd, 4.1, "the exchange rate in the file is a separate, valid component");
+});
+
+test("TC-RAT-083 R03 a partially invalid file: valid records refresh, a broken record keeps its previous version with its OLD verification time", async () => {
+  await primed();
+  const f = later(), i = f.Offers.findIndex(o => o.Id === "toyota-bank-lokata-plus-deposit-12m"), j = f.Offers.findIndex(o => o.Id === "toyota-bank-lokata-plus-deposit-6m");
+  f.Offers = f.Offers.map(o => o.VerifiedAt ? { ...o, VerifiedAt: "2026-12-03T11:00:00.000Z", RetrievedAt: "2026-12-03T11:00:00.000Z" } : o);
+  f.Offers[i] = { ...f.Offers[i], Rate: -1 }; f.Offers[j] = { ...f.Offers[j], Rate: 4.4 };
+  serve(f); await Rates.refresh(true);
+  const get = id => Rates.data.Offers.find(o => o.Id === id);
+  assert.equal(Rates.failed, false, "a partial refresh is a refresh"); assert.equal(Rates.data.OfferMeta.Rejected, 1); assert.deepEqual(Rates.data.OfferMeta.Kept, ["toyota-bank-lokata-plus-deposit-12m"]);
+  assert.deepEqual([get("toyota-bank-lokata-plus-deposit-12m").Rate, get("toyota-bank-lokata-plus-deposit-12m").VerifiedAt], [live.Offers.find(o => o.Id === "toyota-bank-lokata-plus-deposit-12m").Rate, "2026-12-03T09:16:06.201Z"]);
+  assert.deepEqual([get("toyota-bank-lokata-plus-deposit-6m").Rate, get("toyota-bank-lokata-plus-deposit-6m").VerifiedAt], [4.4, "2026-12-03T11:00:00.000Z"]);
+  assert.equal(Rates.data.Offers.length, live.Offers.length);
+});
+
+test("TC-RAT-084 R03 invalid metadata is refused and never leaves the refresh stuck; a damaged stored time does not block refreshing", async () => {
+  const held = await primed();
+  for (const [over, why] of [[{ GeneratedAt: "soon" }, /GeneratedAt/], [{ GeneratedAt: "2027-01-01T00:00:00.000Z" }, /GeneratedAt in the future/], [{ Sources: "x" }, /Sources/], [{ Categories: [1] }, /Categories/]]) {
+    serve(later(over)); await Rates.refresh(true);
+    assert.deepEqual(Rates.data.Offers, held, JSON.stringify(over)); assert.match(Rates.problem, why); assert.equal(Rates.failed, true); assert.equal(Rates.updating, false);
+  }
+  // a dataset older than the one held (for example an old cached copy) does not roll the offers back
+  serve({ ...structuredClone(live), GeneratedAt: "2026-12-02T09:00:00.000Z", Offers: live.Offers.slice(0, 3) }); await Rates.refresh(true);
+  assert.deepEqual(Rates.data.Offers, held); assert.match(Rates.problem, /older than the offers already on this device/);
+  // an exception inside the refresh: the app is not left "updating" forever and reports the failure
+  globalThis.fetch = async u => { if (String(u).startsWith("rates.json")) return { ok: true, headers: null, json: async () => later() }; throw new Error("closed network"); };
+  await Rates.refresh(true); assert.equal(Rates.updating, false); assert.equal(Rates.failed, true); assert.deepEqual(Rates.data.Offers, held);
+  // a stored "last updated" in the future (damaged storage, changed clock) does not block the hourly refresh
+  Rates.data.Updated = "2099-01-01T00:00:00.000Z"; let asked = 0;
+  globalThis.fetch = async u => { if (String(u).startsWith("rates.json")) { asked++; return new Response(JSON.stringify(later())); } throw new Error("closed network"); };
+  await Rates.refresh(false); assert.equal(asked, 1, "R03: refresh stayed blocked by a future 'Updated'"); assert.equal(Rates.failed, false);
+});
+
+test("TC-RAT-085 R03 a product the new file no longer lists is withdrawn (a legitimate removal, not a failure)", async () => {
+  await primed();
+  const gone = "toyota-bank-lokata-standard-deposit-1m";
+  serve(later({ Offers: live.Offers.filter(o => o.Id !== gone) })); await Rates.refresh(true);
+  assert.equal(Rates.failed, false); assert.equal(Rates.problem, null);
+  assert.ok(!Rates.data.Offers.some(o => o.Id === gone)); assert.equal(Rates.data.Offers.length, live.Offers.length - 1);
+});
+
+test("TC-RAT-086 R03 an unsupported schema (older or newer) is refused whole, and the next good file is adopted normally", async () => {
+  const held = await primed();
+  for (const v of [1, 3]) {
+    serve({ ...later(), SchemaVersion: v }); await Rates.refresh(true);
+    assert.deepEqual(Rates.data.Offers, held); assert.match(Rates.problem, new RegExp("unsupported schema " + v)); assert.equal(Rates.failed, true);
+  }
+  const f = later(); f.Offers = f.Offers.map(o => o.Id === "toyota-bank-lokata-plus-deposit-6m" ? { ...o, Rate: 4.45, VerifiedAt: "2026-12-03T11:00:00.000Z", RetrievedAt: "2026-12-03T11:00:00.000Z" } : o);
+  serve(f); await Rates.refresh(true);
+  assert.equal(Rates.failed, false); assert.equal(Rates.problem, null); assert.equal(Rates.data.OfferMeta.GeneratedAt, "2026-12-03T11:00:00.000Z");
+  assert.equal(Rates.deposits.find(o => o.Id === "toyota-bank-lokata-plus-deposit-6m").Rate, 4.45);
+});
+
+test("TC-RAT-087 market data: exchange rates from NBP do not make the bank offers look refreshed; each component is judged on its own", async () => {
+  const held = await primed(), updated = Rates.data.Updated;
+  globalThis.fetch = async u => { u = String(u);
+    if (u.startsWith("rates.json")) return new Response("{ broken");
+    if (u.includes("/usd/")) return new Response(JSON.stringify({ rates: [{ mid: 3.99, effectiveDate: "2026-12-03" }] }));
+    if (u.includes("/eur/")) return new Response(JSON.stringify({ rates: [{ mid: 4.31, effectiveDate: "2026-12-03" }] }));
+    throw new Error("closed network"); };
+  await Rates.refresh(true);
+  assert.equal(Rates.data.Usd, 3.99); assert.equal(Rates.data.ExchangeDate, "2026-12-03"); assert.equal(Rates.exchangeFailed, false);
+  assert.equal(Rates.failed, true, "the offers were not refreshed, whatever the exchange rates did"); assert.equal(Rates.data.Updated, updated, "'updated' describes the rates file");
+  assert.deepEqual(Rates.data.Offers, held); assert.deepEqual(Rates.data.Bonds, live.Bonds);
+});
+
+test("TC-RAT-089 after an app update, stored offers are judged again by the current rules: records it cannot read, or that are not yet valid, are never shown as current", () => {
+  const ok = structuredClone(live.Offers.find(o => o.Id === "toyota-bank-lokata-plus-deposit-12m"));
+  const unreadable = { ...structuredClone(ok), Id: "toyota-bank-lokata-plus-deposit-24m", Verification: "verified-v3" };   // a value from a later or unknown version
+  const future = { ...structuredClone(ok), Id: "toyota-bank-lokata-plus-deposit-36m", ValidFrom: "2026-12-10" };
+  core.store.set("mc-rates", JSON.stringify({ Usd: 4, Offers: [ok, unreadable, future], OfferMeta: { SchemaVersion: 3, GeneratedAt: "2099-01-01T00:00:00.000Z" } }));
+  Rates.data = Object.assign({ Offers: [] }, JSON.parse(core.store.get("mc-rates")));
+  assert.deepEqual(Rates.deposits.map(o => o.Id), [ok.Id]);
+  assert.deepEqual(Rates.excluded.map(x => [x.Id, x.Status]).sort(), [["toyota-bank-lokata-plus-deposit-24m", "invalid"], ["toyota-bank-lokata-plus-deposit-36m", "not-yet-active"]]);
 });
