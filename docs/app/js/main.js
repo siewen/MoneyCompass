@@ -131,7 +131,9 @@ function buildShell() {
     <div class="page-head"><h1 id="page-title"></h1><button class="btn main small head-import" id="head-import" hidden></button></div>
     <main id="page"></main>
     <div id="backup-bar" class="backup-bar" hidden></div>
+    <div id="update-bar" class="backup-bar" hidden></div>
     <button class="help-fab" data-act="help-menu" title="${esc(T("Help & About"))}">?</button>`;
+  drawUpdateBar();
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => App.go(b.dataset.tab));
   // Pro: drag a page up or down in the side menu to change the order
   if (license.isPro && matchMedia("(hover: hover)").matches) document.querySelectorAll("#tabs [data-tab]").forEach(b => {
@@ -660,6 +662,43 @@ Object.assign(App, {
   moveTab, resetTabs: () => { delete State.data.Settings.TabOrder; save(); buildShell(); },
 });
 
+// ---------- offline support and updates (MC-TECH-01: SW-003, SW-005, SW-009) ----------
+// A new version installs in the background and WAITS: it is used only after "Update now" (or when every MoneyCompass page was closed), and only when no
+// other MoneyCompass tab is open, so no page ever runs modules of two versions. Problems are reported instead of swallowed.
+export const Offline = { state: "starting", reason: "" };   // "starting" | "ready" | "unsupported" | "failed" (registration) | "install-failed" (a new version)
+let updateNotice = null, updating = false;
+function drawUpdateBar() {
+  const el = document.getElementById("update-bar"); if (!el) return;
+  const n = updateNotice; el.hidden = !n;
+  el.innerHTML = n ? `<span>${esc(n.text)}</span>${n.btn ? `<button class="btn main small" data-up>${esc(n.btn)}</button>` : ""}` : "";
+  el.querySelector("[data-up]")?.addEventListener("click", () => n.act());
+}
+const notice = n => { updateNotice = n; drawUpdateBar(); };
+function startOffline() {
+  if (!("serviceWorker" in navigator)) { Offline.state = "unsupported"; return; }
+  const sw = navigator.serviceWorker, hadController = !!sw.controller;
+  const offer = reg => {
+    if (!reg.waiting || !sw.controller) return;               // nothing waiting, or the very first installation (nothing to replace)
+    notice({ text: T("A new version of MoneyCompass is ready. It is used after you update; your data stays as it is."), btn: T("Update now"),
+      act: async () => { await flush(); updating = true; reg.waiting?.postMessage({ type: "mc-activate" }); } });
+  };
+  sw.addEventListener("message", e => {
+    const m = e.data || {};
+    if (m.type === "mc-sw-install-failed") { Offline.state = sw.controller ? "install-failed" : "failed"; Offline.reason = (m.files || []).join(", ");
+      toast(sw.controller ? T("A new version of MoneyCompass could not be downloaded completely, so it was not installed. You keep using this version; it is tried again later.")
+        : T("MoneyCompass could not be prepared for offline use (some files could not be downloaded). It works online; it is tried again on your next visit."), "bad"); }
+    if (m.type === "mc-update-blocked") { updating = false; notice({ text: T("Close the other MoneyCompass tabs or windows first ({0} open), then choose Update now.", Math.max(1, (m.pages || 2) - 1)), btn: T("Update now"), act: updateNotice?.act || (() => {}) }); }
+  });
+  sw.addEventListener("controllerchange", () => {
+    if (updating) { location.reload(); return; }
+    if (hadController) notice({ text: T("MoneyCompass was updated in another tab. Reload this tab to continue with the new version."), btn: T("Reload"), act: async () => { await flush(); location.reload(); } });
+  });
+  sw.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    Offline.state = "ready"; offer(reg);
+    reg.addEventListener("updatefound", () => { const w = reg.installing; w?.addEventListener("statechange", () => { if (w.state === "installed") offer(reg); }); });
+  }).catch(e => { Offline.state = "failed"; Offline.reason = String(e?.message || e); console.warn("MoneyCompass offline support is not available:", Offline.reason); });
+}
+
 /** What loadCurrent() found: an unreadable profile (the recovery dialog opens), a repaired profile list, an unreadable profile elsewhere in storage. */
 function announceLoad() {
   const say = (t, kind = "bad") => setTimeout(() => toast(t, kind), 600);
@@ -671,6 +710,10 @@ function announceLoad() {
     else if (n.code === "index-write-failed") say(T("The repaired list of profiles could not be saved. Your profiles are safe; MoneyCompass will repair the list again next time."));
     else if (n.code === "storage-unavailable") say(T("This browser does not allow MoneyCompass to store data. Save your profile to a file to keep it."));
     else if (n.code === "migrated") say(T("Your data now uses safer storage in this browser ({0} profile(s)). The copy kept by the previous version stays unchanged.", n.count), "good");
+    else if (n.code === "unreadable-numbers") {   // MC-TECH-01 (L-12): stored values that are not numbers are reported, never silently taken as 0
+      const where = [...new Set(n.fields.map(f => T(f.where) + ": " + T(f.field)))].slice(0, 4).join(", ");
+      say(T("{0} stored value(s) of this profile could not be read as numbers ({1}). They count as 0 until you correct them; the original text is kept in the profile.", n.fields.length, where));
+    }
     else if (n.code === "legacy-changed") say(T("An older version of MoneyCompass changed data after the update. Those changes were not applied; they are kept in Recovery copies (Profile & Security)."));
   }
   if (State.recovery) setTimeout(openRecovery, 400);
@@ -723,7 +766,7 @@ async function start() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   Rates.listeners.push(() => { if (!document.querySelector(".popup-back, .dragging")) render(); });
   Rates.refresh();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  startOffline();
   try { navigator.storage?.persist?.(); } catch { /* not supported */ }
   // Closed with the X of the window or tab: a page can't show its own box there, only the browser's
   // "Leave?" question – asked when there are changes that are not in a profile file yet
