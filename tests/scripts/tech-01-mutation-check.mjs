@@ -30,7 +30,7 @@ const MUTANTS = [
     "TC-BRW-142", T.BRW, "damaged backup settings are taken as 'backup off'"],
   ["TMUT-09", "docs/app/js/crypt.js", [[`      if (await sha256(JSON.stringify(rest)) !== m.integrity.value) return { error: "damaged" };`, `      if (false) return { error: "damaged" };`]],
     "TC-BAK-101", T.BAK, "the integrity value of an unprotected backup is not checked (a damaged file is restored)"],
-  ["TMUT-10", "docs/app/js/core.js", [[`    if (n === null) { bad = bad || {}; if (!(k in bad)) bad[k] = e[k]; e[k] = 0; } else e[k] = n;`, `    if (n === null) { e[k] = 0; } else e[k] = n;`]],
+  ["TMUT-10", "docs/app/js/core.js", [[`    if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = NaN; } else e[k] = n;`, `    if (n === null) { e[k] = 0; } else e[k] = n;`]],   // Rev2 adaptation: the anchor follows the Rev2 code (unknown = NaN); same defect
     "TC-STO-102", T.STO, "invalid -> 0: an unreadable stored number silently becomes 0 and its original is lost"],
   ["TMUT-11", "docs/app/js/pages-pro.js", [[`  const transfers = outgoing.filter(ownMove).filter(r => inMain(r) !== null)`, `  const transfers = outgoing.filter(ownMove).filter(r => inMain(r) !== null && r.currency === "PLN")`]],
     "TC-IMP-101", T.IMP, "own transfers in another currency are dropped"],

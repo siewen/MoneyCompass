@@ -4,8 +4,8 @@ import {
   T, State, save, license, LANGS, lang, currentName, initials, picture, setPicture, profiles, switchTo, createProfile, deleteProfile,
   replaceData, normalise, looksLikeProfile, profileProblem, recoveryCopies, recoveryCopyData, readRecoveryCopy, restoreFromCopy, startEmptyProfile, keepScreenData, resolveConflict, deleteRecoveryCopy, storageReady, summary, reset, MODULES, setModule, moduleOn, Calc, Advisor, ChartData, pln, rate, fmtDate,
   parseDate, categoryLabel, monthName, ONE_TIME, store,
-  markFileBase, savingsRateText, convertProfile, plnRate } from "./core.js";
-import { esc, card, heading, hint, row, field, textInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
+  markFileBase, savingsRateText, convertProfile, plnRate, unreadableFields, isMoneyField, correctAmounts, num } from "./core.js";
+import { esc, card, heading, hint, row, field, textInput, numInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
 import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword, fileProtectionProblem, legacyKeyStored } from "./crypt.js";
@@ -147,7 +147,7 @@ function shrinkPicture(file) {
 }
 
 export async function saveProfileFile() {
-  // Saving a profile file is essential data protection and is free for everyone (the file password stays part of Pro)
+  // Saving a profile file is essential data protection and is free for everyone; so is the file password (MC-TECH-01 Rev2, owner decision R02)
   if (State.recovery || !storageReady()) { await alertBox(T("Profile not saved"), T("The data of this profile could not be read, so there is nothing reliable to save. Use \"Recover…\" to restore your data first.")); return false; }
   const locked = fileProtected();
   if (locked && needsFilePassword() && !(await askFilePassword())) return false;   // asked BEFORE anything is marked as saved (cancelled: nothing is written, nothing recorded)
@@ -319,6 +319,29 @@ export function openConflict() {
 }
 App.openConflict = openConflict;
 
+// ================================================================= Amounts that could not be read (MC-TECH-01 Rev2, L-12)
+/** One row per stored amount that is not a number, with its original value. The user types the right amount (0 allowed); fields left empty stay
+ *  unknown. The correction counts only once it is saved: until then nothing changes and the original value stays stored. */
+export function openAmountFix() {
+  const list = unreadableFields(D()).filter(f => isMoneyField(f.field));
+  if (!list.length) { toast(T("All stored amounts of this profile can be read."), "good"); return; }
+  const data = D();
+  const what = f => { const e = f.entry, name = f.where === "Settings" ? "" : String(e.Description || e.Name || e.Bank || e.Category || ""); return [T(f.where), name, e.Date && f.where !== "Settings" ? fmtDate(e.Date) : ""].filter(Boolean).join(" · "); };
+  const shown = v => { const t = typeof v === "string" ? v : JSON.stringify(v) ?? String(v); return t.length > 40 ? t.slice(0, 39) + "…" : t; };
+  const p = popup(`<div class="box-head"><span class="box-icon danger">!</span><h2>${esc(T("Correct amounts that could not be read"))}</h2></div>
+    <p class="popup-text">${esc(T("These stored values are not numbers. Until they are corrected, totals that depend on them are shown as “–”. Type the right amount (0 if it really is zero); a field left empty stays as it is. The original values are kept until the correction is saved."))}</p>
+    <form class="amfix">${list.map((f, i) => field(`${what(f)} – ${T(f.field)} (${T("stored: {0}", shown(f.original))})`, numInput("fix" + i, "", ""))).join("")}</form>
+    <div class="box-buttons"><button class="btn main" data-fx="save">${esc(T("Save corrections"))}</button><button class="btn second" data-fx="cancel">${esc(T("Cancel"))}</button></div>`, { width: 640, cls: "box" });
+  p.el.querySelector('[data-fx="cancel"]').onclick = () => p.close();
+  p.el.querySelector('[data-fx="save"]').onclick = async () => {
+    if (D() !== data) { p.close(); toast(T("The profile changed in the meantime. Open the correction again."), "bad"); return; }
+    const changes = list.map((f, i) => ({ entry: f.entry, field: f.field, value: num(p.el.querySelector(`[name="fix${i}"]`).value) })).filter(c => c.value !== null);
+    if (!changes.length) { toast(T("Type at least one amount."), "bad"); return; }
+    if (await correctAmounts(changes)) { p.close(); toast(T("Saved. {0} amount(s) corrected.", changes.length), "good"); App.refresh(); }
+    else toast(T("The correction could not be saved, so nothing was changed: the original values are still stored. Try again."), "bad");
+  };
+}
+
 // ================================================================= Settings
 
 export function openOptions() {
@@ -391,7 +414,7 @@ export function openOptions() {
         ${fileProtectionProblem() ? `<p class="hint">🔒 ${esc(T("The password check stored in this browser for this profile cannot be read, so protected files and the automatic backup are paused: nothing is written without your password protection. Set the file password again (Change password…) to continue."))}</p>` : ""}${legacyKeyStored() && !needsFilePassword() ? `<p class="hint">⚠️ ${esc(T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."))}</p>` : ""}
         ${needsFilePassword() ? `<p class="hint">${esc(T("Enter the password once after opening MoneyCompass to save protected files and to continue the automatic backup."))}</p><div class="st-btns"><button class="btn main" data-action="file-pw-unlock">${ico("lock")} ${esc(T("Enter password…"))}</button></div>` : ""}
         <div class="st-btns">${fileProtected() ? `<button class="btn second" data-action="file-pw">${esc(T("Change password…"))}</button><button class="btn second" data-action="file-pw-off">${esc(T("Turn off"))}</button>`
-          : `<button class="btn main" data-action="file-pw">${ico("lock")} ${esc(T("Protect with a password…") + (license.isPro ? "" : " 🔒"))}</button>`}</div></div>
+          : `<button class="btn main" data-action="file-pw">${ico("lock")} ${esc(T("Protect with a password…"))}</button>`}</div></div>
       <div class="nw-card st-c st-danger">${hd("shield", T("Reset"))}
         <p class="hint">${esc(T("Delete all or only some of your entries. Your language and other options stay."))}</p>
         <button class="btn second st-wide" data-action="reset-hints">${esc(T("Restore setup guidance"))}</button>
@@ -421,7 +444,7 @@ export function openOptions() {
   el.querySelector('[data-action="reset-hints"]').onclick = () => { resetHints(); const c = el.querySelector('input[name="showhints"]'); if (c) c.checked = true; };
   el.querySelector('input[name="showguide"]').onchange = e => { s.GuideHidden = !e.target.checked; save(); };
   el.querySelector('[data-action="file-pw"]').onclick = async () => {
-    if (!(await requirePro(T("Password for profile files")))) return;
+    // MC-TECH-01 Rev2 (R02, owner decision): password protection of profile files and backups is essential data protection, free for everyone
     const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it."), true);
     if (!pw) return;
     if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return; }
@@ -516,7 +539,7 @@ export function openHelp(guide = false) {
     "Emergency Fund: enter your essential monthly costs to see how much to keep aside.",
     "My Savings: add your bank accounts, cash and other savings with their interest rate. Import the statement of a savings account to see its real rate after tax and fees.",
     "Overview: the Financial Dashboard shows everything together. Press \"Optimize My Savings\" (green button) for the Financial Optimization Center: your top opportunity, a plan with concrete tips and the best accounts.",
-    "Protect your data: set a PIN or fingerprint/face unlock in your profile, and turn on the automatic encrypted backup (Settings). Install MoneyCompass as an app on your phone or computer."];
+    "Protect your data: turn on the automatic backup and set a file password (Settings, free) – only then are your backups encrypted. A PIN or fingerprint/face unlock in your profile locks the screen. Install MoneyCompass as an app on your phone or computer."];
   const tabs = [["Overview", "The Financial Dashboard: income, spending, surplus, savings rate, net worth chart, health overview and your best opportunity. The yellow ± buttons open a detailed window."],
     ["Income", "Income Intelligence: every source of income (salary, side jobs, bonuses) with amount, frequency, currency and payday, gross → net for a salary, stability and trend. Money from bank imports is listed too."],
     ["Expenses", "What you spend, by category and importance level. Import a bank statement, filter and search the outflow history, edit an expense in its own window. Transfers to your own accounts are listed apart and not counted."],
@@ -527,7 +550,7 @@ export function openHelp(guide = false) {
     ["Reports", "Choose the period and what to include, and export to Excel, PDF or Word – with diagrams."]];
   const pro = [["Optimize My Savings", "The Financial Optimization Center: top opportunity, action plan and the best accounts, with current rates from NBP, the Ministry of Finance and bank rankings."], ["Compare Offers", "See which bank offer really pays the most after tax, with offer details and score."],
     ["Smart import", "Current and savings account statements (CSV): one Import button, or drop the file – MoneyCompass recognises which account it is and sorts the payments into categories."], ["Own categories", "Make your own expense categories and importance levels."],
-    ["Security & backups", "PIN, fingerprint/face unlock, automatic lock, an automatic encrypted backup and encrypted profile files."], ["Menu order", "Put the tabs in your own order."],
+    ["Screen lock", "PIN, fingerprint/face unlock and automatic lock. (Backups and the file password that encrypts them are free for everyone.)"], ["Menu order", "Put the tabs in your own order."],
     ["Modules", "Loans & Debts, Budget Plan and Calendar: switch them on in Settings → Modules. Each adds its own tab; savings goals are in the Budget Plan."],
     ["Reports", "Reports as Excel, PDF or Word."], ["Profiles", "Separate data for each person or household."]];
   const navs = [["start", "check", "Getting started"], ["tabs", "book", "The tabs"], ["pro", "star", "MoneyCompass Pro"], ["data", "shield", "Your data & backup"], ["note", "info", "Please note"]];
@@ -535,7 +558,7 @@ export function openHelp(guide = false) {
     start: `<div class="hp-g2">${steps.map((x, i) => `<div class="hp-step"><b>${i + 1}</b><p>${esc(T(x))}</p></div>`).join("")}</div>` + hint(T("Numbers can be typed with a dot or a comma: 1234.50 or 1234,50.")),
     tabs: `<div class="hp-g3">${tabs.map(t => `<div class="hp-tile"><b>${esc(T(t[0]))}</b><span>${esc(T(t[1]))}</span></div>`).join("")}</div>` + hint(T("Loans & Debts, Budget Plan (with savings goals) and Calendar are modules: switch them on in Settings → Modules.")),
     pro: `<p class="hp-p">${esc(T("The free version has all the basics. A license key unlocks:"))}</p><div class="hp-g3">${pro.map(x => `<div class="hp-tile"><b>${esc(T(x[0]))}</b><span>${esc(T(x[1]))}</span></div>`).join("")}</div>` + hint(T("To unlock: click your name → Profile & license, paste your key under Activation and press Activate.")),
-    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet."))}</span><small>${esc(T("Clearing your browser data deletes your entries. Turn on the automatic encrypted backup (Settings) or save your profile (click your name → Profile). Both, and loading a profile, are free."))}</small></div></div>`,
+    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet."))}</span><small>${esc(T("Clearing your browser data deletes your entries. Turn on the automatic backup (Settings) or save your profile (click your name → Profile). Set a file password (Settings) so that these files are encrypted; without one they are readable by anyone who opens them. All of this, and loading a profile, is free."))}</small></div></div>`,
     note: `<div class="hp-tile big"><b>${esc(T("Please note"))}</b><span>${esc(T("MoneyCompass helps you keep an overview. All results are estimates based on what you enter. They are not financial, investment or tax advice. Interest rates and offers change - always check the bank's own terms."))}</span><small>${esc(T("© {0} MoneyCompass. All rights reserved.", new Date().getFullYear()))}</small><span><a href="../privacy.html#${lang()}" target="_blank">${esc(T("Privacy policy"))}</a> · <a href="../terms.html#${lang()}" target="_blank">${esc(T("Terms of use"))}</a></span></div>`
   };
   const p = popup(`<div class="nw-hd"><span class="nw-hi">${ico("book")}</span><div><h2>${esc(T("Help"))}</h2><p class="nw-sub">${esc(T("Everything you need to get started and get the most from MoneyCompass."))}</p></div><button class="nw-x" data-close aria-label="Close">✕</button></div>

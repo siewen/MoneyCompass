@@ -5,7 +5,7 @@ import {
   T, State, save, Calc, Advisor, ChartData, COLORS, pln, rate, amount, num, plain, fmtDate, parseDate, isoDate, inputDate,
   today, addDays, addMonths, monthStart, monthName, monthsCount, uuid, categories, findCategory, categoryLabel, categoryIcon,
   addCategory, removeCategory, updateCategory, ICON_CHOICES, OTHER, license, moduleOn, FREQUENCIES, ONE_TIME, RECEIVED, LOAN_CATEGORY, netFromGross, loanPlan, currentRate, duePromos, freqLabel, customFrequency, parseCustom, repeatingExpenses, setReceivedRepeat, receivedRepeatOn, setRepeat, seriesKey, toBin, restoreFromBin, binLabel,
-  matchKey, lang, learnCategory, similarExpenses, setCategory, goalSaved, savingsRateText, mainCur, currentName } from "./core.js";
+  matchKey, lang, learnCategory, similarExpenses, setCategory, goalSaved, savingsRateText, mainCur, currentName, amountsKnown, UNKNOWN_SHOWN } from "./core.js";
 import { pageHead, band, si, IC, ring } from "./page-head.js";
 const LOC = () => ({ en: "en-GB", pl: "pl-PL" })[lang()] || "en-GB";
 import { emergencyDash, iconizeCards, dcard, PM, hico } from "./dash.js";
@@ -204,7 +204,7 @@ export const Overview = {
     const wealth = Math.round(40 * Math.min(1, emF) + 30 * Math.min(1, Math.max(0, svRate) / 0.2) + 30 * (debt <= 0 ? 1 : income > 0 ? Math.max(0, 1 - debt / (income * 12)) : 0));
     const wl = wealth >= 80 ? T("Excellent") : wealth >= 60 ? T("Good") : wealth >= 40 ? T("Fair") : T("Needs attention");
     const mv0 = moves(d)[0];
-    const asm = assess({ has: income > 0 || spending > 0 || p.total > 0 || debt > 0, income, spending, left, both, svRate, emF, target, safe: p.safe, total: p.total, covered, debt, essential: essentialMonth, months: avg.monthsUsed, ...collectExtras(dAll),
+    const asm = assess({ incomplete: !amountsKnown(dAll), has: income > 0 || spending > 0 || p.total > 0 || debt > 0, income, spending, left, both, svRate, emF, target, safe: p.safe, total: p.total, covered, debt, essential: essentialMonth, months: avg.monthsUsed, ...collectExtras(dAll),
       loans: loansAll.map(l => ({ name: l.Name, rate: +l.RatePercent || 0, pay: +l.MonthlyPayment || 0, rem: l.Remaining })), wealth, mv: mv0 ? { gain: mv0.gain, bank: mv0.o.Bank, moved: mv0.moved } : null });
     const assessBand = assessmentHtml(asm, wealth, wl), pairBand = assessmentHtml(asm, wealth, wl, "pair");
     const kp = (l, v, ic2, cls, dl) => { const mainK = cls.includes("main"); const g = goAttr(l); return `<div class="kpi static${g ? " clk" : ""}${mainK ? " kpi-main" : ""}"${g}><span class="kpi-ic ${cls.replace(" main", "").replace(" neg", "")}">${si(IC[ic2])}</span><span class="kpi-t"><span class="kpi-l">${esc(l)}</span><b${cls.includes("neg") ? ' class="bad"' : ""}>${v}</b>${dl || ""}</span></div>`; };
@@ -247,7 +247,7 @@ export const Overview = {
       <button class="sv-btn ovo-btn${potY > 0 ? "" : " ghost"}" data-action="optimize">${esc(potY > 0 ? T("View Opportunity") : T("Open Optimization Center"))} →</button></div>`;
     const bestO = Rates.bestOffer();
     const cmpCard = `<div class="nw-card dz ovc"><div class="ni-fh"><span class="rp-si i-res">${si(IC.bank, 24)}</span><h3>${esc(T("Compare Offers"))}</h3><button class="pm-btn" data-action="ov-cmp" title="${esc(T("Your saved offers"))}">±</button></div><div class="ovb-r"><div><small>${esc(T("Highest Verified Rate"))}</small><b class="ovh-big">${bestO ? esc(rate2(bestO.Rate)) + " p.a." : "–"}</b>${bestO ? `<small>${esc(bestO.Bank)} · ${esc(T("Verified {0}", fmtDate(String(bestO.VerifiedAt).slice(0, 10))))}${bestO.Caveats?.length ? " · " + esc(T("check the conditions on the bank's page")) : ""}</small>` : `<small>${esc(T("No current verified offers"))}</small>`}</div></div><button class="sv-btn ghost ovb-b" data-go="savings">${esc(T("Compare Now"))} →</button></div>`;
-    const savCard = `<div class="nw-card dz ovc"><div class="ni-fh"><span class="rp-si i-res">${si(IC.pig, 24)}</span><h3>${esc(T("Your Savings"))}</h3><button class="pm-btn" data-action="ov-sav" title="${esc(T("Details"))}">±</button></div>${hold.length ? `<div class="ovb-hold">${hold.slice(0, 3).map(h => `<div><span>${esc(h.label)}</span><b>${Math.round(h.value / Math.max(1, p.total) * 100)}%</b></div>`).join("")}</div>` : `<p class="hint">${esc(T("No savings added yet."))}</p>`}</div>`;
+    const savCard = `<div class="nw-card dz ovc"><div class="ni-fh"><span class="rp-si i-res">${si(IC.pig, 24)}</span><h3>${esc(T("Your Savings"))}</h3><button class="pm-btn" data-action="ov-sav" title="${esc(T("Details"))}">±</button></div>${hold.length ? `<div class="ovb-hold">${hold.slice(0, 3).map(h => `<div><span>${esc(h.label)}</span><b>${Number.isFinite(p.total) ? Math.round(h.value / Math.max(1, p.total) * 100) + "%" : "–"}</b></div>`).join("")}</div>` : `<p class="hint">${esc(T("No savings added yet."))}</p>`}</div>`;
     const riskPct = p.total > 0 ? p.risky / p.total : 0, risk = riskPct < .1 ? T("Low") : riskPct < .3 ? T("Medium") : T("High");
     el.innerHTML = `<div class="ni-page">${head.replace("@@OPT@@", optBand)}${warn}${health}${pairBand}<div class="ovr2">${incExp}${catCard}</div><div class="ovr2e">${cmpCard}${savCard}</div></div>`;
     el.querySelector("[data-ovr]")?.addEventListener("change", e => { ovRange = +e.target.value; App.refresh(); });
@@ -353,10 +353,11 @@ export function shortDataWarning(d) {
   const c = Calc.coverage(d);
   return c.months.length && c.short ? `<p class="hint warn">⚠ ${esc(T("Only {0} days of data – the amounts per month are a rough estimate.", c.days))}</p>` : "";
 }
-const fmtNum = v => (Math.round(v * 10) / 10).toString().replace(".", ",");
+const fmtNum = v => Number.isFinite(v) ? (Math.round(v * 10) / 10).toString().replace(".", ",") : "–";   // Rev2 (L-12): an unknown number is "–"
 const fmtMonthKey = k => monthName(new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1));
 /** Remembers the total of your savings once a month, to show whether it grows. */
 function recordSavings(d, total) {
+  if (!Number.isFinite(total) || !amountsKnown(d)) return;   // MC-TECH-01 Rev2 (L-12): nothing is recorded from unknown amounts
   const now = today(), key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const h = d.Settings.SavingsHistory || (d.Settings.SavingsHistory = {});
   const dh = d.Settings.DebtHistory || (d.Settings.DebtHistory = {}), debtNow = Math.round(d.Loans.filter(l => l.Remaining > 0).reduce((a, l) => a + loanPlan(l).remainingNow, 0));
@@ -1129,12 +1130,15 @@ export const Emergency = {
     };
     const bindManage = root => {
       const form = root.querySelector("#em");
-      const apply = () => {
+      const apply = ev => {
         const v = values(form);
+        // MC-TECH-01 Rev2 (L-12): a field still showing "?" (a stored amount that could not be read) keeps its unknown value; it is never saved as 0
+        // because ANOTHER field of this form changed. It changes only when a number is typed into it.
+        const kept = (text, old, f) => String(text).trim() === UNKNOWN_SHOWN ? old : f(text);
         // MC-CALC-01: negative costs or buffer are not saved (they would lower the emergency fund target)
         if ([v.monthly, v.yearly, v.buffer].some(x => num(x) < 0)) { toast(T("Amounts and the buffer cannot be negative."), "bad"); return; }
-        s.MonthlyEssentials = num(v.monthly) || 0; s.YearlyCosts = num(v.yearly) || 0;
-        s.EmergencyMonths = +v.months; s.BufferPercent = num(v.buffer) ?? 0;
+        s.MonthlyEssentials = kept(v.monthly, s.MonthlyEssentials, t => num(t) || 0); s.YearlyCosts = kept(v.yearly, s.YearlyCosts, t => num(t) || 0);
+        s.EmergencyMonths = Number.isNaN(s.EmergencyMonths) && ev?.target?.name !== "months" ? s.EmergencyMonths : +v.months; s.BufferPercent = kept(v.buffer, s.BufferPercent, t => num(t) ?? 0);
         save(); App.refresh();
       };
       form.querySelectorAll("input,select").forEach(i => i.addEventListener("change", apply));
@@ -1284,7 +1288,8 @@ export const Portfolio = {
     fx.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
       const v = values(fx);
       s.AutoExchangeRates = v.auto;
-      s.UsdToPln = num(v.usd) || 0; s.EurToPln = num(v.eur) || 0;
+      const kept = (text, old) => String(text).trim() === UNKNOWN_SHOWN ? old : num(text) || 0;   // Rev2 (L-12): "?" keeps an unknown rate unknown
+      s.UsdToPln = kept(v.usd, s.UsdToPln); s.EurToPln = kept(v.eur, s.EurToPln);
       if (s.AutoExchangeRates) Rates.applyExchange();
       save(); App.refresh();
     }));

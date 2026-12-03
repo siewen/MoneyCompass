@@ -51,9 +51,13 @@ test("TC-BRW-041 DATA-005 / DATA-016 a free user restores a backup file through 
   await a.context.close();
 });
 
-test("TC-BRW-042 DATA-005 unrelated Pro features stay Pro: file password, PIN and extra profiles still show the Pro prompt for a free user", async ({ browser, server }) => {
+// MC-TECH-01 Rev2 adaptation (R02, owner decision of Rev2 superseding "file password = Pro"): the file password is free, so a free user gets the password
+// box, not the Pro prompt; the PIN and extra profiles keep their Pro gate (unchanged assertions). The free password itself is verified in TC-BRW-160…162.
+test("TC-BRW-042 DATA-005 unrelated Pro features stay Pro: PIN and extra profiles still show the Pro prompt for a free user (the file password is free since Rev2)", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a; const prompt = () => proPrompt(page);
-  await openSettings(page); await page.locator('[data-action="file-pw"]').click(); await expect(prompt()).toBeVisible(); await page.getByRole("button", { name: "Not now" }).click(); await expect(prompt()).toHaveCount(0);
+  await openSettings(page); await page.locator('[data-action="file-pw"]').click();
+  const pwBox = page.locator(".popup-back.open").filter({ has: page.locator('[name="pw2"]') }).last(); await expect(pwBox).toBeVisible(); expect(await prompt().count(), "no Pro prompt for the file password").toBe(0);
+  await pwBox.locator("[data-close]").last().click(); await expect(pwBox).toHaveCount(0);
   await page.evaluate(async () => (await import("/app/js/dialogs.js")).openProfile()); await page.waitForSelector('[data-action="pin"]');
   await page.locator('[data-action="pin"]').click(); await expect(prompt()).toBeVisible(); await page.getByRole("button", { name: "Not now" }).click(); await expect(prompt()).toHaveCount(0);
   await a.context.close();

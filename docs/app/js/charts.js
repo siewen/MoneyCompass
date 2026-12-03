@@ -1,5 +1,10 @@
 // Small SVG charts: horizontal bars, donut, monthly bars, progress bar.
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+import { T } from "./core.js";
+// MC-TECH-01 Rev2 (L-12): a value that is unknown (NaN: it depends on a stored amount that could not be read) is never drawn as a position; the
+// chart is replaced by a short note. (null stays "no data", as before.)
+export const unknownIn = vals => vals.some(v => typeof v === "number" && Number.isNaN(v));
+export const notAvailable = () => `<p class="hint chart-na">${esc(T("Not available until the amounts that could not be read are corrected."))}</p>`;
 
 export function hbars(items) {
   const max = Math.max(1, ...items.map(i => i.value));
@@ -38,6 +43,7 @@ export function legend(rows) {
 }
 
 export function monthBars(months, fmtAxis, fmtValue, names) {
+  if (unknownIn(months.flatMap(m => [m.income, m.expenses]))) return notAvailable();
   const w = 560, h = 220, left = 44, bottom = 26, top = 10;
   const max = Math.max(1, ...months.flatMap(m => [m.income, m.expenses]));
   const nice = niceMax(max);
@@ -74,6 +80,7 @@ export function progress(fraction, color, title = "") {
 /** Smooth wave lines over the months, one per series, with a soft colour under each line.
  *  series: [{ key, label, color (CSS colour or var), values: [] }]; labels: month names; hidden: Set of keys to leave out. */
 export function waveChart(labels, series, fmtAxis, fmtValue, hidden = new Set()) {
+  if (unknownIn(series.flatMap(s => s.values))) return notAvailable();
   const w = 600, h = 240, left = 46, right = 10, top = 14, bottom = 28;
   const shown = series.filter(s => !hidden.has(s.key));
   const all = shown.flatMap(s => s.values).filter(v => v !== null && v !== undefined);   // null = no data that month
@@ -113,6 +120,7 @@ export function waveChart(labels, series, fmtAxis, fmtValue, hidden = new Set())
  *  Monthly movements (flows: same shape, amounts ≥ 0) use their own scale on the right, so small fees stay visible next to a big balance.
  *  hidden: Set of keys to leave out. future: index of the first forecast month (or labels.length). */
 export function savingsChart(labels, lines, flows, fmtAxis, fmtValue, hidden = new Set(), future = labels.length, w = 1000, h1 = 250) {
+  if (unknownIn([...lines, ...flows].flatMap(s => s.values))) return notAvailable();
   // Series marked left: true (big amounts like credits and debits) share the balance scale; the rest (interest, fees) use the right scale
   const L = [...lines, ...flows.filter(s => s.left)].filter(s => !hidden.has(s.key)), F = flows.filter(s => !s.left && !hidden.has(s.key));
   const left = 52, right = F.length ? 52 : 34, top = 14, bottom = 30, h = top + h1 + bottom;

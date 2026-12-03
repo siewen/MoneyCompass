@@ -65,6 +65,6 @@ export function band(title, icon, figs, cls = "", extra = "") {
 
 /** Progress ring: pct 0-100, big text inside, small text under it. */
 export const ring = (pct, big, small = "", size = 150, col = "#2EDC9A") => {
-  const r = 52, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, pct));
+  const r = 52, c = 2 * Math.PI * r, p = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;   // Rev2 (L-12): unknown → empty ring
   return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 120 120" width="${size}" height="${size}"><circle cx="60" cy="60" r="${r}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="11"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)" style="filter:drop-shadow(0 0 6px ${col})"/></svg><div class="ring-t"><b style="font-size:${Math.round(size * 0.2)}px">${big}</b><small>${small}</small></div></div>`;
 };

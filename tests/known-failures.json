@@ -442,10 +442,27 @@
     "TC-STO-103",
     "TC-STO-104",
     "TC-STO-105",
-    "TC-STO-106"
+    "TC-STO-106",
+    "TC-STO-107",
+    "TC-STO-108",
+    "TC-STO-109",
+    "TC-STO-110",
+    "TC-STO-111",
+    "TC-STO-112",
+    "TC-STO-113",
+    "TC-STO-114",
+    "TC-STO-115",
+    "TC-STO-116",
+    "TC-STO-117",
+    "TC-STO-118",
+    "TC-STO-119",
+    "TC-STO-120",
+    "TC-BRW-150",
+    "TC-BRW-151",
+    "TC-BRW-152"
    ],
-   "by": "MC-TECH-01",
-   "note": "an unreadable stored number keeps its original text (Unreadable) and is named to the user instead of silently becoming 0; a genuine 0 stays 0"
+   "by": "MC-TECH-01 Rev2",
+   "note": "an unreadable stored amount is UNKNOWN (never a committed 0): stored as null next to its original text, dependent totals, assessment and score are unavailable, and the correction (also to a genuine 0) clears the record only after a successful save (Rev1 kept 0 + record; TC-STO-102/105 adapted)"
   },
   "L-15": {
    "tests": [

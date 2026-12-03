@@ -477,7 +477,8 @@ test("TC-REC-035 DATA-005 essential backup code paths carry no licence check", a
   assert.deepEqual(gates, ['requirePro(T("More profiles"))'], "restoring into the profile is free; only adding a SECOND profile keeps its existing Pro gate");
   assert.ok(!/requirePro/.test(body("el.querySelector('[data-action=\"bk-on\"]')", "el.querySelector('[data-action=\"bk-off\"]')")), "choosing the backup file must be free");
   // unrelated Pro features keep their gates
-  assert.ok(/requirePro\(T\("Password for profile files"\)\)/.test(dlg), "the file password stays Pro");
+  // MC-TECH-01 Rev2 adaptation (R02, owner decision superseding "file password = Pro"): the file password is free now – asserted as NOT gated
+  assert.ok(!/requirePro\(T\("Password for profile files"\)\)/.test(dlg), "the file password is free (Rev2)");
   assert.ok(/requirePro\(T\("PIN"\)\)/.test(dlg), "the PIN stays Pro");
   assert.ok(/requirePro\(T\("More profiles"\)\)/.test(dlg), "more than one profile stays Pro");
 });

@@ -87,12 +87,23 @@ function dropProtoKeys(v) {
 // no total turns into NaN. Only these money and rate fields are touched (an Id that looks like a number stays text).
 const NUMERIC = new Set(["Amount", "Rate", "RatePercent", "Remaining", "MonthlyPayment", "MonthlyLimit", "Target", "TargetAmount", "Saved", "SavedAmount", "Balance",
   "Price", "Quantity", "Units", "Fee", "StandardRate", "MaxAmount", "MinAmount", "Principal", "Interest", "Value", "Cost", "Original"]);
-// MC-TECH-01 (L-12): a stored value that is NOT a number (unreadable text, true/false, a list or object, "Infinity") is no longer turned into 0 and
-// forgotten. The field still counts as 0 (so no total becomes NaN), but the ORIGINAL value is kept, unchanged, in the entry's "Unreadable" record
-// ({ <field>: <original> }), it is saved with the profile, and the app reports it (unreadableFields). A genuine 0 has no such record. An empty text ("")
-// counts as an empty optional field (0), as before; a missing (undefined) or null field is left as it is. Once the field holds a valid number other
-// than 0 again (the user corrected it), the record of that field is dropped.
+// MC-TECH-01 (L-12) and Rev2: a stored amount that is NOT a number (unreadable text, true/false, a list or object, "Infinity") is UNKNOWN. It is
+// neither turned into 0 nor forgotten:
+//  * the ORIGINAL value is kept, unchanged, in the entry's "Unreadable" record ({ <field>: <original> }) and saved with the profile;
+//  * in memory the field holds NaN ("unknown"), so every total that depends on it is unknown as well and is shown as "–" (pln(), savingsRateText())
+//    instead of a complete-looking figure: an unreadable expense can never make "left over" larger, an unreadable income never gives a savings rate.
+//    Saved, the field is written as null (JSON has no NaN) next to its record; profiles of MC-TECH-01 Rev1 stored 0 there: both mean "still unknown";
+//  * it stays unknown until the user enters a number for it (a form shows "?" in the field and saves nothing until a number is typed, or
+//    "Correct amounts"). Only a saved number clears the record (profileJSON below drops it when the value is a number), so a correction to a genuine
+//    0 is possible and is told apart from an unreadable value; a save that fails leaves the stored original and its record as they were.
+// A genuine 0 has no record. An empty text ("") counts as an empty optional field (0), as before; a missing (undefined) or null field without a record
+// is left as it is (missing optional information).
 export const UNREADABLE = "Unreadable";
+// The money settings follow the same rule; other number settings (help button position, exports used) keep the MC-TECH-01 rule (0, record kept).
+const MONEY_SETTINGS = new Set(["MonthlyEssentials", "YearlyCosts", "EmergencyMonths", "BufferPercent", "UsdToPln", "EurToPln"]);
+const isMoney = k => NUMERIC.has(k) || MONEY_SETTINGS.has(k);
+const recordOf = e => e && e[UNREADABLE] && typeof e[UNREADABLE] === "object" && !Array.isArray(e[UNREADABLE]) ? e[UNREADABLE] : null;
+const finite = v => typeof v === "number" && Number.isFinite(v);
 /** The number a stored value stands for, or null when it is not a number at all. */
 function readNumberValue(v) {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -100,24 +111,59 @@ function readNumberValue(v) {
   return null;
 }
 function toNumber(v) { const n = readNumberValue(v); return n === null ? 0 : n; }
+/** A field recorded as unreadable earlier: a stored number other than 0 is the user's correction (record dropped); null (Rev2) or 0 (Rev1) or anything
+ *  unreadable means it is still unknown (NaN). True when it is still unknown. */
+function stillUnknown(e, k, bad) {
+  const n = e[k] === null || e[k] === undefined ? null : readNumberValue(e[k]);
+  if (n !== null && n !== 0) { e[k] = n; delete bad[k]; return false; }
+  e[k] = NaN; return true;
+}
 function numericFields(e) {
   if (!e || typeof e !== "object") return;
-  let bad = e[UNREADABLE] && typeof e[UNREADABLE] === "object" && !Array.isArray(e[UNREADABLE]) ? e[UNREADABLE] : null;
+  let bad = recordOf(e);
   if (e[UNREADABLE] !== undefined && !bad) delete e[UNREADABLE];                  // not a record of ours: dropped (it never carries amounts)
+  if (bad) for (const k of Object.keys(bad)) if (!NUMERIC.has(k)) delete bad[k]; else stillUnknown(e, k, bad);
   for (const k of Object.keys(e)) {
-    if (!NUMERIC.has(k) || e[k] === null || e[k] === undefined || (typeof e[k] === "number" && Number.isFinite(e[k]))) continue;
+    if (!NUMERIC.has(k) || (bad && k in bad) || e[k] === null || e[k] === undefined || finite(e[k])) continue;
     const n = readNumberValue(e[k]);
-    if (n === null) { bad = bad || {}; if (!(k in bad)) bad[k] = e[k]; e[k] = 0; } else e[k] = n;
+    if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = NaN; } else e[k] = n;
   }
-  if (bad) for (const k of Object.keys(bad)) if (!(NUMERIC.has(k) && e[k] === 0)) delete bad[k];   // corrected since (or not an amount field)
   if (bad && Object.keys(bad).length) e[UNREADABLE] = bad; else delete e[UNREADABLE];
 }
-/** Every stored value of a profile that could not be read as a number: [{ where: "Expenses" | "Settings", id, field, original }]. */
+/** JSON.stringify replacer: a record of a money field that holds a number again (corrected, also to 0) is not written; the rest is written as it is. */
+function settled(key, value) {
+  if (key !== UNREADABLE || !recordOf({ [UNREADABLE]: value }) || !this || typeof this !== "object") return value;
+  const keep = {};
+  for (const [f, o] of Object.entries(value)) if (!(isMoney(f) && finite(this[f]))) keep[f] = o;
+  return Object.keys(keep).length ? keep : undefined;
+}
+/** The text of a profile as it is stored and written to files: an unknown amount as null next to its record, a corrected one without it. */
+export const profileJSON = (d, space) => JSON.stringify(d, settled, space);
+/** Every stored amount of a profile that is still unknown (could not be read, not corrected yet): [{ where: "Expenses" | "Settings", id, field, original,
+ *  entry }] (entry: the object holding the field). The other number settings are listed while their record exists (MC-TECH-01 rule). */
 export function unreadableFields(d) {
   const out = [];
-  for (const k of COLLECTIONS) for (const e of Array.isArray(d?.[k]) ? d[k] : []) for (const [field, original] of Object.entries(e?.[UNREADABLE] || {})) out.push({ where: k, id: e.Id ?? "", field, original });
-  for (const [field, original] of Object.entries(d?.Settings?.[UNREADABLE] || {})) out.push({ where: "Settings", id: "", field, original });
+  for (const k of COLLECTIONS) for (const e of Array.isArray(d?.[k]) ? d[k] : []) for (const [field, original] of Object.entries(recordOf(e) || {})) if (!finite(e[field])) out.push({ where: k, id: e.Id ?? "", field, original, entry: e });
+  const s = d?.Settings;
+  for (const [field, original] of Object.entries(recordOf(s) || {})) if (!MONEY_SETTINGS.has(field) || !finite(s[field])) out.push({ where: "Settings", id: "", field, original, entry: s });
   return out;
+}
+export const isMoneyField = isMoney;
+/** True when every stored amount of the profile is known (totals are complete). */
+export const amountsKnown = (d = State.data) => !unreadableFields(d).some(f => isMoney(f.field));
+/**
+ * MC-TECH-01 Rev2 (L-12): the user's explicit corrections of unknown amounts, [{ entry, field, value }] (entry/field from unreadableFields of the open
+ * profile; value a finite number, 0 included). Applied together and saved; true only once the save COMMITTED (then the stored record is gone). When the
+ * save does not commit, the fields are unknown again in this window, so what is shown matches what is stored: the original value and its record.
+ */
+export async function correctAmounts(changes) {
+  const open = unreadableFields(State.data);
+  const ok = Array.isArray(changes) && changes.length > 0 && changes.every(c => finite(c?.value) && Math.abs(c.value) <= NUM_LIMIT && open.some(f => f.entry === c.entry && f.field === c.field && isMoney(f.field)));
+  if (!ok || !writable()) return false;
+  for (const c of changes) c.entry[c.field] = c.value;
+  if (await save()) return true;
+  for (const c of changes) if (c.entry[c.field] === c.value) c.entry[c.field] = NaN;   // not stored: still unknown (unless changed again meanwhile)
+  return false;
 }
 export function normalise(d) {
   const base = newData();
@@ -127,11 +173,15 @@ export function normalise(d) {
     else for (const e of out[k]) numericFields(e);
   out.Settings = Object.assign(newSettings(), out.Settings || {});
   const defaults = newSettings(), sb = out.Settings[UNREADABLE] && typeof out.Settings[UNREADABLE] === "object" && !Array.isArray(out.Settings[UNREADABLE]) ? out.Settings[UNREADABLE] : {};
-  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number" && !(typeof out.Settings[k] === "number" && Number.isFinite(out.Settings[k]))) {
-    const n = readNumberValue(out.Settings[k]);
-    if (n === null) { if (!(k in sb)) sb[k] = out.Settings[k]; out.Settings[k] = 0; } else out.Settings[k] = n;   // L-12: kept and reported, as for entries
+  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number") {
+    if (MONEY_SETTINGS.has(k) && k in sb) { stillUnknown(out.Settings, k, sb); continue; }   // Rev2: still unknown, or corrected since
+    const v = out.Settings[k];
+    if (finite(v)) continue;
+    if (v === null || v === undefined) { out.Settings[k] = defaults[k]; continue; }             // missing: the default, not "unreadable"
+    const n = readNumberValue(v);
+    if (n === null) { if (!(k in sb)) sb[k] = v; out.Settings[k] = MONEY_SETTINGS.has(k) ? NaN : 0; } else out.Settings[k] = n;   // L-12: kept and reported, as for entries
   }
-  for (const k of Object.keys(sb)) if (!(typeof defaults[k] === "number" && out.Settings[k] === 0)) delete sb[k];
+  for (const k of Object.keys(sb)) if (!(typeof defaults[k] === "number" && (MONEY_SETTINGS.has(k) || out.Settings[k] === 0))) delete sb[k];
   if (Object.keys(sb).length) out.Settings[UNREADABLE] = sb; else delete out.Settings[UNREADABLE];
   if (!Array.isArray(out.Settings.Modules)) out.Settings.Modules = [];
   // Savings goals are now part of the Budget plan: whoever used goals gets the Budget plan ("goals" is kept so that older profile files stay compatible)
@@ -207,8 +257,8 @@ export function saveStatus() {
   return dirty ? "unsaved" : "saved";
 }
 const status = () => say("mc-save-state", saveStatus());
-const snapshot = () => { screenBase = State.id ? JSON.stringify(State.data) : ""; };
-export const hasUnsavedChanges = () => dirty || saving > 0 || (!!State.id && storageReady() && JSON.stringify(State.data) !== screenBase);
+const snapshot = () => { screenBase = State.id ? profileJSON(State.data) : ""; };
+export const hasUnsavedChanges = () => dirty || saving > 0 || (!!State.id && storageReady() && profileJSON(State.data) !== screenBase);
 export const lastSaveFailed = () => saveFailed;
 
 const record = (id, r, text) => ({ id, rev: r, text, savedAt: new Date().toISOString() });
@@ -427,7 +477,7 @@ async function openAnother(gone, announce = true) {
   let next = (State.list.find(p => p.id !== gone && !p.broken) || State.list.find(p => p.id !== gone))?.id;
   if (!next) {
     next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
-    const n = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, JSON.stringify(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+    const n = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, profileJSON(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
     if (!n.ok) { failStorage(n.reason || "error"); return false; }
     await refreshList();
   } else await setActive(next);
@@ -491,7 +541,7 @@ async function commit(id, announce) {
   if (!dirty) return !saveFailed;                                    // an earlier commit already took these changes
   if (State.id !== id || !writable()) return false;
   noteHoldingAmounts();
-  const text = JSON.stringify(State.data), base = baseText, baseRev = rev;
+  const text = profileJSON(State.data), base = baseText, baseRev = rev;
   dirty = false; saving++; status();
   const r = await run(["profiles", "recovery"], "readwrite", t => {
     const P = t.objectStore("profiles"); let out = null;
@@ -515,7 +565,7 @@ async function commit(id, announce) {
   const v = r.ok ? r.value : null;
   if (v?.ok) {
     if (State.id === id) {
-      const now = v.adopted ? JSON.stringify(State.data) : null;
+      const now = v.adopted ? profileJSON(State.data) : null;
       if (v.adopted && now !== v.sent) {                             // the stored version changed AND something was typed here meanwhile: a conflict, never combined
         const k = copyRecord(id, "conflict", now, "unresolved");      // what was typed meanwhile is kept before the user decides
         const kept = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); });
@@ -559,7 +609,7 @@ export async function resolveConflict(choice) {
     if (c.deleted && !profileExists(id)) return (await openAnother(id, false)) !== false;   // the other window deleted it: continue with another profile
     await openProfile(id); return true;
   }
-  const text = JSON.stringify(State.data);
+  const text = profileJSON(State.data);
   const r = await run(["profiles", "recovery"], "readwrite", t => {
     const P = t.objectStore("profiles"), R = t.objectStore("recovery"); let out = false;
     const g = P.get(id);
@@ -586,6 +636,7 @@ function noteHoldingAmounts() {
   for (const h of d.Holdings) {
     const hs = Array.isArray(h.History) ? h.History : (h.History = []);
     const last = hs[hs.length - 1];
+    if (!Number.isFinite(h.Amount)) continue;                         // MC-TECH-01 Rev2 (L-12): an unknown amount is not part of the history
     if (last && last.Amount === h.Amount) continue;
     if (last && last.Date === day) last.Amount = h.Amount; else hs.push({ Date: day, Amount: h.Amount });
     if (hs.length > 400) hs.splice(0, hs.length - 400);
@@ -594,7 +645,7 @@ function noteHoldingAmounts() {
 
 // Changes since the profile was opened or last saved as a file (layout and settings don't count):
 // used to ask before the window is closed with the X
-const fingerprint = () => { const { Settings, ...rest } = State.data; return State.id + JSON.stringify(rest); };
+const fingerprint = () => { const { Settings, ...rest } = State.data; return State.id + profileJSON(rest); };
 let fileBase = "";
 export const markFileBase = () => { fileBase = fingerprint(); };
 export const changedSinceFile = () => fileBase !== "" && fileBase !== fingerprint();
@@ -616,10 +667,10 @@ async function leaveCurrent(discard) {
   return keepUnsaved();
 }
 /** During a conflict: keep what is on screen as a recovery copy unless the conflict copy already holds exactly that. */
-const keepChangedScreen = async () => State.conflict && JSON.stringify(State.data) === State.conflict.mine ? true : keepUnsaved();
+const keepChangedScreen = async () => State.conflict && profileJSON(State.data) === State.conflict.mine ? true : keepUnsaved();
 /** Keep what is on screen as a recovery copy (unsaved changes the user chose to leave). */
 async function keepUnsaved() {
-  const c = copyRecord(State.id, "unsaved", JSON.stringify(State.data), "unresolved");
+  const c = copyRecord(State.id, "unsaved", profileJSON(State.data), "unresolved");
   const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(c, c.rid); });
   if (r.ok) State.copyCount++;
   return r.ok;
@@ -643,10 +694,10 @@ export async function createProfile(name, data) {
   if (data && profileProblem(data) !== "") return false;
   if (!(await leaveCurrent(false))) return false;
   const id = uuid();
-  const d = normalise(data ? JSON.parse(JSON.stringify(data)) : newData());
+  const d = normalise(data ? JSON.parse(profileJSON(data)) : newData());
   if (!data) { d.Settings.Language = State.data.Settings.Language; d.Settings.Design = State.data.Settings.Design; }
   d.Settings.ProfileName = name;
-  const r = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(id, 1, JSON.stringify(d)), id); t.objectStore("meta").put({ id }, "active"); });
+  const r = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(id, 1, profileJSON(d)), id); t.objectStore("meta").put({ id }, "active"); });
   if (!r.ok) { saveFailed = true; status(); return false; }
   await openProfile(id); await refreshList(); broadcast({ type: "profiles" }); return true;
 }
@@ -672,7 +723,7 @@ export async function deleteProfile(id) {
     let next = (State.list.find(p => !p.broken) || State.list[0])?.id;
     if (!next) {
       next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
-      const c = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, JSON.stringify(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+      const c = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, profileJSON(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
       if (!c.ok) return true;
       await refreshList();
     } else await setActive(next);
@@ -719,9 +770,9 @@ export async function replaceData(d) {
   if (!storageReady()) return { ok: false, error: "storage" };
   if (!id) return { ok: false, error: "no-profile" };
   if (profileProblem(d) !== "") return { ok: false, error: "invalid" };    // malformed data never reaches normalise(), which would quietly empty what is wrong with it
-  const incoming = normalise(JSON.parse(JSON.stringify(d)));
+  const incoming = normalise(JSON.parse(profileJSON(d)));
   if (!incoming.Settings.ProfileName) incoming.Settings.ProfileName = State.data.Settings.ProfileName;
-  const text = JSON.stringify(incoming);
+  const text = profileJSON(incoming);
   const rec = State.recovery, conf = State.conflict;
   if (rec && rec.kind === "storage") return { ok: false, error: "storage" };
   if (!rec && !conf) { if (hasUnsavedChanges()) save(); if (!(await flush())) return { ok: false, error: "unsaved" }; }
@@ -909,6 +960,7 @@ export const num = (text, mode) => readNumber(text, mode).value;
 /** Why a typed number cannot be used, in the screen language; "" when it can (or is empty). */
 export function numberProblem(text, mode) {
   const r = readNumber(text, mode), t = String(text ?? "").trim();
+  if (t === UNKNOWN_SHOWN) return T("The stored amount could not be read. Type the correct amount (0 if it really is zero).");
   if (r.status === "ambiguous") return T("“{0}” is unclear: it could be {1} or {2}. Type it without the dot ({1}) or with a decimal comma ({2}).", t, t.replace(".", ""), t.replace(".", ","));
   if (r.status === "invalid") return T("“{0}” is not a number this app can read. Use digits with one decimal mark, e.g. 1,234.56.", t);
   return "";
@@ -931,7 +983,10 @@ export function loanRateProblem(text, mode) {
   if (v >= LOAN_RATE_SUPPORTED.below) return T("{0}% a year is outside the range this calculator supports (0 to below {1}%). Check the number and enter the yearly rate from your loan agreement.", String(text).trim(), LOAN_RATE_SUPPORTED.below);
   return "";
 }
-export const plain = v => (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
+// MC-TECH-01 Rev2 (L-12): an amount that could not be read (NaN) is shown in a form as "?", which the number check refuses: the form cannot save it as 0 or
+// as empty; the user types the right amount (0 when it really is zero).
+export const UNKNOWN_SHOWN = "?";
+export const plain = v => typeof v === "number" && Number.isNaN(v) ? UNKNOWN_SHOWN : (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
 
 // ---------------------------------------------------------------- license
 
@@ -1109,6 +1164,8 @@ export async function convertProfile(d, to) {
   if (!(a > 0) || !(b > 0)) return T("The exchange rates are not known yet. Connect to the internet (NBP rates) or enter them in Savings → Exchange rates.");
   // MC-CALC-01 Rev2: not started when the profile cannot be saved now (recovery view, unresolved conflict, storage not ready)
   if (d !== State.data || !writable()) return T("Your profile cannot be saved right now, so the main currency was not changed.");
+  // MC-TECH-01 Rev2 (L-12): an amount that cannot be read has no known value to convert (its original text is in the old currency)
+  if (!amountsKnown(d)) return T("Some stored amounts cannot be read, so the main currency was not changed. Correct them first (Correct amounts).");
   noteHoldingAmounts();                                              // (what the save would add anyway, so the comparison below is exact)
   // MC-CALC-01: converted on a copy and adopted only when every amount stays a finite number (all-or-nothing; nothing half-converted)
   const live = d; d = JSON.parse(JSON.stringify(live));
@@ -1200,9 +1257,10 @@ export const Calc = {
     return { data: from || to ? { ...d, Expenses: d.Expenses.filter(inR), Received: d.Received.filter(inR), Transfers: d.Transfers.filter(inR) } : d, n, label, months };
   },
   emergency(s) {
-    const monthly = (s.MonthlyEssentials || 0) + (s.YearlyCosts || 0) / 12;
-    const buffer = 1 + (s.BufferPercent || 0) / 100;
-    return { monthly, three: monthly * 3 * buffer, six: monthly * 6 * buffer, target: monthly * (s.EmergencyMonths || 0) * buffer };
+    // MC-TECH-01 Rev2 (L-12): "?? 0", not "|| 0": an unknown (NaN) setting keeps the result unknown instead of counting as 0
+    const monthly = (s.MonthlyEssentials ?? 0) + (s.YearlyCosts ?? 0) / 12;
+    const buffer = 1 + (s.BufferPercent ?? 0) / 100;
+    return { monthly, three: monthly * 3 * buffer, six: monthly * 6 * buffer, target: monthly * (s.EmergencyMonths ?? 0) * buffer };
   },
   groupMonths(expenses) {
     const map = new Map();
@@ -1257,7 +1315,8 @@ export const Calc = {
     const salary = d.Received.filter(r => r.Kind === RECEIVED.salary && inMonth(r)).reduce((s, r) => s + r.Amount, 0);
     const planned = this.upcoming(d, start, end).reduce((s, p) => s + p.amount, 0);
     const extra = d.Received.filter(r => r.Kind === RECEIVED.income && inMonth(r)).reduce((s, r) => s + r.Amount, 0);
-    return { salary: salary > 0 ? salary : planned, extra, total: (salary > 0 ? salary : planned) + extra };
+    const paid = Number.isNaN(salary) ? NaN : salary > 0 ? salary : planned;   // Rev2 (L-12): an unknown received salary is not replaced by the planned one
+    return { salary: paid, extra, total: paid + extra };
   },
   /** Income per month for the same months as the expense averages (your imported or entered period).
    *  Without expenses yet: your regular income from the income sources. */
@@ -1280,7 +1339,8 @@ export const Calc = {
   loanPayments(d, month) {
     if (!moduleOn("loans")) return 0;
     const start = monthStart(month || today());
-    return d.Loans.filter(l => l.Remaining > 0 && parseDate(l.EndDate) >= start).reduce((s, l) => s + l.MonthlyPayment, 0);
+    const on = d.Loans.filter(l => (l.Remaining > 0 || Number.isNaN(l.Remaining)) && parseDate(l.EndDate) >= start);   // Rev2 (L-12): a loan whose remaining amount is unknown is not left out
+    return on.some(l => !Number.isFinite(l.Remaining) || !Number.isFinite(l.MonthlyPayment)) ? NaN : on.reduce((s, l) => s + l.MonthlyPayment, 0);
   },
   loansCounted(d) { return this.loanPayments(d) > 0; },
   countedExpenses(d) { return this.loansCounted(d) ? d.Expenses.filter(e => e.Category !== LOAN_CATEGORY) : d.Expenses; },
@@ -1289,7 +1349,7 @@ export const Calc = {
   recurringIn(d, start, end) {
     if (!moduleOn("calendar")) return [];
     const out = [];
-    for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && r.Amount > 0)) {
+    for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && (r.Amount > 0 || Number.isNaN(r.Amount)))) {   // Rev2 (L-12): an unknown amount is counted (as unknown), not dropped
       const last = r.EndDate ? parseDate(r.EndDate) : null;
       let next = this.nextPayment(r, start), guard = 0;
       while (next && next <= end && (!last || next <= last) && guard++ < 62) {
@@ -1720,7 +1780,7 @@ export function healthCheck(d) {
   const income = Calc.totalIncome(d), avg = Calc.spending(d);
   if (!(income > 0) || !(avg.monthsUsed > 0)) return [];
   const spending = avg.essential + avg.nonEssential, left = income - spending, p = Calc.portfolio(d), em = Calc.emergency(d.Settings);
-  const pc = v => Math.round(v * 100) + "%";
+  const pc = v => Number.isFinite(v) ? Math.round(v * 100) + "%" : "–";   // Rev2 (L-12): an unknown share is "not available"
   const rows = [];
   const r = left / income;
   rows.push({ label: T("Savings rate"), value: savingsRateText(left, income), aim: T("20% or more"), state: r >= 0.2 ? "good" : r >= 0.1 ? "warn" : "bad" });
@@ -1730,7 +1790,7 @@ export function healthCheck(d) {
   if (housing > 0) rows.push({ label: T("Housing"), value: pc(housing / income), aim: T("up to 35%"), state: housing / income <= 0.35 ? "good" : housing / income <= 0.45 ? "warn" : "bad" });
   const loans = Calc.loanPayments(d);
   if (loans > 0) rows.push({ label: T("Loan payments"), value: pc(loans / income), aim: T("up to 30%"), state: loans / income <= 0.3 ? "good" : loans / income <= 0.45 ? "warn" : "bad" });
-  const ess = em.monthly || avg.essential;
+  const ess = Number.isNaN(em.monthly) ? NaN : em.monthly || avg.essential;   // Rev2 (L-12): unknown essential costs are not replaced by the spending average
   if (ess > 0) { const m = p.safe / ess; rows.push({ label: T("Emergency fund"), value: T("{0} months", (Math.round(m * 10) / 10).toString().replace(".", ",")), aim: T("3–6 months"), state: m >= 3 ? "good" : m >= 1 ? "warn" : "bad" }); }
   if (p.safe > 0) { const yr = p.yearly / Math.max(1, p.total - (p.invest || 0)) * 100; rows.push({ label: T("Interest on your savings"), value: fmtPct(yr), aim: T("about the NBP rate or more"), state: yr >= 4 ? "good" : yr >= 2 ? "warn" : "bad" }); }
   return rows;

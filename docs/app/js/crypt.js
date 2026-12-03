@@ -6,7 +6,7 @@
 // enters the password once; then the check record replaces it and the stored key is removed.
 // MC-TECH-01 (DATA-003): without a file password, backups are ordinary readable files that say so (protection "none"); there is no key built into
 // MoneyCompass any more (it was in the public source, so it only gave an illusion of confidentiality). Only a file password protects the content.
-import { State, store, profileProblem } from "./core.js";
+import { State, store, profileProblem, profileJSON } from "./core.js";
 
 const ROUNDS = 600000, MAGIC = "MoneyCompassEncrypted";
 const MIN_ROUNDS = 100000, MAX_ROUNDS = 5000000;     // what a file header may ask for (an absurd count would freeze the page)
@@ -116,7 +116,7 @@ async function encryptionKey(id) {
 }
 /** The text of the profile file: encrypted when a password is set, plain JSON otherwise; null when it is protected and the password was not entered yet. */
 export async function profileFileText(data, id = State.id) {
-  const json = JSON.stringify(data, null, 2);           // data and id are both taken before the first await
+  const json = profileJSON(data, 2);                     // data and id are both taken before the first await (Rev2: unknown amounts keep their record)
   if (!fileProtected(id)) return json;
   const k = await encryptionKey(id); if (!k) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -157,7 +157,7 @@ export function markProblem(m) {
  */
 export async function backupFileText(data, id = State.id, info = {}) {
   const protectedNow = fileProtected(id);                // decided before the first await, together with data and id
-  const clean = { ...data }; delete clean[MARK];
+  const clean = JSON.parse(profileJSON(data)); delete clean[MARK];   // MC-TECH-01 Rev2 (L-12): an unknown amount is written as null next to its record
   const mark = { format: BACKUP_FORMAT, protection: protectedNow ? "password" : "none", kind: info.kind || "single", created: info.created || new Date().toISOString(),
     ...(info.gen ? { gen: info.gen } : {}), profile: profileTag(id) };
   if (protectedNow) {

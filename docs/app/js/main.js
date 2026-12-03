@@ -3,7 +3,7 @@ import "./glossary.js";
 import "./alive.js";
 import { store, T, State, startStorage, reloadCurrent, saveStatus, storageReady, hasUnsavedChanges, flush, license, moduleOn, MODULES, lang, currentName, save, lastSaveFailed, summary, fmtDate, changedSinceFile, LANGS, duePromos } from "./core.js";
 import { esc, popup, toast } from "./ui.js";
-import { Calc, pln, restoreFromBin, binLabel, categoryLabel, today, addDays } from "./core.js";
+import { Calc, pln, restoreFromBin, binLabel, categoryLabel, today, addDays, unreadableFields, isMoneyField } from "./core.js";
 import { startLock, lock, hasPin } from "./lock.js";
 import { startBackup, drawBackupBar, backupProfileChanged, backupInfo } from "./backup.js";
 import { smartImport, openImportCenter } from "./import.js";
@@ -28,7 +28,7 @@ import { Investments } from "./investments.js";
 import { promoReminder } from "./advice.js";
 import { advisorPanelHtml } from "./assessment.js";
 import { startDemo, leaveDemo, isDemo } from "./demo.js";
-import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery, openConflict } from "./dialogs.js";
+import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery, openConflict, openAmountFix } from "./dialogs.js";
 
 const ACCENT = { overview: "#0F766E", optcenter: "#0891B2", networth: "#7C3AED", income: "#1D4ED8", expenses: "#C2410C", emergency: "#B45309", portfolio: "#15803D", goals: "#0E7490", loans: "#BE123C", budget: "#4338CA", calendar: "#0369A1", taxes: "#0F766E", investments: "#CA8A04", reports: "#0E7490", savings: "#7E22CE" };
 const MODULE_PAGES = { goals: Goals, loans: Loans, budget: Budget, calendar: Calendar, taxes: Taxes, investments: Investments };
@@ -130,6 +130,7 @@ function buildShell() {
     ${license.isPro ? "" : `<div class="free-bar">${esc(T("Free web version."))} <a href="#" data-act="profile">${esc(T("Enter license key"))}</a></div>`}
     <div class="page-head"><h1 id="page-title"></h1><button class="btn main small head-import" id="head-import" hidden></button></div>
     <main id="page"></main>
+    <div id="amounts-bar" class="backup-bar" hidden></div>
     <div id="backup-bar" class="backup-bar" hidden></div>
     <div id="update-bar" class="backup-bar" hidden></div>
     <button class="help-fab" data-act="help-menu" title="${esc(T("Help & About"))}">?</button>`;
@@ -539,7 +540,16 @@ function shorten(el) {
   more([...el.querySelectorAll(".ox-card")], 3, "Show {0} more");
 }
 
+// MC-TECH-01 Rev2 (L-12): while stored amounts cannot be read, every page says so and offers the correction (totals that depend on them show "–")
+function drawAmountsBar() {
+  const el = document.getElementById("amounts-bar"); if (!el) return;
+  const n = State.recovery ? 0 : unreadableFields(State.data).filter(f => isMoneyField(f.field)).length;
+  el.hidden = !n;
+  el.innerHTML = n ? `<span>${esc(T("{0} stored amount(s) of this profile could not be read. Totals that depend on them are shown as “–” until you correct them; the original values are kept.", n))}</span><button class="btn main small" data-fix-amounts>${esc(T("Correct amounts…"))}</button>` : "";
+  el.querySelector("[data-fix-amounts]")?.addEventListener("click", openAmountFix);
+}
 function render() {
+  drawAmountsBar();
   const page = tabs().find(t => t.route === current) || Overview;
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === page.route));
   document.documentElement.style.setProperty("--accent", ACCENT[page.route]);
@@ -589,6 +599,7 @@ function render() {
   el.querySelectorAll('[data-action="optimize"]').forEach(b => b.onclick = openOptimize);
   el.querySelectorAll("[data-open-opt]").forEach(b => b.onclick = e => { e.stopPropagation(); openOptimize(); });
   el.querySelectorAll('[data-action="export"]').forEach(b => b.onclick = openExport);
+  el.querySelectorAll('[data-action="fix-amounts"]').forEach(b => b.onclick = openAmountFix);
   try { maybeHint(page.route, { smartImport, startDemo, openSavingsCheck }); } catch (e) { console.warn(e); }
   window.scrollTo(0, y);
   if (lastSaveFailed()) toast(T("Could not save in this browser. Save your profile to a file to keep your data."), "bad");
@@ -712,7 +723,7 @@ function announceLoad() {
     else if (n.code === "migrated") say(T("Your data now uses safer storage in this browser ({0} profile(s)). The copy kept by the previous version stays unchanged.", n.count), "good");
     else if (n.code === "unreadable-numbers") {   // MC-TECH-01 (L-12): stored values that are not numbers are reported, never silently taken as 0
       const where = [...new Set(n.fields.map(f => T(f.where) + ": " + T(f.field)))].slice(0, 4).join(", ");
-      say(T("{0} stored value(s) of this profile could not be read as numbers ({1}). They count as 0 until you correct them; the original text is kept in the profile.", n.fields.length, where));
+      say(T("{0} stored value(s) of this profile could not be read as numbers ({1}). Totals that depend on them are not available until you correct them (Correct amounts); the original text is kept in the profile.", n.fields.length, where));
     }
     else if (n.code === "legacy-changed") say(T("An older version of MoneyCompass changed data after the update. Those changes were not applied; they are kept in Recovery copies (Profile & Security)."));
   }

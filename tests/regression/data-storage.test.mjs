@@ -116,9 +116,18 @@ test("TC-STO-010 looksLikeProfile rejects non-profiles", () => {
   assert.equal(!!core.looksLikeProfile({ Settings: {}, Expenses: [] }), true);
 });
 
-test("TC-STO-011 DATA-010 wrong-typed values in an imported profile do not make totals NaN", () => {
+// MC-TECH-01 Rev2 adaptation (R01/L-12, owner-approved brief): the earlier assertion "the total stays finite" was met by reading "abc" as 0, which is the
+// silent zero Rev2 removes (an unreadable amount must not become a genuine 0, dependent totals must be unavailable). DATA-010 is still guarded: the wrong-typed
+// value is normalised without an exception, recorded with its original, the total is the deliberate UNKNOWN (not a number that looks complete), and it is
+// shown as "–", never as "NaN". A readable profile next to it keeps a finite total.
+test("TC-STO-011 DATA-010 wrong-typed values in an imported profile do not make totals NaN (Rev2: the total is unknown and shown as a dash, never as NaN)", () => {
   const d = core.normalise({ Incomes: [{ Id: "i", Name: "S", Amount: "abc", Currency: "PLN", Frequency: "Monthly", Date: "2026-11-01T00:00:00", Active: true }], Expenses: [], Holdings: [], Settings: {} });
-  assert.ok(Number.isFinite(core.Calc.income(d).monthlyTotal), "DATA-010: income total is " + core.Calc.income(d).monthlyTotal);
+  const total = core.Calc.income(d).monthlyTotal;
+  assert.ok(Number.isNaN(total), "the total is unknown, not a complete-looking number: " + total);
+  assert.equal(core.amountsKnown(d), false); assert.deepEqual(core.unreadableFields(d).map(f => [f.field, f.original]), [["Amount", "abc"]]);
+  assert.ok(!/NaN|undefined/.test(core.pln(total)), "shown as " + core.pln(total));
+  const ok = core.normalise({ Incomes: [{ Id: "i", Name: "S", Amount: "5000", Currency: "PLN", Frequency: "Monthly", Date: "2026-11-01T00:00:00", Active: true }], Expenses: [], Holdings: [], Settings: {} });
+  assert.ok(Number.isFinite(core.Calc.income(ok).monthlyTotal), "DATA-010: a readable string amount gives a finite total");
 });
 
 test("TC-STO-012 DATA-015 a __proto__ key in an imported profile does not change the prototype of the normalised data", () => {

@@ -1,6 +1,6 @@
 // Charts for the Overview in the "Emerald Balanced" design: grouped bars, trend lines with dots, donut with a short legend.
 import { esc } from "./ui.js";
-import { donut } from "./charts.js";
+import { donut, unknownIn, notAvailable } from "./charts.js";
 
 export const C_IN = "#35D399", C_OUT = "#3B82F6", C_LEFT = "#EAF1EE";
 const spaced = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -21,6 +21,7 @@ function frame(months, min, max) {
 
 /** Income and expenses as two bars per month. */
 export function ovBars(months) {
+  if (unknownIn(months.flatMap(m => [m.income, m.expenses]))) return notAvailable();
   const max = niceMax(Math.max(1, ...months.flatMap(m => [m.income, m.expenses])));
   const f = frame(months, 0, max), bw = Math.min(26, f.inner / f.n / 2.2);
   const bars = months.map((m, i) => {
@@ -36,6 +37,7 @@ export function ovBars(months) {
 
 /** Lines with dots: income, expenses and what is left over (dashed). */
 export function ovTrend(months, col) {
+  if (unknownIn(months.flatMap(m => [m.income, m.expenses]))) return notAvailable();
   const cIn = col ? col[0] : C_IN, cOut = col ? col[1] : C_OUT, cLeft = col ? col[2] : C_LEFT, dashLeft = !col;
   const left = months.map(m => m.income - m.expenses);
   const hi = Math.max(1, ...months.flatMap(m => [m.income, m.expenses])), lo = Math.min(0, ...left);
@@ -59,6 +61,7 @@ export const legendKeys = keys => `<div class="oc-keys">${keys.map(k => `<span><
 
 /** Income forecast: what came in (green) and what is expected from your income sources (blue). */
 export function ovForecast(past, future) {
+  if (unknownIn([...past, ...future].map(p => p.value))) return notAvailable();
   const all = [...past.map(p => ({ month: p.month })), ...future.map(p => ({ month: p.month }))];
   const max = niceMax(Math.max(1, ...past.map(p => p.value), ...future.map(p => p.value)));
   const f = frame(all, 0, max), np = past.length;
@@ -70,7 +73,7 @@ export function ovForecast(past, future) {
   return `<svg class="oc" viewBox="0 0 ${W} ${H}" role="img">${f.g}${area}${poly(pa, C_IN)}${poly(pf, C_OUT, true)}${dots(pa, C_IN)}${dots(pf.slice(1), C_OUT)}</svg>`;
 }
 export const spark = (vals, color) => {
-  if (vals.length < 2) return "";
+  if (vals.length < 2 || unknownIn(vals)) return "";
   const mx = Math.max(...vals), mn = Math.min(...vals), r = mx - mn || 1;
   const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 100).toFixed(1)},${(30 - (v - mn) / r * 26 - 2).toFixed(1)}`).join(" ");
   return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
@@ -82,6 +85,7 @@ export function lineChart(labels, series, opt = {}) {
   try { return lineChart0(labels, series, opt); } finally { W = w0; H = h0; }
 }
 function lineChart0(labels, series, opt = {}) {
+  if (unknownIn(series.flatMap(s => s.vals))) return notAvailable();
   const all = series.flatMap(s => s.vals.filter(v => v != null));
   const lo = Math.min(0, ...all), hi = Math.max(lo < 0 ? 0 : 1, ...all);
   const max = hi <= 0 ? 0 : niceMax(hi), min = lo < 0 ? -niceMax(-lo) : 0;
@@ -99,6 +103,7 @@ function lineChart0(labels, series, opt = {}) {
 
 /** Single-series columns with the value above each bar. */
 export function colBars(labels, vals, color = "#22E39A") {
+  if (unknownIn(vals)) return notAvailable();
   const max = niceMax(Math.max(1, ...vals)), f = frame(labels.map(m => ({ month: String(m) })), 0, max), bw = Math.min(34, f.inner / f.n / 1.8);
   return `<svg class="oc cb" viewBox="0 0 ${W} ${H}" role="img">${f.g}${vals.map((v, i) => v > 0 ? `<rect x="${f.x(i) - bw / 2}" y="${f.y(v)}" width="${bw}" height="${f.y(0) - f.y(v)}" rx="4" fill="${color}" style="filter:drop-shadow(0 0 5px ${color})"/><text x="${f.x(i)}" y="${f.y(v) - 5}" text-anchor="middle" class="oc-ax" fill="#fff">${spaced(v)}</text>` : "").join("")}</svg>`;
 }

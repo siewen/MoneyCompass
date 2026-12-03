@@ -1,6 +1,9 @@
-// MC-TECH-01 (L-12): a stored value that is not a number is no longer silently turned into 0 and forgotten when a profile is loaded. The field counts as 0
-// (so no total becomes NaN), the ORIGINAL value is kept in the entry's "Unreadable" record and saved with the profile, and the load reports which
-// fields are affected. A genuine 0 stays a plain 0. Node, IndexedDB test double, synthetic data only.
+// MC-TECH-01 (L-12): a stored value that is not a number is no longer silently turned into 0 and forgotten when a profile is loaded. The ORIGINAL value is
+// kept in the entry's "Unreadable" record and saved with the profile, and the load reports which fields are affected. A genuine 0 stays a plain 0.
+// MC-TECH-01 Rev2 ADAPTATION (owner-approved R01): TC-STO-102, 105 and 106 asserted that the field "counts as 0" (and is saved as 0). That is exactly the
+// deficiency R01 corrects: an unknown amount must not be a committed genuine 0. They now assert that the field is UNKNOWN (NaN in memory, null when saved)
+// next to its unchanged original; nothing else of them was weakened. The Rev2 requirements themselves are in tech-rev2-numbers.test.mjs.
+// Node, IndexedDB test double, synthetic data only.
 import "../helpers/node-env.mjs";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -21,15 +24,16 @@ test("TC-STO-101 L-12 valid values: 0, positive, negative and numeric text are n
   assert.deepEqual(core.unreadableFields(d), []);
 });
 
-test("TC-STO-102 L-12 unreadable text, invalid structures and non-finite values: counted as 0, original kept, reported", () => {
+test("TC-STO-102 L-12 unreadable text, invalid structures and non-finite values: unknown (not 0), original kept, reported", () => {
   const d = norm(profile(exp("a", "abc"), exp("b", { v: 1 }), exp("c", [1, 2]), exp("d", true), exp("e", "Infinity"), exp("f", "1e999"), exp("g", 5, { Fee: "x1" })));
-  assert.deepEqual(d.Expenses.map(e => e.Amount), [0, 0, 0, 0, 0, 0, 5], "totals stay finite");
+  assert.deepEqual(d.Expenses.map(e => e.Amount), [NaN, NaN, NaN, NaN, NaN, NaN, 5], "unknown, never a genuine 0 (Rev2; was: 0)");
   assert.deepEqual(d.Expenses.map(e => e.Unreadable), [{ Amount: "abc" }, { Amount: { v: 1 } }, { Amount: [1, 2] }, { Amount: true }, { Amount: "Infinity" }, { Amount: "1e999" }, { Fee: "x1" }]);
-  assert.equal(core.Calc ? Number.isFinite(d.Expenses.reduce((s, e) => s + e.Amount, 0)) : true, true);
+  assert.equal(Number.isFinite(d.Expenses.reduce((s, e) => s + e.Amount, 0)), false, "a total that depends on them is unknown (Rev2; was: finite)");
+  assert.equal(d.Expenses[6].Amount, 5, "a readable amount next to an unreadable fee stays as it is");
   assert.deepEqual(core.unreadableFields(d).map(f => [f.where, f.id, f.field]), [["Expenses", "a", "Amount"], ["Expenses", "b", "Amount"], ["Expenses", "c", "Amount"], ["Expenses", "d", "Amount"], ["Expenses", "e", "Amount"], ["Expenses", "f", "Amount"], ["Expenses", "g", "Fee"]]);
   // settings: a rate that is not a number is reported the same way
   const s = core.normalise({ ...profile(), Settings: { ProfileName: "X", UsdToPln: "n/a" } });
-  assert.equal(s.Settings.UsdToPln, 0); assert.deepEqual(s.Settings.Unreadable, { UsdToPln: "n/a" });
+  assert.ok(Number.isNaN(s.Settings.UsdToPln), "unknown (Rev2; was: 0)"); assert.deepEqual(s.Settings.Unreadable, { UsdToPln: "n/a" });
 });
 
 test("TC-STO-103 L-12 normalising again keeps the original; a corrected value drops its record; legacy entries without optional fields stay as they are", () => {
@@ -55,7 +59,7 @@ test("TC-STO-105 L-12 normal loading: the profile opens, the affected fields are
   assert.ok(!JSON.stringify(core.State.notices).includes("12,5x"), "the notice names fields, never the values");
   core.State.data.Expenses.push(exp("new", 1)); assert.equal(await core.save(), true);   // a later persistence attempt
   const back = JSON.parse(stored(id)).Expenses.find(e => e.Id === "bad");
-  assert.equal(back.Amount, 0); assert.deepEqual(back.Unreadable, { Amount: "12,5x" }, "the original representation survives the save");
+  assert.equal(back.Amount, null, "saved as unknown, never as a genuine 0 (Rev2; was: 0)"); assert.deepEqual(back.Unreadable, { Amount: "12,5x" }, "the original representation survives the save");
   closeDb(); await core.startStorage(); assert.deepEqual(core.State.data.Expenses.find(e => e.Id === "bad").Unreadable, { Amount: "12,5x" }, "and the next load");
 });
 
@@ -71,7 +75,7 @@ test("TC-STO-106 L-12 migration of a legacy localStorage profile with an unreada
   assert.ok(copy, "a recovery copy was kept");
   const data = await core.recoveryCopyData(copy.rid);
   assert.equal(data.Expenses[0].Amount, "zł?", "the copy holds the stored text exactly as it was");
-  assert.equal((await core.restoreFromCopy(copy.rid)).ok, true);                         // restoring it: the original is kept, the field counts as 0
-  assert.equal(core.State.data.Expenses[0].Amount, 0); assert.deepEqual(core.State.data.Expenses[0].Unreadable, { Amount: "zł?" });
+  assert.equal((await core.restoreFromCopy(copy.rid)).ok, true);                         // restoring it: the original is kept, the field is unknown
+  assert.ok(Number.isNaN(core.State.data.Expenses[0].Amount), "unknown (Rev2; was: 0)"); assert.deepEqual(core.State.data.Expenses[0].Unreadable, { Amount: "zł?" });
   assert.deepEqual(JSON.parse(stored("p1")).Expenses[0].Unreadable, { Amount: "zł?" });
 });

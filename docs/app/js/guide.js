@@ -81,9 +81,9 @@ const STEPS = [
     actions: [["optimize", "⚡ " + "Optimize my finances", false]] },
   { key: "safe", route: null, color: "#7E22CE", icon: "🔒", title: "Protect your data",
     why: "Your data stays on this device only – protect it and keep a backup.",
-    text: "Protect your data: set a PIN or fingerprint/face unlock in your profile, and turn on the automatic encrypted backup (Settings). Install MoneyCompass as an app on your phone or computer.",
+    text: "Protect your data: turn on the automatic backup and set a file password (Settings, free) – only then are your backups encrypted. A PIN or fingerprint/face unlock in your profile locks the screen. Install MoneyCompass as an app on your phone or computer.",
     done: d => !!d.Settings.LastProfileSaved || !!d.Settings.PinHash,
-    checks: d => [[!!d.Settings.PinHash, T("PIN or fingerprint/face unlock")], [!!d.Settings.LastProfileSaved, T("Profile saved (encrypted backup)")]],
+    checks: d => [[!!d.Settings.PinHash, T("PIN or fingerprint/face unlock")], [!!d.Settings.LastProfileSaved, T("Profile saved (backup)")]],
     actions: [["profile", "🔑 " + "PIN & fingerprint", true], ["options", "💾 " + "Automatic backup", true], ["install", "📲 " + "Install as an app", false]] },
 ];
 let current = 0;
