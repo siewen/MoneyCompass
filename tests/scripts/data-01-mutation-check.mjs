@@ -17,7 +17,7 @@ const MUTANTS = [
   ["MUT-03", "docs/app/js/core.js", "      t.objectStore(\"recovery\").put(copy, copy.rid);\n", "\n", "TC-CON-002", T.CON, "a conflict no longer keeps this window's version"],
   ["MUT-04", "docs/app/js/core.js", "  if (writable()) save();", "  if (false) save();", "TC-CON-008", T.CON, "switching profiles no longer commits what is on screen"],
   ["MUT-05", "docs/app/js/core.js", "(!!State.id && storageReady() && JSON.stringify(State.data) !== screenBase)", "false", "TC-CON-019", T.CON, "an edit not yet handed to save() counts as saved"],
-  ["MUT-06", "docs/app/js/core.js", "if (cur && curRev === baseRev && cur.text === base && text === base) {", "if (false) {", "TC-CON-016", T.CON, "saving unchanged data writes a new revision"],
+  ["MUT-06", "docs/app/js/core.js", "if (cur && cur.text === text) {", "if (false) {", "TC-CON-016", T.CON, "saving unchanged data writes a new revision"],
   ["MUT-07", "docs/app/js/core.js", "export const KEEP_ROUTINE_COPIES = 5;", "export const KEEP_ROUTINE_COPIES = 500;", "TC-CON-012", T.CON, "routine recovery copies are no longer bounded"],
   ["MUT-08", "docs/app/js/core.js", "if (Object.prototype.hasOwnProperty.call(v, \"__proto__\")) delete v[\"__proto__\"];", ";", "TC-STO-012", T.STO, "DATA-015 guard removed"],
   ["MUT-09", "docs/app/js/backup.js", "\"Recurring\", \"Offers\", \"Goals\"].reduce", "\"Recurring\", \"Offers\", \"Goals\"].filter(k => k !== \"Incomes\").reduce", "TC-BAK-010", T.BAK, "DATA-012: income entries are not counted"],
@@ -30,6 +30,12 @@ const MUTANTS = [
   ["MUT-17", "docs/app/js/core.js", "if (rec.kind === \"missing\" && !fallback) return openAnother(id);", "if (false) return openAnother(id);", "TC-CON-024", T.CON, "review-4: a deleted profile is opened under its own id"],
   ["MUT-18", "docs/app/js/core.js", "let q; do { q = queue; await q; } while (q !== queue);", "await queue;", "TC-CON-025", T.CON, "review-7: flush() ignores the follow-up commit"],
   ["MUT-19", "docs/app/js/dialogs.js", "if (locked && needsFilePassword() && !(await askFilePassword())) return false;", ";", "TC-BRW-096", "browser", "review-6: a cancelled protected save is recorded as saved"],
+  // MC-DATA-01 Rev2 (independent review): no automatic combining, fail-closed file protection, verified key removal, database-open timeout
+  ["MUT-20", "docs/app/js/core.js", "if (v.adopted && now !== v.sent) {", "if (false) {", "TC-CON-027", T.CON, "rev2-1: changes typed while the stored version is taken over are written over the other window's version"],
+  ["MUT-21", "docs/app/js/core.js", "if (valid && base !== null && text === base) {", "if (valid && base !== null) {", "TC-CON-026", T.CON, "rev2-1: a window's stale changes are dropped and the stored version taken instead of a conflict"],
+  ["MUT-22", "docs/app/js/crypt.js", "export const fileProtected = (id = State.id) => protMeta(id).state !== \"none\" || legacyMeta(id).state !== \"none\";", "export const fileProtected = (id = State.id) => !!protRecord(id) || !!legacyRecord(id);", "TC-BAK-015", T.BAK, "rev2-2: damaged or unreadable protection metadata counts as 'not protected' (built-in key used)"],
+  ["MUT-23", "docs/app/js/crypt.js", "  return protMeta(id).state === \"none\" && legacyMeta(id).state === \"none\";", "  return true;", "TC-BAK-016", T.BAK, "rev2-2: a key removal the browser refused is reported as done"],
+  ["MUT-24", "docs/app/js/db.js", "    timer = setTimeout(() => done({ ok: false, reason: \"timeout\" }), openTimeoutMs);", "    timer = null;", "TC-MIG-026", T.MIG, "rev2-3: no database-open timeout (the page waits forever)"],
   ["MUT-10", "docs/app/js/csv.js", "if (split.unbalanced) {", "if (false) {", "TC-CSV-012", T.CSV, "DATA-017: an unbalanced quote swallows rows again"],
 ];
 const run = (file, id) => {

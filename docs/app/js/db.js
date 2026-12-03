@@ -11,6 +11,12 @@ export const STORES = ["handles", "profiles", "meta", "recovery"];
 let conn = null;          // the open connection
 let opening = null;       // the promise of the open in progress
 let lost = "";            // why the connection went away ("versionchange" | "closed"), "" while it is fine
+// MC-DATA-01 Rev2: some browsers (a known WebKit defect) can leave indexedDB.open without any answer. After this long the open is reported as
+// "timeout" (the page explains it instead of "Opening your data…" forever); nothing is written meanwhile. The open itself goes on: if it still
+// succeeds, "mc-db-ready" is announced and the page starts again from the stored data (as after "blocked").
+let openTimeoutMs = 15000;
+/** Tests shorten the wait. */
+export const setOpenTimeout = ms => { openTimeoutMs = ms; };
 const say = (type, detail) => { try { window.dispatchEvent(new CustomEvent(type, { detail })); } catch { /* not in a browser */ } };
 
 const reasonOf = e => {
@@ -23,14 +29,16 @@ const reasonOf = e => {
 
 /**
  * Open (and if needed create or upgrade) the database.
- * { ok: true, db } or { ok: false, reason: "unsupported" | "blocked" | "newer" | "quota" | "unavailable" | "error", error }.
- * "blocked": another tab with an older MoneyCompass keeps the database open; the open goes on waiting and "mc-db-ready" is announced if it succeeds later.
+ * { ok: true, db } or { ok: false, reason: "unsupported" | "blocked" | "timeout" | "newer" | "quota" | "unavailable" | "error", error }.
+ * "blocked": another tab with an older MoneyCompass keeps the database open; "timeout": the browser has not answered within openTimeoutMs.
+ * In both cases the open goes on waiting, every later call gets the same answer (so nothing is written), and "mc-db-ready" is announced if it succeeds.
  */
 export function openDb() {
   if (conn) return Promise.resolve({ ok: true, db: conn });
   if (opening) return opening;
   opening = new Promise(resolve => {
-    let settled = false; const done = v => { if (!settled) { settled = true; resolve(v); } };
+    let settled = false, timer = null; const done = v => { clearTimeout(timer); if (!settled) { settled = true; resolve(v); } };
+    timer = setTimeout(() => done({ ok: false, reason: "timeout" }), openTimeoutMs);
     let r;
     try {
       if (!globalThis.indexedDB) { done({ ok: false, reason: "unsupported" }); return; }

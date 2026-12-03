@@ -24,18 +24,36 @@ async function derive(password, salt, rounds, extractable = false) {
   const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: rounds }, base, { name: "AES-GCM", length: 256 }, extractable, ["encrypt", "decrypt"]);
 }
-const readJson = k => { try { return JSON.parse(store.get(k) || "null"); } catch { return null; } };
-const protRecord = id => { const r = readJson(protName(id)); return r && r.v === 2 && r.salt && r.iv && r.check ? r : null; };
-const legacyRecord = id => { const r = readJson(legacyName(id)); return r && r.salt && r.key ? r : null; };
+// MC-DATA-01 Rev2: protection metadata is read so that "nothing stored" is told apart from "stored but unreadable" and "the browser did not answer".
+// Only genuinely absent metadata means "not protected". Damaged or unreadable metadata counts as protected (fail closed): files and backups then wait for
+// a key derived from the password and are never written with the built-in key instead.
+function metaOf(k, valid) {
+  const r = store.read(k);
+  if (!r.ok) return { state: "unavailable" };
+  if (r.value === null || r.value === undefined) return { state: "none" };
+  let v = null; try { v = JSON.parse(r.value); } catch { /* damaged */ }
+  return valid(v) ? { state: "ok", rec: v } : { state: "damaged" };
+}
+const protMeta = id => metaOf(protName(id), r => !!(r && r.v === 2 && r.salt && r.iv && r.check));
+const legacyMeta = id => metaOf(legacyName(id), r => !!(r && r.salt && r.key));
+const protRecord = id => protMeta(id).rec || null;
+const legacyRecord = id => legacyMeta(id).rec || null;
+/** "" when this profile's protection metadata is readable or genuinely absent; "damaged" or "unavailable" otherwise (its files then count as protected). */
+export function fileProtectionProblem(id = State.id) {
+  const s = [protMeta(id).state, legacyMeta(id).state];
+  return s.includes("unavailable") ? "unavailable" : s.includes("damaged") ? "damaged" : "";
+}
 
-/** Is this profile's file protected with a password? */
-export const fileProtected = (id = State.id) => !!protRecord(id) || !!legacyRecord(id);
+/** Is this profile's file protected with a password? True as well when its protection metadata exists but cannot be read (fail closed). */
+export const fileProtected = (id = State.id) => protMeta(id).state !== "none" || legacyMeta(id).state !== "none";
 /** Can protected files of this profile be written right now (the password was entered in this session, or an older version's stored key is still there)? */
-export const fileUnlocked = (id = State.id) => session.has(id) || (!protRecord(id) && !!legacyRecord(id));
+export const fileUnlocked = (id = State.id) => session.has(id) || (protMeta(id).state === "none" && !!legacyRecord(id));
 /** Protected, and the password has to be entered before a protected file can be written. */
 export const needsFilePassword = (id = State.id) => fileProtected(id) && !fileUnlocked(id);
-/** The key of an older version is still stored (DATA-008): entering the password once replaces it. */
-export const legacyKeyStored = (id = State.id) => !!legacyRecord(id);
+/** An older version's extractable key may still be stored (DATA-008): true when it is there, or when the browser does not say whether it is. */
+export const legacyKeyStored = (id = State.id) => { const s = legacyMeta(id).state; return s === "ok" || s === "unavailable"; };
+/** Remove an older version's stored key and check that it is really gone (true), instead of trusting the removal. */
+const removeLegacyKey = id => { store.remove(legacyName(id)); return legacyMeta(id).state === "none"; };
 
 /** The backup of the profile has to be written again: its protection changed (backup.js listens). */
 const announceKey = id => { try { window.dispatchEvent(new CustomEvent("mc-filekey", { detail: { id } })); } catch { /* not in a browser */ } };
@@ -45,7 +63,7 @@ async function storeProtection(id, password, salt, rounds) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const check = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(CHECK_TEXT));
   const text = JSON.stringify({ v: 2, salt: b64(salt), rounds, iv: b64(iv), check: b64(check) });
-  const ok = store.set(protName(id), text) && store.get(protName(id)) === text;
+  const ok = store.set(protName(id), text) && store.read(protName(id)).value === text;
   if (!ok) return null;
   return { key, salt: b64(salt), rounds };
 }
@@ -55,7 +73,7 @@ export async function setFilePassword(password) {
   const s = await storeProtection(id, password, crypto.getRandomValues(new Uint8Array(16)), ROUNDS);
   if (!s) return false;
   session.set(id, s);
-  store.remove(legacyName(id));                         // an older version's stored key is never kept next to the new protection
+  removeLegacyKey(id);                                  // an older version's stored key is never kept next to the new protection (legacyKeyStored() reports a failure)
   announceKey(id);
   return true;
 }
@@ -79,12 +97,12 @@ export async function unlockFilePassword(password, id = State.id) {
     if (b64(raw) !== l.key) return false;
     const s = await storeProtection(id, password, unb64(l.salt), legacyRounds);
     if (!s) { session.set(id, { key: await derive(password, unb64(l.salt), legacyRounds), salt: l.salt, rounds: legacyRounds }); return true; }   // keep working; replace later
-    session.set(id, s); store.remove(legacyName(id)); announceKey(id); return true;
+    session.set(id, s); removeLegacyKey(id); announceKey(id); return true;          // a key that could not be removed is reported by legacyKeyStored()
   } catch { return false; }
 }
 export function removeFilePassword(id = State.id) {
   store.remove(protName(id)); store.remove(legacyName(id)); session.delete(id); announceKey(id);
-  return !store.get(protName(id)) && !store.get(legacyName(id));
+  return protMeta(id).state === "none" && legacyMeta(id).state === "none";   // a browser that does not answer is not "removed"
 }
 /** Forget the keys of this session (the app is closed; tests simulate a restart). */
 export const forgetFileKeys = () => session.clear();
@@ -92,7 +110,7 @@ export const forgetFileKeys = () => session.clear();
 /** The key to encrypt with: { key, salt, rounds }, or null when the password is needed first. */
 async function encryptionKey(id) {
   const s = session.get(id); if (s) return s;
-  if (protRecord(id)) return null;
+  if (protMeta(id).state !== "none") return null;       // set, damaged or unreadable: only the password's key will do
   const l = legacyRecord(id); if (!l) return null;
   return { key: await crypto.subtle.importKey("raw", unb64(l.key), "AES-GCM", false, ["encrypt"]), salt: l.salt, rounds: 300000 };
 }

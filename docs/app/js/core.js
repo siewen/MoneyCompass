@@ -5,7 +5,6 @@ import { EXTRA } from "./lang-extra.js";
 import { NEW } from "./lang-new.js";
 import { ADV } from "./lang-advisors.js";
 import { openDb, closeDb, run, getOne, getEntries } from "./db.js";
-import { mergeProfiles } from "./merge.js";
 
 // ---------------------------------------------------------------- storage helpers
 
@@ -131,9 +130,10 @@ export function profileProblem(d) {
 // Storage model (MC-DATA-01; see the audit document 01_STORAGE_MIGRATION_AND_RECOVERY.md):
 //  * IndexedDB (db.js) is the ONE authoritative store of financial data: one record per profile { id, rev, text, savedAt }. "text" is the profile JSON exactly
 //    as written, so a migrated profile is byte-identical to what localStorage held, and a stored text can be compared with what a window last saw.
-//  * Every write is one transaction that first checks the revision this window's data is based on. If another window saved meanwhile, independent
-//    changes are merged (merge.js); a change both made differently is a conflict: nothing is overwritten, this window's version is kept as a recovery copy
-//    in the same transaction, and the user decides. Success is reported only after the transaction has completed.
+//  * Every write is one transaction that first checks the revision this window's data is based on. If another window saved meanwhile, the save is a
+//    conflict (MC-DATA-01 Rev2: changes are never combined automatically, because one change can alter the meaning of another, e.g. a currency
+//    conversion and an expense typed in the old currency): nothing is overwritten, this window's version is kept as a recovery copy in the same
+//    transaction, and the user decides. Success is reported only after the transaction has completed.
 //  * localStorage keeps only non-financial preferences, the picture, and the LEGACY records ("mc-p:*", "mc-index", "mc-recovery:*") which the migration
 //    copies once, verifies, and then never writes again: they stay as an identified recovery source (no automatic deletion in MC-DATA-01).
 //  * Nothing that cannot be read is ever replaced by an empty profile; a store that cannot be opened stops all financial writes (State.storage).
@@ -144,7 +144,7 @@ export const State = { data: newData(), id: "", listeners: [], recovery: null, c
 
 // The open profile in this window
 let rev = 0;              // the revision this window's data is based on (0: no record yet)
-let baseText = null;      // the stored text of that revision (the base of a three-way merge)
+let baseText = null;      // the stored text of that revision (what this window's changes are based on)
 let dirty = false;        // changes in memory that are not committed yet
 let screenBase = "";     // the data on screen when it was last loaded or committed (JSON): a change made in memory without save() still counts as unsaved
 let saving = 0;           // commits in progress
@@ -420,7 +420,7 @@ const broadcast = m => { try { channel?.postMessage({ ...m, tab: TAB }); } catch
 async function onRemote(m) {
   if (!m || m.tab === TAB || !storageReady()) return;
   if (m.type === "profiles") { await refreshList(); say("mc-profiles-changed"); return; }
-  if (m.type === "commit" && m.id === State.id && m.rev > rev) say("mc-remote-change", { id: m.id, rev: m.rev });   // main.js reloads when no dialog is open; otherwise the next save merges
+  if (m.type === "commit" && m.id === State.id && m.rev > rev) say("mc-remote-change", { id: m.id, rev: m.rev });   // main.js reloads when no dialog is open; otherwise the next save is a conflict
 }
 
 // ---------- saving ----------
@@ -454,19 +454,13 @@ async function commit(id, announce) {
     const g = P.get(id);
     g.onsuccess = () => {
       const cur = g.result, curRev = cur ? cur.rev | 0 : 0;
-      if (cur && curRev === baseRev && cur.text === base && text === base) { out = { ok: true, rev: baseRev, text, same: true }; return; }   // nothing changed: nothing to write
+      if (cur && cur.text === text) { out = { ok: true, rev: curRev, text, same: true }; return; }   // what is stored is exactly this window's data: nothing to write
       if (curRev === baseRev && (cur ? cur.text === base : base === null)) { P.put(record(id, baseRev + 1, text), id); out = { ok: true, rev: baseRev + 1, text }; return; }
-      // another window saved (or deleted) this profile since this window last loaded or saved it: never overwrite that
-      let conflicts = ["deleted"];
-      if (cur) {
-        let theirs = null; try { theirs = JSON.parse(cur.text); } catch { /* damaged */ }
-        conflicts = ["stored data is damaged"];
-        if (theirs && !profileProblem(theirs) && base !== null) {
-          const m = mergeProfiles(JSON.parse(base), JSON.parse(text), theirs);
-          if (m.ok) { const merged = JSON.stringify(m.data); P.put(record(id, curRev + 1, merged), id); out = { ok: true, rev: curRev + 1, text: merged, merged: true, sent: text }; return; }
-          conflicts = m.conflicts;
-        } else if (base === null) conflicts = ["created in another window"];
-      }
+      // another window saved (or deleted) this profile since this window last loaded or saved it: never overwrite that, and never combine the two
+      let theirs = null; try { theirs = cur ? JSON.parse(cur.text) : null; } catch { /* damaged */ }
+      const valid = !!theirs && !profileProblem(theirs);
+      if (valid && base !== null && text === base) { out = { ok: true, rev: curRev, text: cur.text, adopted: true, sent: text }; return; }   // this window changed nothing: show the stored version
+      const conflicts = !cur ? ["deleted"] : !valid ? ["stored data is damaged"] : base === null ? ["created in another window"] : ["changed in another window"];
       const copy = copyRecord(id, "conflict", text, "unresolved");   // this window's version is kept, in the same transaction
       t.objectStore("recovery").put(copy, copy.rid);
       out = { conflict: true, theirsRev: curRev, theirsText: cur ? cur.text : null, rid: copy.rid, conflicts, deleted: !cur, mine: text };
@@ -477,18 +471,16 @@ async function commit(id, announce) {
   const v = r.ok ? r.value : null;
   if (v?.ok) {
     if (State.id === id) {
-      rev = v.rev; baseText = v.text; saveFailed = false; clearTimeout(retryTimer); screenBase = v.sent || v.text;
-      if (v.merged) {                                                // bring the other window's changes in, keeping anything typed meanwhile
-        const now = JSON.stringify(State.data);
-        if (now === v.sent) State.data = normalise(JSON.parse(v.text));
-        else { const m = mergeProfiles(JSON.parse(v.sent), JSON.parse(now), JSON.parse(v.text)); if (m.ok) { State.data = normalise(m.data); dirty = true; } else {
-          const k = copyRecord(id, "conflict", now, "unresolved");      // what was typed meanwhile is kept before the user decides
-          const kept = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); });
-          if (kept.ok) State.copyCount++;                               // (not kept: mine stays null, so leaving or "use the stored version" tries again first)
-          State.conflict = { theirsRev: v.rev, theirsText: v.text, rid: kept.ok ? k.rid : null, conflicts: m.conflicts, mine: kept.ok ? now : null }; dirty = true;
-        } }
-        if (!dirty) snapshot();
-        say("mc-merged", { id });
+      const now = v.adopted ? JSON.stringify(State.data) : null;
+      if (v.adopted && now !== v.sent) {                             // the stored version changed AND something was typed here meanwhile: a conflict, never combined
+        const k = copyRecord(id, "conflict", now, "unresolved");      // what was typed meanwhile is kept before the user decides
+        const kept = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); });
+        if (kept.ok) State.copyCount++;                               // (not kept: mine stays null, so leaving or "use the stored version" tries again first)
+        State.conflict = { theirsRev: v.rev, theirsText: v.text, rid: kept.ok ? k.rid : null, conflicts: ["changed in another window"], mine: kept.ok ? now : null }; dirty = true;
+        status(); say("mc-conflict", State.conflict); return false;
+      } else {
+        rev = v.rev; baseText = v.text; saveFailed = false; clearTimeout(retryTimer); screenBase = v.sent || v.text;
+        if (v.adopted) { State.data = normalise(JSON.parse(v.text)); snapshot(); say("mc-reloaded", { id }); }   // nothing of this window's was lost
       }
     }
     broadcast({ type: "commit", id, rev: v.rev });

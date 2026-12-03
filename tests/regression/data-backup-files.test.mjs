@@ -5,7 +5,7 @@ import "../helpers/node-env.mjs";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { resetStorage, raw, rawKeys } from "../helpers/node-env.mjs";
+import { resetStorage, raw, rawKeys, setRaw, guardReads, guardRemoves } from "../helpers/node-env.mjs";
 import { stored } from "../helpers/idb-storage.mjs";
 import * as core from "../../docs/app/js/core.js";
 import * as crypt from "../../docs/app/js/crypt.js";
@@ -170,4 +170,60 @@ test("TC-BAK-014 DATA-008 deleting a profile removes its file-password check rec
   assert.equal(await core.deleteProfile(gone), true);
   assert.equal(raw("mc-fileprot:" + gone), null, "the check record of a deleted profile must be removed");
   assert.equal(raw("mc-filekey:" + gone), null);
+});
+
+// ---------------------------------------------------------------- MC-DATA-01 Rev2 (independent review): protection metadata failures, legacy key removal
+const legacyKeyFor = async (id, password) => {                                  // what versions before MC-DATA-01 stored: the derived, extractable key
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 300000 }, base, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  setRaw("mc-filekey:" + id, JSON.stringify({ salt: Buffer.from(salt).toString("base64"), key: Buffer.from(await crypto.subtle.exportKey("raw", key)).toString("base64") }));
+};
+
+test("TC-BAK-015 Rev2 damaged or unreadable protection metadata never lets a protected profile's backup be written with the built-in key", async () => {
+  const id = core.State.id;
+  assert.equal(crypt.fileProtectionProblem(), ""); assert.equal(crypt.fileProtected(), false, "genuinely absent metadata: not protected");
+  assert.equal(JSON.parse(await crypt.backupFileText(sample())).Kdf, "builtin", "only then is the built-in key used");
+  await crypt.setFilePassword("synthetic-password-123"); crypt.forgetFileKeys();      // protected; the app was closed and opened again
+  const good = raw("mc-fileprot:" + id);
+  for (const [what, damage, undo, problem] of [
+    ["malformed check record", () => setRaw("mc-fileprot:" + id, "{broken"), () => setRaw("mc-fileprot:" + id, good), "damaged"],
+    ["check record with missing fields", () => setRaw("mc-fileprot:" + id, JSON.stringify({ v: 2, salt: "AAAA" })), () => setRaw("mc-fileprot:" + id, good), "damaged"],
+    ["browser refuses to read the check record", () => guardReads(k => k === "mc-fileprot:" + id), () => guardReads(null), "unavailable"],
+    ["browser refuses to read the legacy key record", () => guardReads(k => k === "mc-filekey:" + id), () => guardReads(null), "unavailable"],
+  ]) {
+    damage();
+    assert.equal(crypt.fileProtectionProblem(), problem, what);
+    assert.equal(crypt.fileProtected(), true, what + ": still treated as protected");
+    assert.equal(crypt.needsFilePassword(), true, what);
+    assert.equal(await crypt.backupFileText(sample()), null, what + ": the backup must not be written with the built-in key");
+    assert.equal(await crypt.profileFileText(sample()), null, what + ": nor a profile file in plain text");
+    undo();
+  }
+  setRaw("mc-filekey:" + id, "not json");                                       // a damaged record of an older version, without a check record
+  globalThis.localStorage.removeItem("mc-fileprot:" + id);
+  assert.equal(crypt.fileProtectionProblem(), "damaged"); assert.equal(crypt.fileProtected(), true);
+  assert.equal(await crypt.backupFileText(sample()), null, "a damaged legacy record also keeps the backup paused");
+  assert.equal(await crypt.setFilePassword("synthetic-password-456"), true, "setting the password again is the way out");
+  assert.equal(crypt.fileProtectionProblem(), ""); assert.equal(JSON.parse(await crypt.backupFileText(sample())).Kdf, "PBKDF2-SHA256");
+});
+
+test("TC-BAK-016 Rev2 removal of an older version's extractable key is verified; a key that could not be removed is reported", async () => {
+  const id = core.State.id;
+  await legacyKeyFor(id, "synthetic-legacy-pw"); crypt.forgetFileKeys();
+  guardRemoves(k => k === "mc-filekey:" + id);                                  // the browser refuses to remove it
+  assert.equal(await crypt.unlockFilePassword("synthetic-legacy-pw"), true, "the password is accepted and the check record stored");
+  assert.ok(raw("mc-fileprot:" + id));
+  assert.notEqual(raw("mc-filekey:" + id), null, "the browser kept the old key");
+  assert.equal(crypt.legacyKeyStored(), true, "the remaining risk is reported, not hidden");
+  assert.equal(await crypt.setFilePassword("synthetic-password-789"), true);
+  assert.equal(crypt.legacyKeyStored(), true, "still reported after a new password");
+  assert.equal(crypt.removeFilePassword(), false, "turning the password off is not reported as done while the old key remains");
+  guardRemoves(null);
+  assert.equal(await crypt.setFilePassword("synthetic-password-789"), true);
+  assert.equal(raw("mc-filekey:" + id), null, "removed once the browser allows it");
+  assert.equal(crypt.legacyKeyStored(), false);
+  guardReads(k => k === "mc-filekey:" + id);
+  assert.equal(crypt.legacyKeyStored(), true, "a browser that does not answer is not taken as 'removed'");
+  guardReads(null);
 });

@@ -8,7 +8,7 @@ import {
 import { esc, card, heading, hint, row, field, textInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
-import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword } from "./crypt.js";
+import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword, fileProtectionProblem, legacyKeyStored } from "./crypt.js";
 import { Rates } from "./rates.js";
 import { autoSupported, backupInfo, backupLine, chooseBackupFile, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
 import { openBankImport } from "./pages-pro.js";
@@ -161,11 +161,12 @@ export async function saveProfileFile() {
 }
 /** Enter the file password for this session (MC-DATA-01, DATA-008: it is never stored). True when it is right. */
 export async function askFilePassword() {
+  if (fileProtectionProblem()) { toast("🔒 " + T("The password check stored in this browser for this profile cannot be read, so protected files and the automatic backup are paused: nothing is written without your password protection. Set the file password again (Change password…) to continue."), "bad"); return false; }   // no password can be checked against unreadable metadata
   for (let retry = false; ; retry = true) {
     if (retry) toast(T("Wrong password – try again."), "bad");
     const pw = await passwordBox(T("Password for profile files"), T("Your profile files and backups are protected. Enter the file password: MoneyCompass keeps it only until you close it, never in the browser's storage."));
     if (pw === null || pw === undefined) return false;
-    if (await unlockFilePassword(pw)) return true;
+    if (await unlockFilePassword(pw)) { if (legacyKeyStored()) toast("⚠️ " + T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."), "bad"); return true; }
   }
 }
 App.askFilePassword = askFilePassword;
@@ -303,7 +304,7 @@ export function openConflict() {
   const c = State.conflict; if (!c) return null;
   if (conflictBox && !conflictBox.closed) return conflictBox;
   const what = c.deleted ? T("Another window deleted this profile while you were changing it here.")
-    : T("Another window saved this profile while you were changing it here, and both windows changed the same entries.");
+    : T("Another window saved this profile while it was being changed here. The two versions are never combined automatically, because one change can alter the meaning of another (for example a currency conversion).");
   const p = conflictBox = popup(`<div class="box-head"><span class="box-icon danger">!</span><h2>${esc(T("Two versions of this profile"))}</h2></div>
     <p class="popup-text">${esc(what)} ${esc(c.rid ? T("Nothing was overwritten. Your version is kept as a recovery copy until you decide.") : T("Nothing was overwritten. Your version could not be kept as a recovery copy yet: save it to a file before you decide."))}</p>
     <div class="box-buttons rc-btns"><button class="btn main" data-cf="theirs">${esc(c.deleted ? T("Accept the deletion") : T("Use the stored version"))}</button><button class="btn second" data-cf="mine">${esc(c.deleted ? T("Keep this profile") : T("Keep my version"))}</button><button class="btn second" data-cf="file">${esc(T("Save my version to a file"))}</button></div>
@@ -383,6 +384,7 @@ export function openOptions() {
         ${rowI("lock", T("Status"), fileProtected() ? T("Protected") : T("Off"), fileProtected())}
         <p class="hint">${esc(fileProtected() ? T("Profile files you save are encrypted (AES-256) and open only with the password.") : T("Set a password so that only you can open your profile files."))}</p>
         <p class="hint">${esc(T("The password is never saved and can't be recovered."))}</p>
+        ${fileProtectionProblem() ? `<p class="hint">🔒 ${esc(T("The password check stored in this browser for this profile cannot be read, so protected files and the automatic backup are paused: nothing is written without your password protection. Set the file password again (Change password…) to continue."))}</p>` : ""}${legacyKeyStored() && !needsFilePassword() ? `<p class="hint">⚠️ ${esc(T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."))}</p>` : ""}
         ${needsFilePassword() ? `<p class="hint">${esc(T("Enter the password once after opening MoneyCompass to save protected files and to continue the automatic backup."))}</p><div class="st-btns"><button class="btn main" data-action="file-pw-unlock">${ico("lock")} ${esc(T("Enter password…"))}</button></div>` : ""}
         <div class="st-btns">${fileProtected() ? `<button class="btn second" data-action="file-pw">${esc(T("Change password…"))}</button><button class="btn second" data-action="file-pw-off">${esc(T("Turn off"))}</button>`
           : `<button class="btn main" data-action="file-pw">${ico("lock")} ${esc(T("Protect with a password…") + (license.isPro ? "" : " 🔒"))}</button>`}</div></div>
@@ -419,7 +421,7 @@ export function openOptions() {
     const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it."), true);
     if (!pw) return;
     if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return; }
-    toast("🔒 " + T("Profile files are now protected."), "good"); p.close(); openOptions();
+    toast("🔒 " + T("Profile files are now protected."), "good"); if (legacyKeyStored()) toast("⚠️ " + T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."), "bad"); p.close(); openOptions();
   };
   el.querySelector('[data-action="file-pw-unlock"]')?.addEventListener("click", async () => { if (await askFilePassword()) { toast("🔒 " + T("Password entered. Protected files can be saved again."), "good"); p.close(); openOptions(); } });
   el.querySelector('[data-action="file-pw-off"]')?.addEventListener("click", async () => {

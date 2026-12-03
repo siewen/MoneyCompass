@@ -13,8 +13,9 @@ export const faults = {
   commit: null,                 // (storeNames:string[], mode) => error name | null: the transaction aborts when it would commit (e.g. quota at commit)
   afterCommit: null,            // (storeNames, mode) => void: called after a commit was applied (tests use it to "terminate" at a precise step)
   getAll: null,                 // (storeName) => error name | null
+  openHang: false,              // MC-DATA-01 Rev2: indexedDB.open gives no answer at all while true (then it goes on normally)
 };
-export function resetIdb() { for (const c of [...conns]) c._closed = true; conns.clear(); dbs.clear(); active = []; Object.assign(faults, { open: null, upgradeBlocked: false, write: null, commit: null, afterCommit: null, getAll: null }); }
+export function resetIdb() { for (const c of [...conns]) c._closed = true; conns.clear(); dbs.clear(); active = []; Object.assign(faults, { open: null, upgradeBlocked: false, write: null, commit: null, afterCommit: null, getAll: null, openHang: false }); }
 /** The stored value of a key, outside any transaction (for assertions). */
 export function peek(dbName, store, key) { const s = dbs.get(dbName)?.stores.get(store); return s && s.data.has(key) ? structuredClone(s.data.get(key)) : undefined; }
 export function peekAll(dbName, store) { const s = dbs.get(dbName)?.stores.get(store); return s ? [...s.data.entries()].map(([k, v]) => [k, structuredClone(v)]) : []; }
@@ -144,7 +145,8 @@ class DB {
 
 function open(name, version) {
   const r = new Req(null, null); r.onupgradeneeded = r.onblocked = null;
-  later(() => {
+  const go = () => {
+    if (faults.openHang) { setTimeout(go, 5); return; }
     if (faults.open) { r.error = domErr(faults.open, "simulated " + faults.open); fire(r, "error"); return; }
     const cur = dbs.get(name);
     const want = version ?? (cur ? cur.version : 1);
@@ -172,7 +174,8 @@ function open(name, version) {
       }
     }
     proceed();
-  });
+  };
+  later(go);
   return r;
 }
 export const fakeIndexedDB = { open, deleteDatabase(name) { const r = new Req(null, null); later(() => { dbs.delete(name); fire(r, "success"); }); return r; } };

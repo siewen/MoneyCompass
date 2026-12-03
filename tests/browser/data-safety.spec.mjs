@@ -60,6 +60,8 @@ test("TC-BRW-015 DATA-006 two tabs: a sequential edit made in one tab is picked 
   expect(seen).toContain("SYNTH-TAB1"); await a.context.close();
 });
 
+// MC-DATA-01 Rev2 adaptation: automatic merging was removed (independent review). "No edit is lost" is now asserted as: one tab's version is
+// stored exactly, and the other tab's edit is kept as an unresolved conflict copy while that tab reports the conflict - never silently combined.
 test("TC-BRW-016 DATA-006 two tabs editing at the same moment: no edit is lost", async ({ browser, server }) => {
   const a = await startFresh(browser, server), { page } = a;
   const r = await page.evaluate(async () => {   // two same-origin app instances on one JS thread = deterministic simultaneous edits
@@ -69,10 +71,13 @@ test("TC-BRW-016 DATA-006 two tabs editing at the same moment: no edit is lost",
     const c1 = await f1.contentWindow.eval('import("/app/js/core.js")'), c2 = await f2.contentWindow.eval('import("/app/js/core.js")');
     const e = (id, d) => ({ Id: id, Date: "2026-11-09T00:00:00", Amount: 1, Category: "Food", Description: d, Essential: false });
     c1.State.data.Expenses.push(e("X", "TAB1-X")); c1.save(); c2.State.data.Expenses.push(e("Y", "TAB2-Y")); c2.save(); await sleep(1000);
-    const db = await import("/app/js/db.js"), rec = await db.getOne("profiles", c1.State.id);
-    return JSON.parse(rec.value.text).Expenses.map(x => x.Description);
+    const db = await import("/app/js/db.js"), rec = await db.getOne("profiles", c1.State.id), copies = (await db.getEntries("recovery")).value.map(([, v]) => v);
+    return { stored: JSON.parse(rec.value.text).Expenses.map(x => x.Description), kept: copies.filter(c => c.reason === "conflict" && c.status === "unresolved").flatMap(c => JSON.parse(c.text).Expenses.map(x => x.Description)), states: [c1.saveStatus(), c2.saveStatus()] };
   });
-  expect(r.includes("TAB1-X") && r.includes("TAB2-Y"), "DATA-006: stored expenses after simultaneous edits: " + JSON.stringify(r)).toBe(true); await a.context.close();
+  const all = r.stored.concat(r.kept);
+  expect(all.includes("TAB1-X") && all.includes("TAB2-Y"), "DATA-006: an edit was lost: " + JSON.stringify(r)).toBe(true);
+  expect(r.stored.includes("TAB1-X") !== r.stored.includes("TAB2-Y"), "exactly one tab's version is stored, never a silent combination: " + JSON.stringify(r)).toBe(true);
+  expect(r.states.slice().sort(), "the other tab reports the conflict").toEqual(["conflict", "saved"]); await a.context.close();
 });
 
 test("TC-BRW-017 DATA-006 a change to an unrelated storage key in another tab does not discard unsaved in-memory edits", async ({ browser, server }) => {

@@ -12,7 +12,7 @@
 // another profile already uses is refused (isSameEntry); turning the backup off or deleting the profile cancels what is still pending.
 import { T, State, store, fmtDate, markFileBase, profileExists, readStoredProfile, saveQuiet } from "./core.js";
 import { esc, toast } from "./ui.js";
-import { backupFileText, needsFilePassword } from "./crypt.js";
+import { backupFileText, needsFilePassword, fileProtectionProblem } from "./crypt.js";
 import { App } from "./app.js";
 import { run } from "./db.js";
 
@@ -76,7 +76,7 @@ async function refresh(id = State.id) {
   const h = look.handle;
   let perm; try { perm = await h.queryPermission({ mode: "readwrite" }); } catch { perm = "prompt"; }
   const fail = m.fail || null;
-  if (perm === "granted" && needsFilePassword(id)) { live.set(id, { status: "paused", fail, why: "password" }); return; }
+  if (perm === "granted" && needsFilePassword(id)) { live.set(id, { status: "paused", fail, why: fileProtectionProblem(id) ? "protection" : "password" }); return; }
   live.set(id, perm !== "granted" ? { status: "paused", fail } : fail ? { status: "error", fail } : { status: "on", fail: null });
   if (perm === "granted" && fail) retryLater(id, fail.count);   // a failure that was still open when the app was closed: try again now
 }
@@ -181,7 +181,7 @@ function runBackup(id, { interactive = false } = {}) {
     } catch (e) {
       if (e instanceof Skip) return "skipped";
       if (stale()) return "off";
-      if (e instanceof NeedsPassword) { live.set(id, { status: "paused", fail: stateOf(id).fail, at: stateOf(id).at, why: "password" }); return "paused"; }
+      if (e instanceof NeedsPassword) { live.set(id, { status: "paused", fail: stateOf(id).fail, at: stateOf(id).at, why: fileProtectionProblem(id) ? "protection" : "password" }); return "paused"; }
       if (e instanceof LooksEmpty) { live.set(id, { status: "paused", fail: stateOf(id).fail, at: stateOf(id).at, why: "empty" }); return "paused"; }
       noteFailure(id, e); return stateOf(id).status === "paused" ? "paused" : "error";
     } finally { onChange(); }
@@ -249,7 +249,7 @@ export function backupSoon(id = State.id) {
   if (!id || (id === State.id && State.recovery)) return;
   const s = stateOf(id);
   // a pause for the file password ends when it was entered; a pause for an empty profile ends when the profile has entries again
-  const resumable = s.status === "paused" && ((s.why === "password" && !needsFilePassword(id)) || (s.why === "empty" && id === State.id && reminderEntries() > 0));
+  const resumable = s.status === "paused" && (((s.why === "password" || s.why === "protection") && !needsFilePassword(id)) || (s.why === "empty" && id === State.id && reminderEntries() > 0));
   if (s.status !== "on" && s.status !== "error" && !resumable) return;   // off = not set up; paused = waiting for the user's permission
   if (s.fail?.kind === "nohandle") return;                  // nothing to write into until the file is chosen again
   schedule(id, (s.fail?.count || 0) >= RETRY_AFTER.length ? 60000 : 3000);   // many failures in a row: at most one attempt a minute
@@ -276,6 +276,7 @@ function barContent(saveFile) {
   // The backup is set up, but after a restart the browser asks once more for permission to write the file.
   // In its question, "Allow on every visit" makes this permanent (Chrome and Edge, installed app).
   if (b.status === "paused" && b.why === "password") return { text: "🔒 " + T("Backup protection requires your password. The automatic backup is paused until you enter it (MoneyCompass keeps it only until you close it)."), btn: T("Enter password…"), act: async () => (await App.askFilePassword?.()) && resumeBackup() };
+  if (b.status === "paused" && b.why === "protection") return { text: "🔒 " + T("The password check stored in this browser for this profile cannot be read, so protected files and the automatic backup are paused: nothing is written without your password protection. Set the file password again (Change password…) to continue."), btn: T("Settings"), act: () => App.openOptions?.() };
   if (b.status === "paused" && b.why === "empty") return { text: "⚠️ " + T("This profile is empty, but its backup file holds entries. The backup was not overwritten. If you really want to back up the empty profile, choose the file again."), btn: T("Choose the file again"), act: chooseBackupFile };
   if (b.status === "paused") return { text: "🛡️ " + T("Automatic backup is on, but your browser needs your permission again after a restart. Click Allow and choose \"Allow on every visit\" – then it won't ask again."), btn: T("Allow"), act: resumeBackup };
   if (b.status === "error") return { text: "⚠️ " + failureText(b.failure, lastGood(b)), btn: T("Try again"), act: resumeBackup, alt: { btn: T("Choose the file again"), act: chooseBackupFile } };
@@ -314,6 +315,7 @@ export function backupLine() {
   const b = backupInfo();
   if (b.status === "on") return T("Automatic backup: on · file {0} · last saved {1}", b.file, fmtDate(b.at) + " " + b.at.slice(11, 16));
   if (b.status === "paused" && b.why === "password") return T("Automatic backup: paused until you enter the file password · file {0}", b.file);
+  if (b.status === "paused" && b.why === "protection") return T("Automatic backup: paused, the file password check cannot be read · file {0}", b.file);
   if (b.status === "paused" && b.why === "empty") return T("Automatic backup: paused, the profile is empty but the backup file is not · file {0}", b.file);
   if (b.status === "paused") return T("Automatic backup: on, waiting for the browser's permission · file {0}", b.file);
   if (b.status === "error") return (b.failure === "write" || b.failure === "unavailable" ? T("Automatic backup: could not write file {0}", b.file) : T("Automatic backup: needs your attention · file {0}", b.file)) + " · " + T("last successful backup: {0}", lastGood(b));

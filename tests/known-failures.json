@@ -59,7 +59,7 @@
     "TC-BRW-017"
    ],
    "by": "MC-DATA-01",
-   "note": "revision-checked IndexedDB transactions with a three-way merge; a real conflict keeps both versions and asks the user; only a change to the open profile reloads it, never over unsaved edits"
+   "note": "revision-checked IndexedDB transactions; another window's save makes the next save an explicit conflict (never combined automatically, MC-DATA-01 Rev2) that keeps both versions and asks the user; only a change to the open profile reloads it, never over unsaved edits"
   },
   "DATA-008": {
    "tests": [

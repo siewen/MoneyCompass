@@ -10,7 +10,7 @@ import { resetStorage, setRaw, raw, rawKeys, guardReads } from "../helpers/node-
 import { stored, storedRecord, storedIds, recoveryRecords, meta, failCommits, faults } from "../helpers/idb-storage.mjs";
 import { fakeIndexedDB, peek, poke, closeAll } from "../helpers/fake-idb.mjs";
 import * as core from "../../docs/app/js/core.js";
-import { closeDb } from "../../docs/app/js/db.js";
+import { closeDb, openDb, setOpenTimeout } from "../../docs/app/js/db.js";
 
 const exp = (id, amount = 5) => ({ Id: id, Date: "2026-11-01T00:00:00", Amount: amount, Category: "Food", Description: "SYNTH-" + id, Essential: true });
 const profile = (name, ...expenses) => { const d = core.newData(); d.Settings.ProfileName = name; d.Expenses.push(...expenses); return d; };
@@ -329,4 +329,29 @@ test("TC-MIG-025 rollback compatibility: after migrating and saving, the legacy 
   assert.deepEqual(legacySnapshot(), before, "an older version (rollback) finds its own records unchanged");
   assert.ok(JSON.parse(before["mc-p:a"]).Expenses.every(e => e.Id !== "NEW"));
   assert.ok(JSON.parse(stored("a")).Expenses.some(e => e.Id === "NEW"), "the newer change exists only in the new store (documented in the rollback procedure)");
+});
+
+test("TC-MIG-026 Rev2 the browser never answers the database open: after the timeout nothing is shown as the user's data and nothing is written; a late open is handled safely", { timeout: 15000 }, async () => {
+  await core.startStorage(); core.State.data.Expenses.push(exp("kept", 7)); assert.equal(await core.save(), true);
+  const id = core.State.id, before = storedRecord(id), ids = storedIds();
+  closeDb(); setOpenTimeout(60); faults.openHang = true;                  // a new page load; the browser gives no answer to indexedDB.open
+  try {
+    await core.startStorage();
+    assert.deepEqual(core.State.storage, { state: "failed", reason: "timeout", detail: "" }, "the page explains instead of waiting forever");
+    assert.equal(core.State.id, "", "no profile is presented as the user's data");
+    core.State.data.Expenses.push(exp("must-not-be-written"));
+    assert.equal(await core.save(), false, "saving is refused while the database is not open");
+    assert.equal(await core.createProfile("SYNTH-NEW"), false, "no profile is created");
+    assert.equal((await openDb()).reason, "timeout", "every later call gets the same answer: nothing reaches the store");
+    faults.openHang = false;                                             // the browser answers late
+    let o; for (let i = 0; i < 100 && !(o = await openDb()).ok; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(o.ok, true, "the late open completes and is kept (the page announces mc-db-ready and starts again)");
+    assert.equal(core.State.storage.state, "failed", "a late open alone writes nothing and opens nothing");
+    assert.deepEqual(storedRecord(id), before); assert.deepEqual(storedIds(), ids);
+    await core.startStorage();                                           // what the page does on mc-db-ready
+    assert.equal(core.State.storage.state, "ready");
+    assert.equal(core.State.id, id, "the stored profile opens, not a new empty one");
+    assert.deepEqual(core.State.data.Expenses.map(e => e.Id), ["kept"]);
+    assert.deepEqual(storedIds(), ids, "nothing was created");
+  } finally { faults.openHang = false; setOpenTimeout(15000); }
 });

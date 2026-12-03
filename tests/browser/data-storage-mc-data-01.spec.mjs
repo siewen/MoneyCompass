@@ -14,7 +14,9 @@ async function secondTab(a, server) {
 }
 const legacyProfile = (name, ...expenses) => JSON.stringify({ Incomes: [], Expenses: expenses, Holdings: [], Offers: [], Loans: [], Goals: [], Received: [], Settings: { ProfileName: name, Language: "en", TermsAccepted: "2026-11-01" } });
 
-test("TC-BRW-090 DATA-006 two real tabs add different entries at the same moment: both are stored and both tabs show them", async ({ browser, server }) => {
+// MC-DATA-01 Rev2 adaptation: automatic merging was removed. TC-BRW-090 asserted that both entries were combined; it now asserts the same
+// guarantee (nothing lost, nothing overwritten silently) through a conflict that keeps the later tab's version.
+test("TC-BRW-090 DATA-006 two real tabs add different entries at the same moment: one is stored, the other becomes a conflict, nothing is lost", async ({ browser, server }) => {
   const a = await startFresh(browser, server), t2 = await secondTab(a, server);
   await core(a.page, async c => { c.State.data.Expenses.push({ Id: "base", Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "SYNTH-BASE", Essential: false }); await c.save(); });
   await expect.poll(() => core(t2.page, c => c.State.data.Expenses.map(e => e.Id))).toContain("base");      // the other tab picked it up
@@ -23,8 +25,30 @@ test("TC-BRW-090 DATA-006 two real tabs add different entries at the same moment
     core(t2.page, async c => { c.State.data.Expenses.push({ Id: "t2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "SYNTH-TAB2", Essential: false }); return c.save(); }),
   ]);
   const id = await currentId(a.page);
-  await expect.poll(async () => JSON.parse(await storedText(a.page, id)).Expenses.map(e => e.Id).sort()).toEqual(["base", "t1", "t2"]);
-  for (const p of [a.page, t2.page]) await expect.poll(() => core(p, c => c.State.data.Expenses.map(e => e.Id).sort())).toEqual(["base", "t1", "t2"]);
+  const storedIds = JSON.parse(await storedText(a.page, id)).Expenses.map(e => e.Id).sort();
+  expect([["base", "t1"], ["base", "t2"]], "exactly one tab's version is stored, never a combination").toContainEqual(storedIds);
+  const later = storedIds.includes("t1") ? "t2" : "t1", laterPage = later === "t1" ? a.page : t2.page;
+  expect(await core(laterPage, c => c.saveStatus())).toBe("conflict");
+  expect((await recoveryRecords(a.page)).some(r => r.reason === "conflict" && r.status === "unresolved" && JSON.parse(r.text).Expenses.some(e => e.Id === later)), "the other tab's entry is kept").toBe(true);
+  expect(a.errors.concat(t2.errors)).toEqual([]); await a.context.close();
+});
+
+test("TC-BRW-100 Rev2 two real tabs: a currency conversion in one and an expense typed in the old currency in the other are never combined", async ({ browser, server }) => {
+  const a = await startFresh(browser, server);
+  await core(a.page, async c => { c.State.data.Settings.EurToPln = 4; c.State.data.Expenses.push({ Id: "base", Date: "2026-11-01T00:00:00", Amount: 400, Category: "Food", Description: "SYNTH-BASE", Essential: false }); await c.save(); });
+  const t2 = await secondTab(a, server);
+  expect(await core(t2.page, c => c.State.data.Settings.Currency)).toBe("PLN");
+  await core(t2.page, c => { c.State.data.Expenses.push({ Id: "pln", Date: "2026-11-02T00:00:00", Amount: 100, Category: "Food", Description: "SYNTH-PLN", Essential: false }); });   // tab B: typed in PLN, not saved yet
+  expect(await core(a.page, async c => { const e = c.convertProfile(c.State.data, "EUR"); return e === null && await c.save(); })).toBe(true);   // tab A converts to EUR and saves
+  expect(await core(t2.page, c => c.save()), "tab B's save must not report success").toBe(false);
+  const id = await currentId(a.page), s = JSON.parse(await storedText(a.page, id));
+  expect(s.Settings.Currency).toBe("EUR");
+  expect(s.Expenses.map(e => [e.Id, e.Amount]), "the PLN expense must not land in the EUR profile").toEqual([["base", 100]]);
+  const kept = (await recoveryRecords(a.page)).find(r => r.reason === "conflict" && r.status === "unresolved"); expect(kept).toBeTruthy();
+  const k = JSON.parse(kept.text);
+  expect([k.Settings.Currency, k.Expenses.map(e => [e.Id, e.Amount])]).toEqual(["PLN", [["base", 400], ["pln", 100]]]);
+  const box = t2.page.locator(".popup-back.open").filter({ hasText: "Two versions of this profile" }); await expect(box).toBeVisible();
+  await expect(box).toContainText("never combined automatically");
   expect(a.errors.concat(t2.errors)).toEqual([]); await a.context.close();
 });
 
@@ -103,6 +127,35 @@ test("TC-BRW-094 a browser without usable storage: a clear message, no dashboard
     await expect(a.page.locator("#tb-save")).toHaveAttribute("data-state", "unavailable");
     expect(a.errors.filter(e => !/SecurityError|disabled/.test(e))).toEqual([]); await a.context.close();
   }
+});
+
+test("TC-BRW-101 Rev2 the browser never answers the database open: an explanation instead of an endless 'Opening', no dashboard, no writes; a late answer continues safely", async ({ browser, server }) => {
+  test.setTimeout(90000);
+  const a = await startFresh(browser, server), { page } = a;
+  await core(page, async c => { c.State.data.Expenses.push({ Id: "late", Date: "2026-11-01T00:00:00", Amount: 7, Category: "Food", Description: "SYNTH-LATE", Essential: false }); await c.save(); });
+  const id = await currentId(page), before = await storedText(page, id);
+  // from the next page load on, indexedDB.open of MoneyCompass gets no answer until window.__releaseOpen() (the known WebKit defect, simulated)
+  await a.context.addInitScript(() => {
+    const realOpen = IDBFactory.prototype.open; let hang = true; const pending = [];
+    IDBFactory.prototype.open = function (name, v) {
+      if (!hang || name !== "moneycompass") return realOpen.call(this, name, v);
+      const fake = {}; pending.push({ self: this, name, v, fake }); return fake;
+    };
+    window.__releaseOpen = () => { hang = false; for (const p of pending) { const r = realOpen.call(p.self, p.name, p.v);
+      for (const ev of ["upgradeneeded", "success", "error", "blocked"]) r["on" + ev] = e => { p.fake.result = r.result; p.fake.error = r.error; p.fake["on" + ev]?.(e); }; } };
+  });
+  await page.reload();
+  await page.waitForTimeout(2000);
+  expect(await page.locator("#tabs [data-tab]").count(), "while the open is pending, no dashboard is built").toBe(0);
+  const block = page.locator(".storage-block"); await expect(block).toContainText("has not opened MoneyCompass's storage yet", { timeout: 25000 });
+  expect(await page.locator(".grid, .card:not(.storage-block)").count(), "no page content is shown behind the message").toBe(0);
+  await expect(page.locator("#tb-save")).toHaveAttribute("data-state", "unavailable");
+  expect(await core(page, async c => { c.State.data.Expenses.push({ Id: "x", Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "SYNTH-X", Essential: false }); return c.save(); }), "saving is refused").toBe(false);
+  await page.evaluate(() => window.__releaseOpen());                       // the browser answers late
+  await page.waitForSelector("#tabs [data-tab]", { timeout: 15000 });
+  expect(await core(page, c => [c.State.id, c.State.data.Expenses.map(e => e.Id)])).toEqual([id, ["late"]]);
+  expect(await storedText(page, id), "nothing was written while the storage was not open").toBe(before);
+  expect(a.errors).toEqual([]); await a.context.close();
 });
 
 test("TC-BRW-095 DATA-007 a save the browser refuses is reported at once, the data stays on screen, and it is stored once the browser accepts it again", async ({ browser, server }) => {

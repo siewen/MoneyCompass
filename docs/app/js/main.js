@@ -599,6 +599,7 @@ function storageProblemText(s) {
     unsupported: T("This browser does not offer the storage MoneyCompass needs. Nothing was changed. Use a current browser in a normal (not private) window."),
     unavailable: T("The browser does not allow MoneyCompass to store data here (for example in a private window, or with site data turned off). Nothing was changed."),
     blocked: T("MoneyCompass is open in another tab with an older version, which keeps the storage busy. Close the other MoneyCompass tabs; this page continues by itself."),
+    timeout: T("The browser has not opened MoneyCompass's storage yet. Nothing was changed and nothing is written meanwhile. This page continues by itself if the browser answers; otherwise reload the page, or restart the browser."),
     newer: T("A newer version of MoneyCompass has already updated the storage in this browser. Reload the page to use the newer version; this copy writes nothing."),
     quota: T("The browser storage is full, so MoneyCompass could not open your data. Nothing was changed. Free some space, then reload the page."),
     migration: T("Your data could not be moved safely to the new storage, so nothing was moved and nothing was deleted: it is unchanged in this browser. Reload the page to try again."),
@@ -709,8 +710,8 @@ async function start() {
     toast(e.detail?.reason === "quota" ? T("Not saved: the browser storage is full. Your changes are still on the screen. Free some space or save your profile to a file.") : T("Not saved: the browser could not store your latest changes. They are still on the screen and MoneyCompass tries again. Save your profile to a file to be safe."), "bad");
   });
   window.addEventListener("mc-conflict", () => { buildShell(); openConflict(); });
-  window.addEventListener("mc-merged", () => { if (noDialog()) render(); });
-  window.addEventListener("mc-remote-change", async () => { if (noDialog() && !hasUnsavedChanges() && await reloadCurrent()) buildShell(); });   // otherwise the next save merges
+  window.addEventListener("mc-reloaded", () => { if (noDialog()) buildShell(); });
+  window.addEventListener("mc-remote-change", async () => { if (noDialog() && !hasUnsavedChanges() && await reloadCurrent()) buildShell(); });   // otherwise the next save is a conflict (never merged)
   window.addEventListener("mc-profiles-changed", () => { if (noDialog()) buildShell(); });
   window.addEventListener("mc-profile-gone", () => { buildShell(); toast(T("This profile was deleted in another window. Another profile is open now; the deleted one is kept in Recovery copies (Profile & Security)."), "bad"); });
   window.addEventListener("mc-storage", () => buildShell());

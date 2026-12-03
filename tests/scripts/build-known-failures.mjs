@@ -66,8 +66,8 @@ const resolved = {
   "DATA-005": { tests: ["TC-BRW-014"], by: "MC-DATA-HF-01", note: "saving, restoring and automatic backup are available to free users" },
   "DATA-014": { tests: ["TC-BRW-025"], by: "MC-DATA-HF-01", note: "was BLOCKED (OWNER_LICENCE_KEY_REQUIRED); now runs without a licence and passes" },
   "DATA-016": { tests: ["TC-BRW-019"], by: "MC-DATA-HF-01", note: "a restore keeps a verified recovery copy of the replaced data" },
-  // Resolved by MC-DATA-01 (before/after evidence: MC-DATA-01 evidence/before and evidence/after). TC-BAK-001 (DATA-003) stays registered: owner decision, see 03_REMAINING_OBLIGATIONS.md.
-  "DATA-006": { tests: ["TC-BRW-016", "TC-BRW-017"], by: "MC-DATA-01", note: "revision-checked IndexedDB transactions with a three-way merge; a real conflict keeps both versions and asks the user; only a change to the open profile reloads it, never over unsaved edits" },
+  // Resolved by MC-DATA-01 (before/after evidence: MC-DATA-01 evidence/before and evidence/after). TC-BAK-001 (DATA-003) stays registered: DATA-003 remains open (the built-in key is retained, not resolved), see 03_REMAINING_OBLIGATIONS.md.
+  "DATA-006": { tests: ["TC-BRW-016", "TC-BRW-017"], by: "MC-DATA-01", note: "revision-checked IndexedDB transactions; another window's save makes the next save an explicit conflict (never combined automatically, MC-DATA-01 Rev2) that keeps both versions and asks the user; only a change to the open profile reloads it, never over unsaved edits" },
   "DATA-008": { tests: ["TC-BAK-003"], by: "MC-DATA-01", note: "the password-derived file key is kept in memory for the session only; a password verifier, never a key, is stored; a legacy stored key is removed once the password is proven" },
   "DATA-010": { tests: ["TC-STO-011"], by: "MC-DATA-01", note: "numeric fields of entries and settings are coerced to finite numbers when a profile is loaded" },
   "DATA-015": { tests: ["TC-STO-012"], by: "MC-DATA-01", note: "__proto__, constructor and prototype keys are dropped when a profile is loaded" },

@@ -15,14 +15,20 @@ const ids = d => d.Expenses.map(e => e.Id);
 const both = async () => { await A.startStorage(); await B.startStorage(); };
 beforeEach(async () => { resetStorage(); closeDb(); await A.startStorage(); A.State.data.Expenses.push(exp("base", 1)); await A.save(); await B.startStorage(); });
 
-test("TC-CON-001 DATA-006 two windows add different entries at the same moment: both are stored (merged), nothing is lost", async () => {
+// MC-DATA-01 Rev2 adaptation: automatic merging was removed (independent review: one change can alter the meaning of another, TC-CON-026).
+// TC-CON-001, 018, 019 and 025 asserted merged results; they now assert the same data-integrity guarantee - nothing is lost, nothing is
+// overwritten silently - through an explicit conflict that keeps both versions.
+test("TC-CON-001 DATA-006 two windows add different entries at the same moment: the first is stored, the second becomes a conflict, nothing is lost", async () => {
   A.State.data.Expenses.push(exp("fromA")); B.State.data.Expenses.push(exp("fromB"));
   const [ra, rb] = await Promise.all([A.save(), B.save()]);
-  assert.equal(ra && rb, true);
+  assert.equal(ra, true); assert.equal(rb, false, "the later save must not report success: nothing is combined automatically");
   const s = JSON.parse(stored(A.State.id));
-  assert.deepEqual(ids(s).sort(), ["base", "fromA", "fromB"]);
-  assert.equal(A.saveStatus(), "saved"); assert.equal(B.saveStatus(), "saved");
-  assert.deepEqual(ids(B.State.data).sort(), ["base", "fromA", "fromB"], "the window that merged shows both changes");
+  assert.deepEqual(ids(s).sort(), ["base", "fromA"], "the stored version is exactly the first window's");
+  assert.equal(A.saveStatus(), "saved"); assert.equal(B.saveStatus(), "conflict");
+  assert.deepEqual(B.State.conflict.conflicts, ["changed in another window"]);
+  const kept = recoveryRecords().find(r => r.reason === "conflict" && r.status === "unresolved");
+  assert.ok(kept, "the second window's version is kept"); assert.deepEqual(ids(JSON.parse(kept.text)).sort(), ["base", "fromB"]);
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "fromB"], "the second window still shows its own data until the user decides");
 });
 
 test("TC-CON-002 DATA-006 both windows change the SAME entry differently: no silent last-writer-wins; the second version is kept and the user decides", async () => {
@@ -32,7 +38,7 @@ test("TC-CON-002 DATA-006 both windows change the SAME entry differently: no sil
   assert.equal(await B.save(), false, "the conflicting save must not report success");
   assert.equal(stored(A.State.id), afterA, "the stored data is not overwritten");
   assert.equal(B.saveStatus(), "conflict");
-  assert.ok(B.State.conflict && B.State.conflict.conflicts.some(c => c.startsWith("Expenses:")));
+  assert.deepEqual(B.State.conflict?.conflicts, ["changed in another window"]);
   const kept = recoveryRecords().find(r => r.reason === "conflict");
   assert.ok(kept, "the losing version is kept"); assert.equal(kept.status, "unresolved");
   assert.equal(JSON.parse(kept.text).Expenses[0].Amount, 200);
@@ -195,14 +201,13 @@ test("TC-CON-017 a change written behind the app's back (damaged record) is dete
   assert.ok(recoveryRecords().some(r => r.reason === "conflict" && JSON.parse(r.text).Expenses.some(e => e.Id === "late")));
 });
 
-test("TC-CON-018 independent settings changed in two windows are merged; the same setting changed differently is a conflict", async () => {
+test("TC-CON-018 settings changed in two windows are never combined, even different ones: a conflict keeps both versions", async () => {
   A.State.data.Settings.Currency = "EUR"; B.State.data.Settings.Language = "pl";
-  await A.save(); assert.equal(await B.save(), true);
-  const s = JSON.parse(stored(A.State.id)).Settings; assert.equal(s.Currency, "EUR"); assert.equal(s.Language, "pl");
-  await both();
-  A.State.data.Settings.Currency = "USD"; B.State.data.Settings.Currency = "PLN";
   await A.save(); assert.equal(await B.save(), false);
-  assert.ok(B.State.conflict.conflicts.includes("Settings.Currency"));
+  const s = JSON.parse(stored(A.State.id)).Settings; assert.equal(s.Currency, "EUR"); assert.notEqual(s.Language, "pl", "the second window's change is not written");
+  assert.ok(recoveryRecords().some(r => r.reason === "conflict" && JSON.parse(r.text).Settings.Language === "pl" && JSON.parse(r.text).Settings.Currency !== "EUR"));
+  assert.equal(await B.resolveConflict("theirs"), true);
+  assert.equal(B.State.data.Settings.Currency, "EUR", "after choosing, the window shows the stored version");
 });
 
 test("TC-CON-019 DATA-006 an edit still in memory (save() not called yet) is never replaced when another window's change is loaded", async () => {
@@ -211,9 +216,47 @@ test("TC-CON-019 DATA-006 an edit still in memory (save() not called yet) is nev
   assert.equal(A.hasUnsavedChanges(), true);
   assert.equal(await A.reloadCurrent(), false, "the reload must be refused while something is unsaved");
   assert.ok(ids(A.State.data).includes("in-memory"));
-  assert.equal(await A.save(), true);                                     // the next save merges both
-  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "in-memory", "remote"]);
-  assert.equal(A.hasUnsavedChanges(), false);
+  assert.equal(await A.save(), false);                                    // the next save is a conflict (never combined)
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "remote"], "the other window's version is not overwritten");
+  assert.ok(recoveryRecords().some(r => r.reason === "conflict" && ids(JSON.parse(r.text)).includes("in-memory")), "the edit is kept");
+  assert.ok(ids(A.State.data).includes("in-memory"), "and still shown");
+});
+
+test("TC-CON-026 Rev2 a currency conversion in one window and an expense typed in the old currency in another are never combined", async () => {
+  A.State.data.Settings.EurToPln = 4; A.State.data.Expenses[0].Amount = 400; assert.equal(await A.save(), true);
+  await B.startStorage();                                                // both windows show the same PLN profile
+  assert.equal(B.State.data.Settings.Currency, "PLN");
+  assert.equal(A.convertProfile(A.State.data, "EUR"), null);              // window A converts to EUR (400 PLN -> 100 EUR) ...
+  B.State.data.Expenses.push(exp("typed-in-pln", 100));                  // ... while window B adds 100, meant as PLN
+  assert.equal(await A.save(), true);
+  assert.equal(await B.save(), false, "the second save must not report success");
+  const s = JSON.parse(stored(A.State.id));
+  assert.equal(s.Settings.Currency, "EUR");
+  assert.ok(!ids(s).includes("typed-in-pln"), "the PLN expense must not be stored inside the EUR profile, where 100 would silently mean 100 EUR");
+  assert.equal(s.Expenses.find(e => e.Id === "base").Amount, 100, "the conversion is stored exactly");
+  assert.equal(B.saveStatus(), "conflict");
+  const kept = recoveryRecords().find(r => r.reason === "conflict" && r.status === "unresolved");
+  assert.ok(kept, "the window's version is kept"); const k = JSON.parse(kept.text);
+  assert.equal(k.Settings.Currency, "PLN", "the kept version keeps its own currency, so 100 still means 100 PLN");
+  assert.equal(k.Expenses.find(e => e.Id === "typed-in-pln").Amount, 100);
+  assert.equal(k.Expenses.find(e => e.Id === "base").Amount, 400);
+  assert.equal(await B.resolveConflict("theirs"), true);                 // choosing the stored version: the PLN version stays recoverable
+  assert.equal(B.State.data.Settings.Currency, "EUR");
+  assert.ok(recoveryRecords().some(r => r.id === kept.id || r.rid === kept.rid), "the PLN version stays in Recovery copies");
+});
+
+test("TC-CON-027 Rev2 a window that changed nothing shows the stored version on save; a window that typed meanwhile gets a conflict", async () => {
+  A.State.data.Expenses.push(exp("fromA")); assert.equal(await A.save(), true);
+  assert.equal(await B.save(), true, "nothing of this window's to save");
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "fromA"], "it now shows the stored version");
+  assert.equal(B.saveStatus(), "saved");
+  A.State.data.Expenses.push(exp("fromA2")); assert.equal(await A.save(), true);
+  let once = true;                                                      // B types while its (no-change) save transaction is committing
+  faults.commit = (stores, mode) => { if (once && mode === "readwrite" && stores.includes("profiles")) { once = false; B.State.data.Expenses.push(exp("typed-in-B")); } return null; };
+  assert.equal(await B.save(), false, "typed against the old version while the stored one changed: a conflict"); faults.commit = null;
+  assert.equal(B.saveStatus(), "conflict");
+  assert.ok(!ids(JSON.parse(stored(A.State.id))).includes("typed-in-B"), "nothing typed against the old version is written over the new one");
+  assert.ok(recoveryRecords().some(r => r.reason === "conflict" && ids(JSON.parse(r.text)).includes("typed-in-B")), "what was typed is kept");
 });
 
 // ---------------------------------------------------------------- MC-DATA-01 independent diff review (findings 1, 2, 3, 4, 7)
@@ -281,13 +324,13 @@ test("TC-CON-024 review-4 an open profile deleted in another window is not shown
   assert.ok(!storedIds().includes(gone), "the deleted profile is not re-created");
 });
 
-test("TC-CON-025 review-7 flush() also waits for the commit that follows a merge (changes typed while the first commit ran)", async () => {
-  B.State.data.Expenses.push(exp("other-window")); assert.equal(await B.save(), true);
+test("TC-CON-025 review-7 flush() also waits for the commit that follows (changes typed and saved while the first commit ran)", async () => {
+  // MC-DATA-01 Rev2 adaptation: the follow-up commit used to come from a merge; it now comes from a save() made while the first commit is writing
   A.State.data.Expenses.push(exp("first"));
-  let once = true;                                                    // typed while the commit (which merges) is writing, without save()
-  faults.write = store => { if (once && store === "profiles") { once = false; A.State.data.Expenses.push(exp("typed-meanwhile")); } return null; };
+  let once = true;                                                    // typed and saved (as the app does after every edit) while the first commit is writing
+  faults.write = store => { if (once && store === "profiles") { once = false; A.State.data.Expenses.push(exp("typed-meanwhile")); A.save(); } return null; };
   A.save();
   const ok = await A.flush(); faults.write = null;
   assert.equal(ok, true, "flush (called at once, as switching and closing do) waits until everything is stored");
-  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "first", "other-window", "typed-meanwhile"]);
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "first", "typed-meanwhile"]);
 });
