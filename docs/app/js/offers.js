@@ -63,6 +63,9 @@ export function validateOffer(o) {
   if (o.MaxAmountUnlimited === true && o.MaxAmount != null) p.push("MaxAmountUnlimited with a MaxAmount");
   if (!nullOr(o.TermMonths ?? null, v => Number.isInteger(v) && v >= 1 && v <= 120)) p.push("TermMonths");
   if (!nullOr(o.PromoMonths ?? null, v => Number.isInteger(v) && v >= 1 && v <= 60)) p.push("PromoMonths");
+  // MC-RATES-02: a promotion the bank states in days ("przez 90 dni") is kept in days, never rounded to months (optional field).
+  if (!nullOr(o.PromoDays ?? null, v => Number.isInteger(v) && v >= 1 && v <= 1830)) p.push("PromoDays");
+  if (o.PromoMonths != null && o.PromoDays != null) p.push("PromoMonths and PromoDays both set");
   for (const k of ["ValidFrom", "ValidTo"]) if (!nullOr(o[k] ?? null, isDay)) p.push(k);
   if (isDay(o.ValidFrom) && isDay(o.ValidTo) && o.ValidFrom > o.ValidTo) p.push("ValidFrom after ValidTo");
   for (const k of ["NewCustomers", "NewFunds", "AccountRequired"]) if (!bool3(o[k] ?? null)) p.push(k);
@@ -116,7 +119,7 @@ export function materialGaps(o) {
   const g = [], promo = ["promotional", "conditional"].includes(o.RateKind);
   if (!o.RateKind) g.push("rate type");
   if (o.Type === "deposit" && !o.TermMonths) g.push("term");
-  if (promo && !o.PromoMonths && o.Type !== "deposit") g.push("promotion length");
+  if (promo && !o.PromoMonths && !o.PromoDays && o.Type !== "deposit") g.push("promotion length");
   if (!o.Type.startsWith("loan-") && o.MaxAmount == null && o.MaxAmountUnlimited !== true) g.push("maximum amount");
   if (o.ConditionsStatus === "unavailable") g.push("conditions");
   if (!o.OfficialUrl) g.push("official link");
@@ -127,6 +130,12 @@ export function materialGaps(o) {
     if (o.NewFunds == null) g.push("new-funds requirement");
     if (o.AccountRequired == null) g.push("account requirement");
   }
+  // MC-RATES-02 (brief §18): a fixed or variable rate is paid whatever else the page says, but only to customers who may open the
+  // product at all. When the source establishes NOTHING about who may open it (no new-customer, new-funds or account requirement
+  // known, conditions not read completely and no explicit "no additional conditions"), the offer is not compared: unknown
+  // eligibility is never read as "available to everyone". One established fact is enough; the rest stay caveats shown with it.
+  if (!promo && o.RateKind && !o.Type.startsWith("loan-") && o.NewCustomers == null && o.NewFunds == null && o.AccountRequired == null
+    && !["verified", "none-confirmed"].includes(o.ConditionsStatus)) g.push("eligibility (who may open it)");
   return g;
 }
 
@@ -199,5 +208,6 @@ export function mergeOffers(previous, v) {
 export function rateDays(o, period = 365) {
   const m = o.Type === "deposit" ? o.TermMonths : o.PromoMonths;
   if (m) return Math.min(period, Math.round(m * 365 / 12));
+  if (o.Type !== "deposit" && o.PromoDays) return Math.min(period, o.PromoDays);
   return period;
 }
