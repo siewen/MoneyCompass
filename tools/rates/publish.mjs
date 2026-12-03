@@ -5,17 +5,17 @@
 import { SCHEMA_VERSION, validateOffer, validateDataset, warsawDate, POLICY } from "../../docs/app/js/offers.js";
 import { missingOf, bankOf } from "./sources.mjs";
 
-const CRITICAL = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "ValidFrom", "ValidTo",
+const CRITICAL = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "PromoDays", "ValidFrom", "ValidTo",
   "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl"];
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Fields on which two official records of the same product must agree (rate and material conditions, MC-RATES-01 Rev2 R04).
  *  A value stated by one source and not by the other also counts: the record would otherwise be completed from a guess. */
-const CONFLICT_FIELDS = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "ValidFrom", "ValidTo",
+const CONFLICT_FIELDS = ["Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths", "PromoMonths", "PromoDays", "ValidFrom", "ValidTo",
   "NewCustomers", "NewFunds", "AccountRequired", "Conditions"];
 const norm = (k, v) => k === "Conditions" ? JSON.stringify((v || []).map(c => String(c).replace(/\s+/g, " ").trim().toLowerCase())) : JSON.stringify(v ?? null);
 /** Fixed field order, so that the same content always produces the same bytes. */
 const ORDER = ["Id", "BankId", "Bank", "Product", "Type", "Currency", "Rate", "Rrso", "RateKind", "StandardRate", "PromoRate", "MinAmount", "MaxAmount", "MaxAmountUnlimited", "TermMonths",
-  "PromoMonths", "ValidFrom", "ValidTo", "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl", "SourceUrl", "SourceId", "SourceClass",
+  "PromoMonths", "PromoDays", "ValidFrom", "ValidTo", "NewCustomers", "NewFunds", "AccountRequired", "Conditions", "ConditionsStatus", "OfficialUrl", "SourceUrl", "SourceId", "SourceClass",
   "RetrievedAt", "VerifiedAt", "Verification", "Missing", "Notes"];
 const ordered = o => Object.fromEntries([...ORDER.filter(k => k in o).map(k => [k, o[k]]), ...Object.keys(o).filter(k => !ORDER.includes(k)).sort().map(k => [k, o[k]])]);
 
@@ -33,7 +33,17 @@ export function buildOffers(previous, results, nowIso) {
   const offers = [], changes = [], quarantine = [], sources = [], retained = new Map();
 
   for (const r of results) {
-    const s = r.source, ok = r.fetch.ok && !r.parseError && r.offers?.length > 0;
+    const s = r.source;
+    if (r.skipped) {
+      // MC-RATES-02: a source not run in this run (switched off, or not selected for a partial run) keeps its records unchanged,
+      // with their own verification times, and its last status; nothing marks it as attempted or refreshed now.
+      const prevStatus = (previous?.Sources || []).find(x => x.Id === s.id);
+      for (const o of prevBySource.get(s.id) || []) { offers.push(o); retained.set(o.SourceId + "|" + o.Id, "not refreshed in this run (" + r.skipped + ")"); }
+      sources.push({ Id: s.id, Category: s.category, Url: s.url, SourceClass: s.sourceClass, AttemptedAt: prevStatus?.AttemptedAt ?? null, Attempts: 0,
+        Status: "not-run", Problem: r.skipped, LastSuccessAt: prevStatus?.LastSuccessAt ?? null, Accepted: 0, Rejected: 0 });
+      continue;
+    }
+    const ok = r.fetch.ok && !r.parseError && r.offers?.length > 0;
     const status = { Id: s.id, Category: s.category, Url: s.url, SourceClass: s.sourceClass, AttemptedAt: nowIso, Attempts: r.fetch.attempts ?? 1,
       Status: ok ? "ok" : "failed", Problem: ok ? null : r.parseError ? `${r.parseError.kind}: ${r.parseError.message}` : `${r.fetch.kind}: ${r.fetch.error}`,
       LastSuccessAt: ok ? nowIso : (previous?.Sources || []).find(x => x.Id === s.id)?.LastSuccessAt ?? null, Accepted: 0, Rejected: 0 };
@@ -126,7 +136,10 @@ export function buildOffers(previous, results, nowIso) {
   // Category metadata: each category succeeds or fails on its own sources only.
   const categories = {};
   for (const cat of [...new Set(results.map(r => r.source.category))]) {
-    const ss = sources.filter(s => s.Category === cat), okN = ss.filter(s => s.Status === "ok").length, offN = ss.filter(s => s.Status === "ok" && s.SourceClass !== "secondary").length;
+    const ss = sources.filter(s => s.Category === cat && s.Status !== "not-run");
+    // A category none of whose sources ran keeps its previous metadata (it was not attempted in this run).
+    if (!ss.length) { if (previous?.Categories?.[cat]) categories[cat] = previous.Categories[cat]; continue; }
+    const okN = ss.filter(s => s.Status === "ok").length, offN = ss.filter(s => s.Status === "ok" && s.SourceClass !== "secondary").length;
     const prevCat = previous?.Categories?.[cat];
     categories[cat] = { AttemptedAt: nowIso, Status: okN === ss.length ? "ok" : okN ? "partial" : "failed", SourcesOk: okN, Sources: ss.length,
       LastSuccessAt: okN ? nowIso : prevCat?.LastSuccessAt ?? null, LastOfficialSuccessAt: offN ? nowIso : prevCat?.LastOfficialSuccessAt ?? null };

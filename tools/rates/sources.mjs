@@ -2,6 +2,7 @@
 // offer records or throws a SourceError that says why the page could not be used. Parsers check the page structure they
 // rely on and never infer a missing value from another product: what a page does not state stays null.
 import { offerId, slug } from "../../docs/app/js/offers.js";
+import { INSTITUTIONS, institution, institutionOf } from "./registry.mjs";
 
 export class SourceError extends Error { constructor(kind, message) { super(message); this.kind = kind; } }
 const fail = (kind, msg) => { throw new SourceError(kind, msg); };
@@ -50,13 +51,27 @@ export function tables(html) {
 }
 
 // ---------------------------------------------------------------- bank identity (one id per bank, whatever the source calls it)
-const BANKS = [[/toyota/i, "toyota-bank", "Toyota Bank"], [/volkswagen|vw ?bank|vwfs/i, "volkswagen-bank", "Volkswagen Bank"], [/\bING\b/, "ing-bank-slaski", "ING Bank Śląski"],
-  [/erste/i, "erste-bank-polska", "Erste Bank Polska"], [/pko/i, "pko-bank-polski", "PKO Bank Polski"], [/renault|rci banque/i, "renault-bank", "Renault Bank"],
-  [/raiffeisen/i, "raiffeisen-digital-bank", "Raiffeisen Digital Bank"], [/inbank/i, "inbank", "Inbank"], [/facto|bff/i, "bff-banking-group", "BFF Banking Group (Facto)"],
-  [/santander consumer/i, "santander-consumer-bank", "Santander Consumer Bank"], [/santander/i, "santander-bank-polska", "Santander Bank Polska"], [/pekao/i, "bank-pekao", "Bank Pekao"],
-  [/millennium/i, "bank-millennium", "Bank Millennium"], [/mbank/i, "mbank", "mBank"], [/velo/i, "velobank", "VeloBank"], [/alior/i, "alior-bank", "Alior Bank"], [/nest/i, "nest-bank", "Nest Bank"],
-  [/credit agricole/i, "credit-agricole", "Credit Agricole"], [/bnp/i, "bnp-paribas", "BNP Paribas"], [/unicredit/i, "unicredit", "UniCredit"], [/citi/i, "citi-handlowy", "Citi Handlowy"]];
-export const bankOf = name => { const b = BANKS.find(([re]) => re.test(name || "")); return b ? { id: b[1], name: b[2] } : { id: slug(name), name: String(name || "").trim() }; };
+// MC-RATES-02: the institutions live in registry.mjs (one list for the sources, the ranking parsers and the coverage report).
+// Santander Bank Polska now trades as Erste Bank Polska (santander.pl redirects to erste.pl): ranking records naming "Santander"
+// are filed under erste-bank-polska.
+export const bankOf = name => { const i = institutionOf(name); return i ? { id: i.id, name: i.name } : { id: slug(name), name: String(name || "").trim() }; };
+/** "3 miesiące" / "12 miesięcy" / "1 miesiąc" -> months; null when the text is not exactly a number of months. */
+export function monthsOf(s) { const m = /^(\d{1,3})\s*(?:miesiąc|miesiące|miesięcy|mies\.?)$/i.exec(String(s || "").trim()); return m ? +m[1] : null; }
+/** A cell that is exactly one percentage ("4,15 %", "3.80%") -> number; otherwise null. */
+const rateCell = c => { const m = new RegExp("^" + PCT + "$").exec(String(c || "").trim()); return m ? pct(m[1]) : null; };
+/** "15.11" + a full date that ends the same period -> ISO date of the start, in the end date's year (or the year before when
+ *  the start month is later than the end month). */
+const startBefore = (dm, endIso) => { const [d, m] = dm.split(".").map(Number), y = +endIso.slice(0, 4) - (m > +endIso.slice(5, 7) ? 1 : 0); return plDate(`${d}.${m}.${y}`); };
+/** Rows [term, rate] of a table in which every data row is "N miesięcy" + one percentage. Throws when any row breaks the pattern. */
+function termRateRows(rows, what) {
+  const data = rows.filter(r => monthsOf(r[0]) !== null);
+  if (!data.length) fail("structure", what + ": no term rows");
+  return data.map(r => {
+    const months = monthsOf(r[0]), rate = r.length === 2 ? rateCell(r[1]) : null;
+    if (!Number.isInteger(months) || months < 1 || rate === null) fail("structure", what + ": unreadable row " + JSON.stringify(r));
+    return { months, rate };
+  });
+}
 
 // ---------------------------------------------------------------- record builder
 const base = (src, f) => ({
@@ -153,6 +168,207 @@ function ingOkoBonus(html, src) {
   })];
 }
 
+// ---------------------------------------------------------------- MC-RATES-02 official sources
+// Each adapter reads one official page. It checks the markers it relies on (need/fail), takes only values the page states
+// for the product in question, and leaves everything else null. Promotional and conditional rates keep the page's own
+// conditions text; a promotion stated in days is kept in days (PromoDays), never rounded to months.
+
+/** Inbank – Lokata bankowa: one fixed rate per term in the "Oprocentowanie lokat w skali roku (stałe)" table. */
+function inbankLokata(html, src) {
+  const text = textOf(html), product = "Lokata bankowa";
+  need(text, /Oprocentowanie lokat w skali roku \(stałe\)/i, "rate table heading (stałe)");
+  const t = tables(html).find(rows => rows.length >= 2 && rows.every(r => monthsOf(r[0]) !== null));
+  if (!t) fail("structure", "term/rate table not found");
+  const rows = termRateRows(t, "Inbank table");
+  const lim = /Kwota lokaty ([\d\s]+?) zł - ([\d\s]+?) zł/i.exec(text);
+  if (!lim) fail("structure", "deposit amount range (Kwota lokaty … zł - … zł) not found");
+  const none = /bez zakładania konta, bez dodatkowych warunków/i.test(text);
+  const perClient = /Maksymalny limit lokat na pojedynczego klienta to ([\d\s]+?) zł/i.exec(text);
+  return rows.map(({ months, rate }) => base(src, {
+    Type: "deposit", Product: product, Rate: rate, RateKind: "fixed", TermMonths: months, MinAmount: plNumber(lim[1]), MaxAmount: plNumber(lim[2]),
+    AccountRequired: none ? false : null, Conditions: [], ConditionsStatus: none ? "none-confirmed" : "unavailable",
+    Notes: [...(perClient ? ["maximum per customer for all deposits: " + perClient[1].trim() + " zł"] : []),
+      "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"],
+  }));
+}
+
+/** Santander Consumer Bank – Lokata Online Nowe Środki: fixed rates per term; all marketing consents and new funds required. */
+function scbLokataNoweSrodki(html, src) {
+  const text = textOf(html), product = "Lokata Online Nowe Środki";
+  need(text, /Wybrane oprocentowanie dla lokaty Online Nowe Środki/i, "rate table heading");
+  need(text, /Oprocentowanie nominalne stałe w skali roku/i, "rate type (stałe)");
+  const t = tables(html).find(rows => rows.length >= 2 && rows.every(r => monthsOf(r[0]) !== null));
+  if (!t) fail("structure", "term/rate table not found");
+  const rows = termRateRows(t, "Santander Consumer table");
+  const min = /Minimalna kwota lokaty: ([\d\s]+?) zł/i.exec(text), max = /Maksymalna kwota lokaty: ([\d\s]+?) zł/i.exec(text);
+  if (!min || !max) fail("structure", "minimum or maximum amount not found");
+  const consent = /Warunkiem otrzymania jest udzielenie wszystkich zgód marketingowych/i.test(text), funds = /Propozycja dotyczy nowych środków deponowanych ponad wolumen środków[^.]{0,200}?wg stanu na (\d{1,2}\.\d{1,2}\.\d{4})/i.exec(text);
+  const conditions = [consent ? "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych." : null,
+    funds ? "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na " + funds[1] + "." : null].filter(Boolean), table = /Tabela Oprocentowania z dnia (\d{1,2}\.\d{1,2}\.\d{4})/i.exec(text);
+  return rows.map(({ months, rate }) => base(src, {
+    Type: "deposit", Product: product, Rate: rate, RateKind: "fixed", TermMonths: months, MinAmount: plNumber(min[1]), MaxAmount: plNumber(max[1]),
+    NewFunds: funds ? true : null, Conditions: conditions, ConditionsStatus: conditions.length ? "partial" : "unavailable",
+    Notes: [...(consent ? [] : ["the marketing-consent condition was not found on the page"]), ...(table ? ["rate table of " + table[1]] : [])],
+  }));
+}
+
+/** BNP Paribas – Lokata na nowe środki: fixed rates for the first term; a personal account at the bank is needed. */
+function bnpLokataNoweSrodki(html, src) {
+  const text = textOf(html), product = "Lokata na nowe środki";
+  need(text, /Stałe oprocentowanie w skali roku w pierwszym okresie trwania lokaty/i, "first-term rate heading");
+  const t = tables(html).find(rows => /^Okres lokacyjny$/i.test(rows[0]?.[0] || "") && rows[0][1] === "%");
+  if (!t) fail("structure", "first-term rate table (Okres lokacyjny | %) not found");
+  const rows = termRateRows(t.slice(1), "BNP table");
+  const min = /Zacznij oszczędzać od ([\d\s]+?) zł/i.exec(text), max = /Kwota maksymalna to (?:aż )?([\d\s]+?) zł/i.exec(text);
+  if (!min || !max) fail("structure", "minimum or maximum amount not found");
+  const account = /Otwórz konto osobiste w Banku BNP Paribas[^.]{0,40}a potem otwórz lokatę/i.test(text);
+  const ref = /Na nowe środki czyli nadwyżka[^.]{0,250}?w porównaniu do stanu na koniec (\d{1,2} \S+ \d{4}) r\./i.exec(text);
+  const funds = ref ? "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca " + ref[1] + " r." : null, renew = tables(html).find(rows => /^Okres lokacyjny$/i.test(rows[0]?.[0] || "") && /^Oprocentowanie$/i.test(rows[0][1] || ""));
+  const conditions = [funds, account ? "Lokatę otwierasz do konta osobistego w Banku BNP Paribas." : null].filter(Boolean);
+  return rows.map(({ months, rate }) => base(src, {
+    Type: "deposit", Product: product, Rate: rate, RateKind: "fixed", TermMonths: months, MinAmount: plNumber(min[1]), MaxAmount: plNumber(max[1]),
+    NewFunds: funds ? true : null, AccountRequired: account ? true : null, Conditions: conditions, ConditionsStatus: conditions.length ? "partial" : "unavailable",
+    Notes: renew ? ["the rate is fixed for the first term only; a renewed deposit gets the renewal rate of the day (" +
+      renew.slice(1).filter(r => monthsOf(r[0]) === months).map(r => r[1]).join("") + " on the page for this term)"] : ["the rate is fixed for the first term only"],
+  }));
+}
+
+/** PKO Bank Polski – Lokata na nowe środki: "3,3% w skali roku na 3 mies. lub 3,4% w skali roku na 6 mies.", for an offering period. */
+function pkoLokataNoweSrodki(html, src) {
+  const text = textOf(html), product = "Lokata na nowe środki";
+  const head = new RegExp("Lokata na nowe środki " + PCT + " w skali roku na (\\d{1,2}) mies\\. lub " + PCT + " w skali roku na (\\d{1,2}) mies\\.", "i").exec(text);
+  if (!head) fail("structure", "headline rates (… % w skali roku na … mies. lub … %) not found");
+  need(text, /stałe oprocentowanie/i, "rate type (stałe)");
+  const lim = /wpłacisz od ([\d\s]+?)\s*(tys\.)?\s*zł do maks\. ([\d\s]+?)\s*(tys\.)?\s*zł/i.exec(text);
+  if (!lim) fail("structure", "amount range (od … zł do maks. … zł) not found");
+  const period = /Okres oferowania (\d{1,2}\.\d{1,2})\s*-\s*(\d{1,2}\.\d{1,2}\.\d{4})/i.exec(text);
+  const to = period ? plDate(period[2]) : null, from = to ? startBefore(period[1], to) : null;
+  const account = /Lokatę otworzysz tylko ze swojego konta/i.test(text);
+  const conditions = [/Jest to różnica między sumą Twoich pieniędzy na rachunkach depozytowych/i.test(text) ? "Nowe środki: różnica między sumą pieniędzy na rachunkach depozytowych w dniu otwarcia lokaty a sumą z dnia odniesienia." : null,/Możesz mieć 3 takie lokaty równocześnie/i.test(text) ? "Możesz mieć 3 takie lokaty równocześnie." : null, account ? "Lokatę otworzysz tylko ze swojego konta w PKO Banku Polskim." : null].filter(Boolean);
+  return [[head[2], head[1]], [head[4], head[3]]].map(([m, r]) => base(src, {
+    Type: "deposit", Product: product, Rate: pct(r), RateKind: "fixed", TermMonths: +m, MinAmount: plNumber(lim[1], lim[2] || ""), MaxAmount: plNumber(lim[3], lim[4] || ""),
+    ValidFrom: from, ValidTo: to, NewFunds: true, AccountRequired: account ? true : null, Conditions: conditions, ConditionsStatus: "partial",
+    Notes: period ? [] : ["offering period not found on the page"],
+  }));
+}
+
+/** Bank Pocztowy – deposit tables ("Termin lokaty" / "Rodzaj oprocentowania stałe"). The promotional deposit has one rate; the
+ *  standard deposits state one rate for online banking and another for branches, kept as two products. */
+function pocztowyLokaty(html, src) {
+  const text = textOf(html), out = [];
+  const promo = /(Promocyjna Lokata [^.]{3,40}?) Lokata na okres (\d{1,2}) miesięcy, dostępna od (\d{1,2}\.\d{1,2}\.\d{4}) r\. do (\d{1,2}\.\d{1,2}\.\d{4}) r\./i.exec(text);
+  const promoLim = /na lokatę można wpłacić od ([\d\s]+?) zł do ([\d\s]+?) zł/i.exec(text);
+  const promoWho = /lokata dostępna jest wyłącznie dla osób, które w okresie trwania promocji założą rachunek oszczędnościowo-rozliczeniowy/i.test(text)
+    ? "Lokata dostępna wyłącznie dla osób, które w okresie promocji założą rachunek oszczędnościowo-rozliczeniowy (ROR) w Banku Pocztowym." : null;
+  const minAll = /Najniższa kwota lokaty to ([\d\s]+?) zł/i.exec(text);
+  const deposits = tables(html).filter(rows => rows.some(r => r[0] === "Termin lokaty"));
+  if (!deposits.length) fail("structure", "no deposit table (Termin lokaty) found");
+  for (const t of deposits) {
+    const row = k => t.find(r => r[0] === k)?.[1];
+    const months = monthsOf(row("Termin lokaty")), kind = row("Rodzaj oprocentowania");
+    if (!months || row("Waluta lokaty") !== "PLN" || kind !== "stałe") fail("structure", "deposit table without a readable term, PLN or fixed rate: " + JSON.stringify(t.map(r => r[0])));
+    const single = rateCell(row("Wysokość oprocentowania")), online = t.find(r => /^Wysokość oprocentowania .*bankowości elektronicznej/i.test(r[0])), branch = t.find(r => /^Wysokość oprocentowania .*placówek/i.test(r[0]));
+    if (single !== null) {
+      if (!promo || +promo[2] !== months) fail("structure", "a single-rate deposit table that is not the named promotional deposit");
+      const conditions = [promoWho, promoLim ? `Na lokatę można wpłacić od ${promoLim[1].trim()} zł do ${promoLim[2].trim()} zł; jedna lokata promocyjna na klienta; wymagane zgody marketingowe.` : null].filter(Boolean);
+      out.push(base(src, { Type: "deposit", Product: promo[1].trim(), Rate: single, RateKind: "fixed", TermMonths: months, MinAmount: promoLim ? plNumber(promoLim[1]) : null,
+        MaxAmount: promoLim ? plNumber(promoLim[2]) : null, ValidFrom: plDate(promo[3]), ValidTo: plDate(promo[4]), AccountRequired: promoWho ? true : null,
+        Conditions: conditions, ConditionsStatus: conditions.length ? "partial" : "unavailable", Notes: ["only for people who open a personal account (ROR) during the promotion"] }));
+    } else {
+      const r1 = online ? rateCell(online[1]) : null, r2 = branch ? rateCell(branch[1]) : null;
+      if (r1 === null || r2 === null) fail("structure", "standard deposit table without an online and a branch rate");
+      const cond = ["Lokata dostępna wyłącznie w ramach umowy rachunku bankowego w Banku Pocztowym."];
+      for (const [name, rate] of [["Lokata terminowa (Pocztowy24 / aplikacja)", r1], ["Lokata terminowa (placówka)", r2]])
+        out.push(base(src, { Type: "deposit", Product: name, Rate: rate, RateKind: "fixed", TermMonths: months, MinAmount: minAll ? plNumber(minAll[1]) : null,
+          AccountRequired: /Lokaty dostępne wyłącznie w ramach/i.test(text) ? true : null, Conditions: cond, ConditionsStatus: "partial",
+          Notes: ["maximum amount not stated on the page"] }));
+    }
+  }
+  return out;
+}
+
+/** Alior Bank – Konto Max Oszczędnościowe: premium rate with card/BLIK payments, promotional rate without, for 3 months. */
+function aliorKontoMax(html, src) {
+  const text = textOf(html), product = "Konto Max Oszczędnościowe";
+  const hi = new RegExp(PCT + " w skali roku przez (\\d{1,2}) miesiące, jeśli do (\\d{1,2} \\S+ \\d{4}) r\\. wpłacisz nowe środki na Konto Max Oszczędnościowe i w danym miesiącu wykonasz transakcje", "i").exec(text);
+  const lo = new RegExp(PCT + " w skali roku przez \\d{1,2} miesiące, jeśli do \\d{1,2} \\S+ \\d{4} r\\. wpłacisz nowe środki na Konto Max Oszczędnościowe i nie spełnisz", "i").exec(text);
+  const std = new RegExp("Oprocentowanie standardowe po zakończeniu promocji[^%]{0,60}? " + PCT).exec(text);
+  const cap = /nowymi środkami \(do ([\d\s]+?) zł\)/i.exec(text), from = /Przystąp do promocji od (\d{1,2} \S+ \d{4}) r\./i.exec(text);
+  if (!hi || !lo || !cap) fail("structure", "premium rate, promotional rate or new-funds limit not found");
+  const conditions = [`${hi[1]}% z transakcjami kartą lub BLIKIEM na min. 500 zł w miesiącu, ${lo[1]}% bez dodatkowych warunków, przez ${hi[2]} miesiące, dla nowych środków do ${cap[1].trim()} zł.`].filter(Boolean);
+  return [base(src, {
+    Type: "savings", Product: product, Rate: pct(hi[1]), PromoRate: pct(hi[1]), StandardRate: std ? pct(std[1]) : null, RateKind: "conditional", PromoMonths: +hi[2],
+    MaxAmount: plNumber(cap[1]), ValidFrom: from ? plWordDate(from[1]) : null, ValidTo: plWordDate(hi[3]), NewFunds: true,
+    AccountRequired: /na jednym (?:swoim )?koncie osobistym/i.test(text) ? true : null, Conditions: conditions, ConditionsStatus: "partial",
+    Notes: ["the headline rate needs card or BLIK payments of at least 500 zł each month; without them " + lo[1] + "% applies; full terms in the promotion rules"],
+  })];
+}
+
+/** VeloBank – Elastyczne Konto Oszczędnościowe, special offer "Nowe środki": one record for new customers, one for the others. */
+function veloKonto(html, src) {
+  const text = textOf(html), product = "Elastyczne Konto Oszczędnościowe";
+  const nw = new RegExp("a\\) dla nowego klienta[^:]{0,120}: - " + PCT + " do ([\\d\\s]+?) tys\\. zł i " + PCT + " dla nadwyżki od [\\d\\s]+? tys\\. zł do ([\\d\\s]+?) tys\\. zł[^-]{0,320}albo - " + PCT + " do", "i").exec(text);
+  const ot = new RegExp("b\\) dla pozostałych klientów: - " + PCT + " do ([\\d\\s]+?) tys\\. zł[^-]{0,320}albo - " + PCT + " do", "i").exec(text);
+  const until = /wpłacisz nowe środki na Elastyczne Konto Oszczędnościowe do (\d{1,2}\.\d{1,2}\.\d{4}) r\./i.exec(text), days = /trwa (\d{1,3}) dni kalendarzowe/i.exec(text);
+  if (!nw || !ot || !until) fail("structure", "rates for new and other customers or the joining deadline not found");
+  const cond = "Nowe środki wpłacone do " + until[1] + ", zgody marketingowe, min. 5 transakcji bezgotówkowych w miesiącu kartą do konta osobistego lub BLIKIEM.";
+  const rec = (who, rate, max, fallback, newCust, extra) => base(src, {
+    Type: "savings", Product: product + " – " + who, Rate: pct(rate), PromoRate: pct(rate), RateKind: "conditional", MaxAmount: plNumber(max, "tys."),
+    PromoDays: days ? +days[1] : null, ValidTo: plDate(until[1]), NewCustomers: newCust, NewFunds: true, AccountRequired: true,
+    Conditions: [cond, ...extra], ConditionsStatus: "partial",
+    Notes: ["without the card/BLIK payments " + fallback + "% applies", "the standard rate after the offer is given only in the bank's rate table, not on this page"],
+  });
+  return [rec("nowi klienci", nw[1], nw[2], nw[5], true, [`${nw[3]}% dla nadwyżki do ${nw[4].trim()} tys. zł.`]), rec("pozostali klienci", ot[1], ot[2], ot[3], false, [])];
+}
+
+/** PKO Bank Polski – Konto Oszczędnościowe Plus: promotional rate on new funds for 90 days; standard rate stated. */
+function pkoKontoPlus(html, src) {
+  const text = textOf(html), product = "Konto Oszczędnościowe Plus";
+  const promo = new RegExp("Oprocentowanie promocyjne na nowe środki do ([\\d\\s]+?) tys zł\\. na (\\d{1,3}) dni dla kont otwartych od [\\d.]+ r\\. " + PCT, "i").exec(text);
+  const std = new RegExp("Oprocentowanie standardowe " + PCT, "i").exec(text), period = /Promocja trwa od (\d{1,2}\.\d{1,2}\.\d{4}) r\. do (\d{1,2}\.\d{1,2}\.\d{4}) r\./i.exec(text);
+  if (!promo || !std) fail("structure", "promotional or standard rate not found");
+  const adults = /W promocji dla nowych środków na Koncie Oszczędnościowym Plus mogą wziąć udział osoby pełnoletnie/i.test(text), old = /Dla kont otwartych do ([\d.]+) r\. nie obowiązuje oprocentowanie promocyjne/i.exec(text);
+  const conditions = [adults ? "W promocji dla nowych środków mogą wziąć udział osoby pełnoletnie." : null,
+    old ? `Dla kont otwartych do ${old[1]} r. nie obowiązuje oprocentowanie promocyjne.` : null, `Promocyjne oprocentowanie przez ${promo[2]} dni od pierwszej wpłaty nowych środków.`].filter(Boolean);
+  return [base(src, {
+    Type: "savings", Product: product, Rate: pct(promo[3]), PromoRate: pct(promo[3]), StandardRate: pct(std[1]), RateKind: "promotional", PromoDays: +promo[2],
+    MaxAmount: plNumber(promo[1], "tys."), ValidFrom: period ? plDate(period[1]) : null, ValidTo: period ? plDate(period[2]) : null, NewFunds: true,
+    Conditions: conditions, ConditionsStatus: conditions.length ? "partial" : "unavailable", Notes: ["promotional rate only for accounts opened on or after 27.06.2025"],
+  })];
+}
+
+/** Bank Pekao – Konto Oszczędnościowe: "promocja do 6,00%" on new funds for up to 3 months, after meeting the promotion's terms. */
+function pekaoKonto(html, src) {
+  const text = textOf(html), product = "Konto Oszczędnościowe";
+  const p = new RegExp("Konto Oszczędnościowe promocja do " + PCT + " w skali roku dla nowych środków na Koncie Oszczędnościowym do kwoty ([\\d\\s]+?) zł do (\\d{1,2}) miesięcy", "i").exec(text);
+  const std = new RegExp("oprocentowanie standardowe Konta Oszczędnościowego to " + PCT, "i").exec(text), until = /Do promocji można przystąpić do (\d{1,2}\.\d{1,2}\.\d{4}) r\./i.exec(text);
+  if (!p || !std) fail("structure", "promotional headline or standard rate not found");
+  return [base(src, {
+    Type: "savings", Product: product, Rate: pct(p[1]), PromoRate: pct(p[1]), StandardRate: pct(std[1]), RateKind: "conditional", PromoMonths: +p[3], MaxAmount: plNumber(p[2]),
+    ValidTo: until ? plDate(until[1]) : null, NewFunds: true, Conditions: [`Do ${p[1]}% dla nowych środków do ${p[2].trim()} zł przez do ${p[3]} miesięcy od przystąpienia do promocji, po spełnieniu jej warunków.`],
+    ConditionsStatus: "partial", Notes: ["the page states the rate as 'up to' and refers to the promotion's terms for the conditions"],
+  })];
+}
+
+/** Bank Millennium – Konto Oszczędnościowe Profit: 6% for accounts opened from the stated day with card/BLIK payments, 4.5% for
+ *  older accounts with the same payments, a lower rate without them; 90 days, new funds up to a limit. */
+function millenniumProfit(html, src) {
+  const text = textOf(html), product = "Konto Oszczędnościowe Profit";
+  const head = /promocyjne oprocentowanie dla nowych środków do ([\d\s]+?) zł przez (\d{1,3}) dni/i.exec(text);
+  const hi = new RegExp(PCT + " w skali roku dla konta otwartego (\\d{1,2}\\.\\d{1,2}\\.\\d{4}) lub później , jeśli wpłacisz nowe środki i w każdym miesiącu okresu promocyjnego przynajmniej (\\d) razy zapłacisz", "i").exec(text);
+  const older = new RegExp(PCT + " w skali roku dla konta otwartego do \\d{1,2}\\.\\d{1,2}\\.\\d{4} , jeśli wpłacisz nowe środki i w każdym miesiącu", "i").exec(text);
+  const lo = new RegExp(PCT + " w skali roku , jeśli wpłacisz nowe środki na Konto Oszczędnościowe Profit bez spełniania dodatkowych warunków", "i").exec(text);
+  const period = /Promocja obowiązuje od (\d{1,2}\.\d{1,2}\.\d{4}) do (\d{1,2}\.\d{1,2}\.\d{4})/i.exec(text);
+  if (!head || !hi || !lo || !period) fail("structure", "promotion amount, rates or period not found");
+  const conditions = [`${hi[1]}% dla konta otwartego ${hi[2]} lub później i min. ${hi[3]} płatności kartą lub BLIKIEM w każdym miesiącu promocji` + (older ? `; ${older[1]}% dla kont otwartych wcześniej` : "") + `; ${lo[1]}% bez dodatkowych warunków.`,
+    (nf => nf ? `Nowe środki to środki przelane na konto po dniu badania sald (${nf[1]}).` : null)(/Nowe środki to środki przelane na Konto Oszczędnościowe Profit po dniu badania sald, czyli po (\d{1,2}\.\d{1,2}\.\d{4})/i.exec(text))].filter(Boolean);
+  return [base(src, {
+    Type: "savings", Product: product, Rate: pct(hi[1]), PromoRate: pct(hi[1]), RateKind: "conditional", PromoDays: +head[2], MaxAmount: plNumber(head[1]),
+    ValidFrom: plDate(period[1]), ValidTo: plDate(period[2]), NewFunds: true, AccountRequired: /przypisanymi do Twojego konta osobistego/i.test(text) ? true : null,
+    Conditions: conditions, ConditionsStatus: "partial", Notes: ["the standard rate above the limit and after the promotion is not stated as a number on the page"],
+  })];
+}
+
 // ---------------------------------------------------------------- secondary sources (discovery only: never "verified")
 const RATE_CELL = new RegExp(PCT);
 /** Ranking table rows of rankomat.pl: every distinct product row is kept (no top-N cut), conditions are kept whole,
@@ -194,7 +410,7 @@ function rankingOffers(type) {
 function loanRanking(type) {
   return (html, src) => {
     const text = textOf(html), out = [];
-    const names = BANKS.map(b => b[0].source.replace(/^\\b|\\b$/g, "")).join("|");
+    const names = INSTITUTIONS.map(i => i.aliases.source.replace(/^\\b|\\b$/g, "")).join("|");
     const hits = [...text.matchAll(new RegExp("(?:Kredyt (?:gotówkowy|hipoteczny) )(?:Bank )?(" + names + ")[\\w .-]{0,40}", "gi"))];
     for (let i = 0; i < hits.length; i++) {
       const win = text.slice(hits[i].index, Math.min(hits[i + 1]?.index ?? text.length, hits[i].index + 900));
@@ -212,17 +428,43 @@ function loanRanking(type) {
   };
 }
 
-// ---------------------------------------------------------------- the source list
+// ---------------------------------------------------------------- the source list (MC-RATES-02 registry form)
+// One entry per page. To add a source: add the institution to registry.mjs (if new), write an adapter above, add one line here
+// and a fixture test. To switch a source off without deleting it: `enabled: false` with a reason in `limitations`.
+// Fields: id (stable, also the SourceId of its records) · institution (registry id; bankId/bank are derived) · category ·
+// url · sourceClass · adapter (the parser's name) · format · enabled · access (known restrictions) · limitations.
+const official = (id, inst, category, url, adapter, parse, more = {}) => {
+  const i = institution(inst);
+  return { id, institution: inst, bankId: i.id, bank: i.name, category, url, sourceClass: "official", adapter, format: "html", enabled: true, access: "public page, no login", limitations: null, parse, ...more };
+};
+const secondary = (id, category, url, adapter, parse, more = {}) =>
+  ({ id, institution: null, category, url, sourceClass: "secondary", adapter, format: "html", enabled: true, access: "public page, no login",
+    limitations: "ranking site: discovery and unverified display only (O-05)", parse, ...more });
+
 export const SOURCES = [
-  { id: "toyota-lokata-plus", category: "deposit", bankId: "toyota-bank", bank: "Toyota Bank", sourceClass: "official", url: "https://www.toyotabank.pl/lokata-plus",
-    parse: toyotaDeposit("Lokata Plus", { re: /Lokata dostępna dla posiadaczy dowolnego konta/i, required: true }) },
-  { id: "toyota-lokata-standard", category: "deposit", bankId: "toyota-bank", bank: "Toyota Bank", sourceClass: "official", url: "https://www.toyotabank.pl/lokata-standard",
-    parse: toyotaDeposit("Lokata Standard", { re: /Założenie Lokaty Standard nie wymaga posiadania konta/i, required: false }) },
-  { id: "toyota-indeksowane-konto", category: "savings", bankId: "toyota-bank", bank: "Toyota Bank", sourceClass: "official", url: "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe", parse: toyotaIndexed },
-  { id: "vw-plus-konto", category: "savings", bankId: "volkswagen-bank", bank: "Volkswagen Bank", sourceClass: "official", url: "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html", parse: vwPlusKonto },
-  { id: "ing-oko-bonus", category: "savings", bankId: "ing-bank-slaski", bank: "ING Bank Śląski", sourceClass: "official", url: "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus", parse: ingOkoBonus },
-  { id: "rankomat-savings", category: "savings", sourceClass: "secondary", url: "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/", parse: rankingOffers("savings") },
-  { id: "rankomat-deposits-12m", category: "deposit", termMonths: 12, sourceClass: "secondary", url: "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/", parse: rankingOffers("deposit") },
-  { id: "totalmoney-cash-loans", category: "loan", sourceClass: "secondary", url: "https://www.totalmoney.pl/kredyty_gotowkowe", parse: loanRanking("loan-cash") },
-  { id: "totalmoney-mortgages", category: "loan", sourceClass: "secondary", url: "https://www.totalmoney.pl/kredyty_hipoteczne", parse: loanRanking("loan-mortgage") },
+  official("toyota-lokata-plus", "toyota-bank", "deposit", "https://www.toyotabank.pl/lokata-plus", "toyotaDeposit",
+    toyotaDeposit("Lokata Plus", { re: /Lokata dostępna dla posiadaczy dowolnego konta/i, required: true })),
+  official("toyota-lokata-standard", "toyota-bank", "deposit", "https://www.toyotabank.pl/lokata-standard", "toyotaDeposit",
+    toyotaDeposit("Lokata Standard", { re: /Założenie Lokaty Standard nie wymaga posiadania konta/i, required: false })),
+  official("toyota-indeksowane-konto", "toyota-bank", "savings", "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe", "toyotaIndexed", toyotaIndexed),
+  official("vw-plus-konto", "volkswagen-bank", "savings", "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html", "vwPlusKonto", vwPlusKonto),
+  official("ing-oko-bonus", "ing-bank-slaski", "savings", "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus", "ingOkoBonus", ingOkoBonus),
+  // MC-RATES-02
+  official("inbank-lokata-bankowa", "inbank", "deposit", "https://inbank.pl/lokaty/lokata-bankowa", "inbankLokata", inbankLokata),
+  official("scb-lokata-nowe-srodki", "santander-consumer-bank", "deposit", "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet", "scbLokataNoweSrodki", scbLokataNoweSrodki),
+  official("bnp-lokata-nowe-srodki", "bnp-paribas", "deposit", "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki", "bnpLokataNoweSrodki", bnpLokataNoweSrodki),
+  official("pko-lokata-nowe-srodki", "pko-bank-polski", "deposit", "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki", "pkoLokataNoweSrodki", pkoLokataNoweSrodki),
+  official("pocztowy-lokaty", "bank-pocztowy", "deposit", "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe", "pocztowyLokaty", pocztowyLokaty),
+  official("alior-konto-max", "alior-bank", "savings", "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html", "aliorKontoMax", aliorKontoMax),
+  official("velo-konto-oszczednosciowe", "velobank", "savings", "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html", "veloKonto", veloKonto),
+  official("pko-konto-oszczednosciowe-plus", "pko-bank-polski", "savings", "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe", "pkoKontoPlus", pkoKontoPlus),
+  official("pekao-konto-oszczednosciowe", "bank-pekao", "savings", "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html", "pekaoKonto", pekaoKonto),
+  official("millennium-konto-profit", "bank-millennium", "savings", "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit", "millenniumProfit", millenniumProfit),
+  secondary("rankomat-savings", "savings", "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/", "rankingOffers", rankingOffers("savings")),
+  secondary("rankomat-deposits-12m", "deposit", "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/", "rankingOffers", rankingOffers("deposit"), { termMonths: 12 }),
+  secondary("totalmoney-cash-loans", "loan", "https://www.totalmoney.pl/kredyty_gotowkowe", "loanRanking", loanRanking("loan-cash")),
+  secondary("totalmoney-mortgages", "loan", "https://www.totalmoney.pl/kredyty_hipoteczne", "loanRanking", loanRanking("loan-mortgage")),
 ];
+/** Adapters by name (tests and the coverage report). */
+export const ADAPTERS = { toyotaDeposit, toyotaIndexed, vwPlusKonto, ingOkoBonus, inbankLokata, scbLokataNoweSrodki, bnpLokataNoweSrodki, pkoLokataNoweSrodki,
+  pocztowyLokaty, aliorKontoMax, veloKonto, pkoKontoPlus, pekaoKonto, millenniumProfit, rankingOffers, loanRanking };

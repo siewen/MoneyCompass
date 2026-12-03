@@ -5,7 +5,33 @@ export const LIMITS = {
   timeoutMs: +(process.env.MC_RATES_TIMEOUT_MS || 20000),
   attempts: 2,
   backoffMs: +(process.env.MC_RATES_BACKOFF_MS || 3000),
+  // MC-RATES-02: bounded collection as the source list grows: at most `concurrency` sources at once, one request at a time per
+  // host with a pause between them, and a deadline for the whole run after which no further source is started.
+  concurrency: +(process.env.MC_RATES_CONCURRENCY || 4),
+  hostGapMs: +(process.env.MC_RATES_HOST_GAP_MS || 1500),
+  runDeadlineMs: +(process.env.MC_RATES_DEADLINE_MS || 8 * 60_000),
 };
+
+/** Runs `work(item)` for every item with bounded concurrency and per-host serialisation. An item whose turn comes after the
+ *  run deadline is not started: `work` is not called and the result is `late(item)`. Results keep the order of `items`. */
+export async function pool(items, hostOf, work, late, limits = LIMITS) {
+  const start = Date.now(), results = new Array(items.length), hostBusy = new Map();
+  let next = 0;
+  const onHost = (host, fn) => {
+    const prev = hostBusy.get(host) || Promise.resolve();
+    const run = prev.then(fn);
+    hostBusy.set(host, run.then(() => wait(limits.hostGapMs), () => wait(limits.hostGapMs)));
+    return run;
+  };
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++, item = items[i];
+      results[i] = await onHost(hostOf(item), async () => Date.now() - start > limits.runDeadlineMs ? late(item) : work(item));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limits.concurrency, items.length)) }, lane));
+  return results;
+}
 const UA = { "User-Agent": "MoneyCompass-rates/2.0 (+https://siewen.github.io/MoneyCompass/; one request per page per run)", "Accept": "text/html,application/json,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "pl,en;q=0.5" };
 const BLOCKED = /captcha|cf-chl-|challenge-platform|Attention Required|Access denied|Odmowa dostępu|Request unsuccessful|are you a robot/i;
 const ERROR_PAGE = /<title>[^<]{0,80}\b(404|500|502|503|Błąd|Error|Nie znaleziono|Page not found|Strona nie istnieje)\b/i;

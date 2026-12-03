@@ -7,12 +7,15 @@
 // The candidate dataset is validated before it replaces the published file, and it is replaced atomically.
 import { writeFileSync, readFileSync, existsSync, renameSync, appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { retrieve } from "./rates/fetch.mjs";
+import { retrieve, pool } from "./rates/fetch.mjs";
 import { SOURCES, SourceError } from "./rates/sources.mjs";
 import { buildOffers, assemble } from "./rates/publish.mjs";
 
 const OUT = process.env.MC_RATES_OUT || fileURLToPath(new URL("../docs/app/rates.json", import.meta.url));
 const NOW = process.env.MC_RATES_NOW || new Date().toISOString();
+//   MC_RATES_ONLY=<ids>   refresh only these sources / institutions / categories ("market" for the market data); the others keep
+//                         their published records and verification times (MC-RATES-02)
+const ONLY = process.env.MC_RATES_ONLY ? process.env.MC_RATES_ONLY.split(",").map(s => s.trim()).filter(Boolean) : null;
 const decode = s => s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
   .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16)));
 const num = s => { const v = parseFloat(String(s ?? "").replace(",", ".")); return Number.isFinite(v) ? v : null; };
@@ -42,7 +45,9 @@ function parseBonds(html) {
 const MARKET = { usd: "https://api.nbp.pl/api/exchangerates/rates/a/usd/?format=json", eur: "https://api.nbp.pl/api/exchangerates/rates/a/eur/?format=json",
   ref: "https://static.nbp.pl/dane/stopy/stopy_procentowe.xml", bonds: "https://www.obligacjeskarbowe.pl/" };
 const got = {};
-await Promise.all(Object.entries(MARKET).map(async ([k, u]) => { got[k] = await retrieve(u, { expect: k === "bonds" ? "html" : "data", minBytes: 20 }); }));
+if (!ONLY || ONLY.includes("market"))
+  await Promise.all(Object.entries(MARKET).map(async ([k, u]) => { got[k] = await retrieve(u, { expect: k === "bonds" ? "html" : "data", minBytes: 20 }); }));
+else for (const k of Object.keys(MARKET)) got[k] = { ok: false, text: "" };
 const market = { Usd: old.Usd ?? null, Eur: old.Eur ?? null, ExchangeDate: old.ExchangeDate ?? null, ReferenceRate: old.ReferenceRate ?? null, ReferenceSince: old.ReferenceSince ?? null,
   Bonds: Array.isArray(old.Bonds) ? old.Bonds : [], MarketCheckedAt: old.MarketCheckedAt ?? null };
 const marketOk = [];
@@ -59,12 +64,21 @@ try { const b = parseBonds(got.bonds.text || ""); if (b.length >= 4) { market.Bo
 if (marketOk.length) market.MarketCheckedAt = NOW;
 
 // ---------------------------------------------------------------- bank offers: every source on its own
-const results = await Promise.all(SOURCES.map(async source => {
-  const fetched = await retrieve(source.url);
-  if (!fetched.ok) return { source, fetch: fetched };
-  try { return { source, fetch: fetched, offers: source.parse(fetched.text, source) }; }
-  catch (e) { return { source, fetch: fetched, parseError: { kind: e instanceof SourceError ? e.kind : "parser", message: e.message } }; }
-}));
+// MC-RATES-02: bounded collection (fetch.mjs `pool`), sources switched off in the registry are not contacted, and a run can be
+// limited to some sources (MC_RATES_ONLY = comma-separated source ids, institution ids or categories). A source that is not run
+// keeps its records and its own verification times; nothing it published is marked as refreshed.
+const results = await collect(SOURCES, ONLY);
+async function collect(sources, only) {
+  const picked = s => !only || only.includes(s.id) || only.includes(s.institution) || only.includes(s.category);
+  return pool(sources, s => new URL(s.url).host, async source => {
+    if (source.enabled === false) return { source, skipped: "disabled in the source registry" };
+    if (!picked(source)) return { source, skipped: "not selected for this run" };
+    const fetched = await retrieve(source.url);
+    if (!fetched.ok) return { source, fetch: fetched };
+    try { return { source, fetch: fetched, offers: source.parse(fetched.text, source) }; }
+    catch (e) { return { source, fetch: fetched, parseError: { kind: e instanceof SourceError ? e.kind : "parser", message: e.message } }; }
+  }, source => ({ source, fetch: { ok: false, kind: "timeout", status: null, error: "run deadline reached before this source was started", attempts: 0 } }));
+}
 const built = buildOffers(old, results, NOW);
 const anyOk = marketOk.length > 0 || built.sources.some(s => s.Status === "ok");
 // "Updated" = the last run in which anything was refreshed (RATES-004): a run in which every source failed does not move it.
