@@ -33,7 +33,9 @@ test("TC-GATE-005 a signature accepts only an assertion failure that carries the
   assert.equal(matchesSignature(e, { failureKind: "assertion", message: "TypeError: cannot read properties of undefined" }), false);
 });
 test("TC-GATE-006 the validator rejects vague registry entries", () => {
-  const good = structuredClone(reg[0]), mk = o => ({ entries: [{ ...good, ...o }], approvedBlockers: doc.approvedBlockers });
+  // MC-TECH-01 adaptation: the probe entry must be an ordinary (not blocked) entry, otherwise the "blocked without an approved blocker code" probe
+  // keeps the blocker code it already has and is valid; after TC-BAK-001 was resolved, the first entry is the blocked TC-BRW-018
+  const good = structuredClone(reg.find(e => e.status !== "blocked")), mk = o => ({ entries: [{ ...good, ...o }], approvedBlockers: doc.approvedBlockers });
   assert.deepEqual(validateRegistry(mk({})), []);
   assert.ok(validateRegistry(mk({ signature: "DATA-001:" })).length, "identifier only");
   assert.ok(validateRegistry(mk({ signature: "DATA-001" })).length, "identifier only, no colon");
