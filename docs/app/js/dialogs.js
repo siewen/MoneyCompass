@@ -403,8 +403,8 @@ export function openOptions() {
     const to = e.target.value, from = s.Currency || "PLN";
     const rateText = [from, to].filter(c => c !== "PLN").map(c => `1 ${c} = ${plnRate(c, s).toFixed(4).replace(".", ",")} zł`).join(" · ");
     if (!(await confirmBox(T("Change the main currency to {0}?", to), T("All amounts in this profile are converted from {0} to {1} at today's NBP rate ({2}). Tip: save your profile first, so you can go back exactly.", from, to, rateText), T("Convert"), T("Cancel")))) { e.target.value = from; return; }
-    const err = convertProfile(D(), to);
-    if (err) { await alertBox(T("Main currency"), err); e.target.value = from; return; }
+    const err = await convertProfile(D(), to);   // MC-CALC-01 Rev2: resolves only after the converted profile is stored
+    if (err) { await alertBox(T("Main currency"), err); e.target.value = D().Settings.Currency || "PLN"; return; }
     toast(T("Main currency: {0}. All amounts were converted.", to), "good"); p.close(); App.rebuild(); openOptions();
   };
   el.querySelector('select[name="language"]').onchange = e => { s.Language = e.target.value; store.set("mc-lang", s.Language); save(); p.close(); openOptions(); };

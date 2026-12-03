@@ -713,6 +713,91 @@ export const Budget = {
 
 // ================================================================= Bank import (pop-up)
 
+/** MC-CALC-01 Rev2: what a bank statement adds to the profile, worked out without the screen: the import screen shows exactly this
+ *  (preview) and stores it with applyStatementPlan, and the tests check the same code. Amounts are in the main currency of the profile. */
+export function statementPlan(d, file, { from = null, to = null, mode = "all" } = {}) {
+  // MC-CALC-01: Csv.transactions already gives every row in the main currency (row.amount), or null when the rate is missing.
+  // This screen used to convert row.amount a SECOND time from the row's currency (a 10 € payment became 44 zł × 4.4 = 193.60 zł).
+  const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;
+  const sameDay = (a, b) => parseDate(a).getTime() === new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
+
+  const all = Csv.transactions(file, file.columns);
+  const rows = all.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+  let state = { allDates: all.map(r => r.date) };
+  const sign = r => r.amount ?? r.original;   // a row without a rate keeps its direction, so it is counted as skipped below
+  const outgoing = rows.filter(r => sign(r) < 0), incoming = rows.filter(r => sign(r) > 0);
+  const items = [], known = []; let dup = 0, foreign = 0, ownIn = 0;
+  // Your own accounts – from this file and from every bank you imported before. Money moved between them
+  // (e.g. Pekao → Millennium) is neither an expense nor income, also when the bank calls it a normal transfer.
+  const digits = a => String(a || "").replace(/\D/g, "").slice(-26);
+  const mine = new Set([...d.Expenses, ...d.Received, ...d.Transfers].map(x => digits(x.Info?.Account)).filter(x => x.length >= 10));
+  all.forEach(r => { const a = digits(r.info?.Account); if (a.length >= 10) mine.add(a); });
+  const ownMove = r => Csv.isOwnTransfer(r) || mine.has(digits(r.info?.OtherAccount));
+  // Already imported earlier: only the bank details (ⓘ) are added, if they are missing
+  const remember = (x, r) => { if (x && r.info && Object.keys(r.info).length > Object.keys(x.Info || {}).length) known.push([x, r.info]); };
+  for (const r of outgoing.filter(r => !ownMove(r))) {
+    const v = inMain(r) === null ? null : -inMain(r);
+    if (v === null) { foreign++; continue; }
+    const old = d.Expenses.find(e => sameDay(e.Date, r.date) && Math.abs(e.Amount - v) < 0.005 && e.Description === r.description);
+    if (old) { dup++; remember(old, r); continue; }
+    items.push({ row: r, pln: v, category: ruleFor(d, r.description) || Csv.category(r) });
+  }
+  const transfers = outgoing.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
+    .filter(r => { const old = d.Transfers.find(t => sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description); remember(old, r); return !old; })
+    .map(r => ({ row: r, pln: -r.amount,
+      // To your current account in another bank: a move, not savings (unless it says so)
+      toSavings: mine.has(digits(r.info?.OtherAccount)) ? Csv.isSavingsTransfer(r) : !r.ownAccount || Csv.isSavingsTransfer(r) })).sort((a, b) => b.row.date - a.row.date);
+  // Money coming back from your own accounts (e.g. from savings to the current account): not income – but it lowers the savings
+  const back = incoming.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
+    .filter(r => !d.Transfers.some(t => t.Back && sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description))
+    .map(r => ({ row: r, pln: r.amount }));
+  const received = [];
+  for (const r of incoming) {
+    const v = inMain(r);
+    if (v === null) { foreign++; continue; }
+    const old = d.Received.find(x => sameDay(x.Date, r.date) && Math.abs(x.Amount - v) < 0.005 && x.Description === r.description);
+    if (old) { remember(old, r); continue; }
+    // From your own account (e.g. salary account in another bank): "Not income" at first – a move between your accounts.
+    // Still listed, because when that bank's statement is not imported, this may be your only sign of the salary: switch it to Salary.
+    if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r) }); continue; }
+    received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r) });
+  }
+  received.sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
+  // Only part of the statement: the other side is left out (nothing of it is added)
+  if (mode === "out") { received.length = 0; back.length = 0; }
+  if (mode === "in") { items.length = 0; transfers.length = 0; }
+  return { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
+}
+
+
+/** MC-CALC-01 Rev2: writes a statement plan into the profile, with the categories (cat-n) and kinds (kind-n) chosen on the screen.
+ *  Returns how many earlier entries turned out to be moves between your own accounts. Saving is left to the caller. */
+export function applyStatementPlan(d, state, v = {}) {
+  const { items, transfers, received, known } = state;
+  for (const [x, info] of known) x.Info = info;
+  items.forEach((i, n) => { if (v["cat-" + n]) i.category = v["cat-" + n]; });
+  received.forEach((r, n) => { if (v["kind-" + n]) r.Kind = v["kind-" + n]; });
+  for (const i of items) {
+    const c = findCategory(i.category);
+    d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row) });
+  }
+  d.Received.push(...received);
+  // Money received earlier from an account that turns out to be yours (now that this bank is imported too): not income
+  let fixedOwn = 0;
+  for (const x of d.Received) if (x.Kind !== RECEIVED.none && state.mine.has(state.digits(x.Info?.OtherAccount))) { x.Kind = RECEIVED.none; fixedOwn++; }
+  // …and money sent earlier to such an account: a move between your accounts, not an expense
+  const moved = d.Expenses.filter(x => state.mine.has(state.digits(x.Info?.OtherAccount)));
+  if (moved.length) {
+    d.Expenses = d.Expenses.filter(x => !moved.includes(x));
+    d.Transfers.push(...moved.map(x => ({ Id: uuid(), Date: x.Date, Amount: x.Amount, Description: x.Description, Saved: false, ...(x.Info ? { Info: x.Info } : {}) })));
+    fixedOwn += moved.length;
+  }
+  // Transfers to your own accounts (savings, another bank): kept as moves, never as expenses – and they never change a
+  // savings account. Its balance comes only from its own statement (Savings → Import savings account statement).
+  for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row) });
+  return fixedOwn;
+}
+
 /** mode: "all" (salary, income and expenses together), "out" (only the expenses) or "in" (only the money received). */
 export async function openBankImport(fileObj = null, mode = "all") {
   if (!(await requirePro(T("Import bank statement")))) return;
@@ -728,59 +813,7 @@ export async function openBankImport(fileObj = null, mode = "all") {
   let state = null;
   // Which dates to import: the whole file, or only some of it (e.g. 1 month of a 3-month statement)
   let from = null, to = null;
-  // MC-CALC-01: Csv.transactions already gives every row in the main currency (row.amount), or null when the rate is missing.
-  // This screen used to convert row.amount a SECOND time from the row's currency (a 10 € payment became 44 zł × 4.4 = 193.60 zł).
-  const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;
-  const sameDay = (a, b) => parseDate(a).getTime() === new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
-
-  const compute = () => {
-    const all = Csv.transactions(file, file.columns);
-    const rows = all.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
-    state = { allDates: all.map(r => r.date) };
-    const sign = r => r.amount ?? r.original;   // a row without a rate keeps its direction, so it is counted as skipped below
-    const outgoing = rows.filter(r => sign(r) < 0), incoming = rows.filter(r => sign(r) > 0);
-    const items = [], known = []; let dup = 0, foreign = 0, ownIn = 0;
-    // Your own accounts – from this file and from every bank you imported before. Money moved between them
-    // (e.g. Pekao → Millennium) is neither an expense nor income, also when the bank calls it a normal transfer.
-    const digits = a => String(a || "").replace(/\D/g, "").slice(-26);
-    const mine = new Set([...d.Expenses, ...d.Received, ...d.Transfers].map(x => digits(x.Info?.Account)).filter(x => x.length >= 10));
-    all.forEach(r => { const a = digits(r.info?.Account); if (a.length >= 10) mine.add(a); });
-    const ownMove = r => Csv.isOwnTransfer(r) || mine.has(digits(r.info?.OtherAccount));
-    // Already imported earlier: only the bank details (ⓘ) are added, if they are missing
-    const remember = (x, r) => { if (x && r.info && Object.keys(r.info).length > Object.keys(x.Info || {}).length) known.push([x, r.info]); };
-    for (const r of outgoing.filter(r => !ownMove(r))) {
-      const v = inMain(r) === null ? null : -inMain(r);
-      if (v === null) { foreign++; continue; }
-      const old = d.Expenses.find(e => sameDay(e.Date, r.date) && Math.abs(e.Amount - v) < 0.005 && e.Description === r.description);
-      if (old) { dup++; remember(old, r); continue; }
-      items.push({ row: r, pln: v, category: ruleFor(d, r.description) || Csv.category(r) });
-    }
-    const transfers = outgoing.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
-      .filter(r => { const old = d.Transfers.find(t => sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description); remember(old, r); return !old; })
-      .map(r => ({ row: r, pln: -r.amount,
-        // To your current account in another bank: a move, not savings (unless it says so)
-        toSavings: mine.has(digits(r.info?.OtherAccount)) ? Csv.isSavingsTransfer(r) : !r.ownAccount || Csv.isSavingsTransfer(r) })).sort((a, b) => b.row.date - a.row.date);
-    // Money coming back from your own accounts (e.g. from savings to the current account): not income – but it lowers the savings
-    const back = incoming.filter(ownMove).filter(r => r.currency === "PLN" && inMain(r) !== null)
-      .filter(r => !d.Transfers.some(t => t.Back && sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description))
-      .map(r => ({ row: r, pln: r.amount }));
-    const received = [];
-    for (const r of incoming) {
-      const v = inMain(r);
-      if (v === null) { foreign++; continue; }
-      const old = d.Received.find(x => sameDay(x.Date, r.date) && Math.abs(x.Amount - v) < 0.005 && x.Description === r.description);
-      if (old) { remember(old, r); continue; }
-      // From your own account (e.g. salary account in another bank): "Not income" at first – a move between your accounts.
-      // Still listed, because when that bank's statement is not imported, this may be your only sign of the salary: switch it to Salary.
-      if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r) }); continue; }
-      received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r) });
-    }
-    received.sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
-    // Only part of the statement: the other side is left out (nothing of it is added)
-    if (mode === "out") { received.length = 0; back.length = 0; }
-    if (mode === "in") { items.length = 0; transfers.length = 0; }
-    state = { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
-  };
+  const compute = () => { state = statementPlan(d, file, { from, to, mode }); };
 
   const p = popup("", { width: 1000, cls: "wide-popup nw-win nw-imp" });
   const draw = () => {
@@ -863,29 +896,9 @@ export async function openBankImport(fileObj = null, mode = "all") {
   };
   const doImport = async () => {
     const v = values(p.el);
-    const { items, transfers, received, known } = state;
-    for (const [x, info] of known) x.Info = info;
-    items.forEach((i, n) => { if (v["cat-" + n]) i.category = v["cat-" + n]; });
-    received.forEach((r, n) => { if (v["kind-" + n]) r.Kind = v["kind-" + n]; });
-    for (const i of items) {
-      const c = findCategory(i.category);
-      d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row) });
-    }
-    d.Received.push(...received);
-    // Money received earlier from an account that turns out to be yours (now that this bank is imported too): not income
-    let fixedOwn = 0;
-    for (const x of d.Received) if (x.Kind !== RECEIVED.none && state.mine.has(state.digits(x.Info?.OtherAccount))) { x.Kind = RECEIVED.none; fixedOwn++; }
-    // …and money sent earlier to such an account: a move between your accounts, not an expense
-    const moved = d.Expenses.filter(x => state.mine.has(state.digits(x.Info?.OtherAccount)));
-    if (moved.length) {
-      d.Expenses = d.Expenses.filter(x => !moved.includes(x));
-      d.Transfers.push(...moved.map(x => ({ Id: uuid(), Date: x.Date, Amount: x.Amount, Description: x.Description, Saved: false, ...(x.Info ? { Info: x.Info } : {}) })));
-      fixedOwn += moved.length;
-    }
+    const { items, transfers, received } = state;
+    const fixedOwn = applyStatementPlan(d, state, v);
     if (fixedOwn) toast(T("{0} earlier payments were moves between your own accounts in different banks – no longer counted as income or expenses.", fixedOwn), "good");
-    // Transfers to your own accounts (savings, another bank): kept as moves, never as expenses – and they never change a
-    // savings account. Its balance comes only from its own statement (Savings → Import savings account statement).
-    for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row) });
     save();
     let msg = !received.length ? T("{0} expenses were added. You find them in the Outflows tab.", items.length)
       : !items.length ? T("{0} payments received were added. You find them in the Inflows tab.", received.length)

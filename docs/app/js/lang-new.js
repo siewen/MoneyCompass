@@ -1254,6 +1254,25 @@ export const NEW = {
 "The under-26 relief does not cover a contract for specific work (umowa o dzieło), so it is not applied here.": "Ulga dla młodych nie obejmuje umowy o dzieło, więc nie jest tu stosowana.",
 "Days your business ran last year (60–366)": "Dni prowadzenia firmy w zeszłym roku (60–366)",
 "Small ZUS Plus needs at least 60 days of business last year; the calculation uses 365 days until a number from 60 to 366 is entered.": "Mały ZUS Plus wymaga co najmniej 60 dni prowadzenia firmy w zeszłym roku; do czasu wpisania liczby od 60 do 366 obliczenie przyjmuje 365 dni.",
-"Your saved rate of {0}% is not a general lump-sum rate (12.5% is only the upper band of rental-type revenue, 2% only for own farm products), so 12% is used. Choose the rate for your activity.": "Zapisana stawka {0}% nie jest ogólną stawką ryczałtu (12,5% to tylko wyższy próg przychodów m.in. z najmu, 2% tylko dla własnych produktów rolnych), dlatego przyjęto 12%. Wybierz stawkę dla swojej działalności."
+"Your saved rate of {0}% is not a general lump-sum rate (12.5% is only the upper band of rental-type revenue, 2% only for own farm products), so 12% is used. Choose the rate for your activity.": "Zapisana stawka {0}% nie jest ogólną stawką ryczałtu (12,5% to tylko wyższy próg przychodów m.in. z najmu, 2% tylko dla własnych produktów rolnych), dlatego przyjęto 12%. Wybierz stawkę dla swojej działalności.",
+// MC-CALC-01: number input, dates, currency and calculation states
+"{0}: the verified offers do not state a nominal interest rate": "{0}: zweryfikowane oferty nie podają oprocentowania nominalnego",
+"The monthly payment depends on the nominal interest rate. RRSO also includes fees and other costs, so it cannot be used in its place: no refinancing comparison is calculated.": "Miesięczna rata zależy od oprocentowania nominalnego. RRSO obejmuje także opłaty i inne koszty, więc nie może go zastąpić: porównanie refinansowania nie jest obliczane.",
+"nominal rate not stated": "nie podano oprocentowania nominalnego",
+"nominal rate not stated – not compared": "nie podano oprocentowania nominalnego – bez porównania",
+// MC-CALC-01: number input, dates, currency and calculation states
+"Your profile cannot be saved right now, so the main currency was not changed.": "Profilu nie można teraz zapisać, więc waluta główna nie została zmieniona.",
+"This profile was changed in another window, so the main currency was not changed. The converted version is kept in Recovery copies.": "Ten profil został zmieniony w innym oknie, więc waluta główna nie została zmieniona. Przeliczona wersja jest zachowana w Kopiach ratunkowych.",
+"The converted amounts could not be saved, so the main currency was not changed. Your amounts are as before.": "Nie udało się zapisać przeliczonych kwot, więc waluta główna nie została zmieniona. Twoje kwoty są takie jak wcześniej.",
+"The converted amounts could not be saved yet. They stay in this window and saving is tried again.": "Nie udało się jeszcze zapisać przeliczonych kwot. Pozostają w tym oknie, a zapis zostanie ponowiony.",
+// MC-CALC-01: number input, dates, currency and calculation states
+"Own business: you pay your own ZUS and health insurance, and the tax form you choose decides the income tax. With the flat tax, the health insurance paid is deducted from the income up to the yearly limit. Not included: the deduction of part of the health insurance from lump-sum (ryczałt) revenue, so the lump-sum tax shown is somewhat too high; reliefs and VAT. Compare the three tax forms in the insights.": "Własna firma: sam płacisz ZUS i składkę zdrowotną, a wybrana forma opodatkowania decyduje o podatku dochodowym. Przy podatku liniowym zapłacona składka zdrowotna jest odliczana od dochodu do rocznego limitu. Nie uwzględniono: odliczenia części składki zdrowotnej od przychodu przy ryczałcie, więc pokazany podatek ryczałtowy jest nieco za wysoki; ulg i VAT. Porównaj trzy formy opodatkowania we wskazówkach.",
+"For employees aged 50 or over the employer pays fewer days; this is not calculated here.": "Pracownikom w wieku 50 lat lub starszym pracodawca płaci za mniej dni; nie jest to tu uwzględnione.",
+"Not checked here: whether you may use Small ZUS Plus (its yearly limit and how many years you may use it). Check this with ZUS before relying on the result.": "Nie jest tu sprawdzane, czy możesz korzystać z Małego ZUS Plus (roczny limit i przez ile lat można z niego korzystać). Sprawdź to w ZUS, zanim oprzesz się na wyniku.",
+// MC-CALC-01: number input, dates, currency and calculation states
+"Tax-free amount used at this payer (PIT-2 submitted)": "Kwota wolna stosowana u tego płatnika (złożono PIT-2)",
+// MC-CALC-01: number input, dates, currency and calculation states
+"A negative interest rate ({0}%) is not supported by this calculator. Enter the yearly rate from your loan agreement.": "Ujemne oprocentowanie ({0}%) nie jest obsługiwane przez ten kalkulator. Wpisz roczne oprocentowanie z umowy kredytu.",
+"{0}% a year is outside the range this calculator supports (0 to below {1}%). Check the number and enter the yearly rate from your loan agreement.": "{0}% rocznie jest poza zakresem obsługiwanym przez ten kalkulator (od 0 do poniżej {1}%). Sprawdź liczbę i wpisz roczne oprocentowanie z umowy kredytu."
 }
 };

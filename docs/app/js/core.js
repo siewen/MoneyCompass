@@ -881,11 +881,21 @@ export function numberProblem(text, mode) {
 }
 /** Loan interest rate as typed: "" when usable (empty = 0 %), otherwise why not. 100 % a year or more is treated as a typing mistake
  *  (MC-CALC-01 plausibility rule, CALC-013; it is not a legal limit). */
+/** MC-CALC-01 Rev2: the yearly nominal loan rates this calculator SUPPORTS. An engineering policy awaiting owner confirmation, not a legal
+ *  or mathematical limit:
+ *  - below 0 %: possible in principle, but not modelled here → refused as unsupported;
+ *  - from 100 % a year: mathematically possible, but far outside loans the app is meant for and almost always a typing error → refused;
+ *  - above the Polish legal maximum interest (rates.js maxLegalRate) but below 100 %: accepted, and the debt advice warns about it.
+ *  Mathematically impossible is only a monthly rate of −100 % or less (−1 200 % a year), inside the refused range. An entered rate is never
+ *  clamped or changed: the user is told why it cannot be used and corrects it. */
+export const LOAN_RATE_SUPPORTED = { min: 0, below: 100 };
 export function loanRateProblem(text, mode) {
   const p = numberProblem(text, mode); if (p) return p;
   const v = num(text, mode);
   if (v === null) return "";
-  return v < 0 || v >= 100 ? T("An interest rate of {0}% a year is not plausible for a loan. Enter the yearly rate from your loan agreement, between 0 and 100%.", String(text).trim()) : "";
+  if (v < LOAN_RATE_SUPPORTED.min) return T("A negative interest rate ({0}%) is not supported by this calculator. Enter the yearly rate from your loan agreement.", String(text).trim());
+  if (v >= LOAN_RATE_SUPPORTED.below) return T("{0}% a year is outside the range this calculator supports (0 to below {1}%). Check the number and enter the yearly rate from your loan agreement.", String(text).trim(), LOAN_RATE_SUPPORTED.below);
+  return "";
 }
 export const plain = v => (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
 
@@ -1056,13 +1066,19 @@ export function updateCategory(oldName, name, essential, icon) {
 /** Change the main currency of a profile: every amount that has no currency of its own is converted once at today's NBP rate
  *  (expenses, inflows, transfers, loans, goals, budget limits, regular payments, offers, emergency fund costs, statement analyses,
  *  the bin). Savings entries and income sources keep their own currency and are shown converted. Returns an error text or null. */
-export function convertProfile(d, to) {
+/** Changes the main currency and converts every amount kept in it. Resolves to null only once the converted profile is STORED
+ *  (MC-CALC-01 Rev2); otherwise to the reason, and this window shows the original amounts again. */
+export async function convertProfile(d, to) {
   const s = d.Settings, from = s.Currency || "PLN";
   if (to === from) return null;
   const a = plnRate(from, s), b = plnRate(to, s);
   if (!(a > 0) || !(b > 0)) return T("The exchange rates are not known yet. Connect to the internet (NBP rates) or enter them in Savings → Exchange rates.");
+  // MC-CALC-01 Rev2: not started when the profile cannot be saved now (recovery view, unresolved conflict, storage not ready)
+  if (d !== State.data || !writable()) return T("Your profile cannot be saved right now, so the main currency was not changed.");
+  noteHoldingAmounts();                                              // (what the save would add anyway, so the comparison below is exact)
   // MC-CALC-01: converted on a copy and adopted only when every amount stays a finite number (all-or-nothing; nothing half-converted)
   const live = d; d = JSON.parse(JSON.stringify(live));
+  const original = JSON.parse(JSON.stringify(live));
   const s2 = d.Settings; let broken = false;
   const f = a / b, r = v => { if (typeof v !== "number") return v; const x = Math.round(v * f * 100) / 100; if (!Number.isFinite(x)) broken = true; return x; };
   const fix = (o, keys) => { if (o) for (const k of keys) if (typeof o[k] === "number") o[k] = r(o[k]); };
@@ -1082,10 +1098,18 @@ export function convertProfile(d, to) {
   if (s2.SavingsHistory) for (const k in s2.SavingsHistory) s2.SavingsHistory[k] = r(s2.SavingsHistory[k]);
   if (broken) return T("The amounts cannot be converted with these exchange rates (a result would not be a valid number). Nothing was changed.");
   s2.Currency = to;
-  for (const k of Object.keys(live)) if (!(k in d)) delete live[k];
-  Object.assign(live, d);
-  save();
-  return null;
+  const adopt = src => { for (const k of Object.keys(live)) if (!(k in src)) delete live[k]; Object.assign(live, src); };
+  adopt(d);
+  const converted = JSON.stringify(live);
+  if (await save()) return null;                                     // the storage transaction committed the converted profile
+  // Not stored: a failed transaction wrote nothing (the stored amounts are the original ones); a conflict kept the converted version as a
+  // recovery copy in the same transaction. This window goes back to the original amounts, unless something was typed meanwhile (then the
+  // converted data and that change stay in this window, and saving is tried again as for any change).
+  const untouched = JSON.stringify(live) === converted;
+  if (untouched) adopt(original);
+  if (State.conflict) return T("This profile was changed in another window, so the main currency was not changed. The converted version is kept in Recovery copies.");
+  return untouched ? T("The converted amounts could not be saved, so the main currency was not changed. Your amounts are as before.")
+    : T("The converted amounts could not be saved yet. They stay in this window and saving is tried again.");
 }
 export function removeCategory(name) {
   const d = State.data;
