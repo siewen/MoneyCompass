@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { REVIEWS } from "../../tools/rates/reviews.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -38,6 +39,13 @@ export const URLS = {
 };
 /** MC-RATES-02 source ids served from MINIMIZED excerpts of the official pages retrieved on 2026-12-03 (tests/fixtures/rates/sources). */
 export const MC02 = Object.keys(URLS).filter(k => k.includes("-"));
+/** MC-RATES-02 Rev2: the official promotion rules (PDF) that tools/rates/reviews.mjs binds to sources by SHA-256; key "doc:<source id>[:n]". */
+export const DOCS = Object.fromEntries(Object.entries(REVIEWS).flatMap(([id, r]) => r.documents.map((d, i) => ["doc:" + id + (i ? ":" + i : ""), d.url])));
+Object.assign(URLS, DOCS);
+/** SYNTHETIC stand-in for an official PDF: a PDF header and invented filler, not a bank document. Its SHA-256 differs from every
+ *  reviewed one, so by default the collector treats each document as "changed since the review" (rules not applied). */
+export const syntheticPdf = (tag = "") => ({ body: "%PDF-1.4\n% synthetic MoneyCompass test document " + tag + "\n" + "0".repeat(1200) + "\n%%EOF\n" });
+export const sha256Of = s => createHash("sha256").update(s).digest("hex");
 export const excerpt = id => ({ body: readFileSync(new URL("../fixtures/rates/sources/" + id + ".html", import.meta.url), "utf8") });
 export const NOW = "2026-12-03T09:00:00.000Z";
 export const sha256 = f => createHash("sha256").update(readFileSync(f)).digest("hex");
@@ -103,7 +111,8 @@ export const DEPOSITS6 = [["Alfa Bank", "Lokata A", "5,10", "1 000 - 100 000 zł
 export const LOANS4 = [["PKO Bank Polski", "8,10", "7,50", "stałe"], ["mBank", "9,20", "8,60", "zmienne"], ["Bank Pekao", "10,00", "9,30", "stałe"], ["Santander", "9,90", "9,20", "zmienne"]];
 export const OFFICIAL = { toyotaPlus: toyotaDepositPage(), toyotaStandard: toyotaDepositPage({ product: "Lokata Standard", header: "Miesiące", fixedInTable: false, rates: ["3,00", "3,10", "3,20", "3,30"],
   limit: "Na jedną lokatę możesz wpłacić od 2 000 zł do 100 000 zł.", rule: "Założenie Lokaty Standard nie wymaga posiadania konta.", since: "<p>Oprocentowanie jest stałe i obowiązuje od 16 października 2026 r.</p>" }),
-  toyotaIko: toyotaIkoPage(), vw: vwPage(), ing: ingPage(), ...Object.fromEntries(MC02.map(id => [id, excerpt(id)])) };
+  toyotaIko: toyotaIkoPage(), vw: vwPage(), ing: ingPage(), ...Object.fromEntries(MC02.map(id => [id, excerpt(id)])),
+  ...Object.fromEntries(Object.keys(DOCS).map(k => [k, syntheticPdf(k)])) };
 export const allSources = (over = {}) => ({ usd: nbp(4.05), eur: nbp(4.30), ref: refXml("3,75"), bonds: bondsPage([["5,00", "OTS"], ["5,60", "ROR"], ["5,70", "DOR"], ["5,90", "TOS"], ["6,10", "COI"]]),
   ...OFFICIAL, savings: ranking(SAVINGS6), deposits: ranking(DEPOSITS6), cashLoans: loansPage(LOANS4), mortgages: loansPage(LOANS4.map(l => [l[0], l[1], l[2], l[3]]), "hipoteczny"), ...over });
 export const down = { throw: "ECONNRESET" };

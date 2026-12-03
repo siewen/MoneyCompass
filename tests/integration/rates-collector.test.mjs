@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { runCollector, allSources, allDown, ranking, SEED, NOW, URLS, sha256, SAVINGS6, DEPOSITS6, bondsPage, loansPage, LOANS4, seeded, down,
-  toyotaDepositPage, vwPage, ingPage, OFFICIAL, MC02 } from "../helpers/collector.mjs";
+  toyotaDepositPage, vwPage, ingPage, OFFICIAL, MC02, DOCS, syntheticPdf, sha256Of } from "../helpers/collector.mjs";
 import { SOURCES } from "../../tools/rates/sources.mjs";
 import { buildOffers, assemble } from "../../tools/rates/publish.mjs";
 const MARKET = {};   // market data is not part of the publish checks in TC-RAT-088
@@ -327,7 +327,8 @@ test("TC-RAT-100 a partial refresh (MC_RATES_ONLY) contacts only the selected so
   assert.equal(d.Offers.length, prev.Offers.length, "no record is lost or duplicated by a partial run");
   // a category selection: every savings source and nothing else
   const s = runCollector(allSources(), prev, NOW, { MC_RATES_ONLY: "savings" });
-  assert.deepEqual(s.requests.sort(), SOURCES.filter(x => x.category === "savings").map(x => x.url).sort());
+  // (MC-RATES-02 Rev2: a savings source with reviewed promotion rules also fetches its rules document, once)
+  assert.deepEqual(s.requests.sort(), SOURCES.filter(x => x.category === "savings").flatMap(x => [x.url, ...(x.review ? x.review.documents.map(d => d.url) : [])]).sort());
   assert.ok(s.data.Offers.filter(o => o.Type === "deposit").every(o => o.VerifiedAt === T1 || o.SourceClass === "secondary"));
 });
 
@@ -378,4 +379,42 @@ test("TC-RAT-104 withdrawal is not failure: a product missing from a page that w
   assert.equal(bySource(w, "pocztowy-lokaty").length, 4); assert.equal(w.Sources.find(x => x.Id === "pocztowy-lokaty").Status, "ok");
   const f = runCollector(allSources({ "pocztowy-lokaty": { status: 502, body: "x".repeat(300) } }), prev, NOW).data, o = f.Offers.find(x => x.Id === promo);
   assert.equal(o.VerifiedAt, T1); assert.equal(f.Changes.find(c => c.Id === promo).Change, "retained");
+});
+
+// ---------------------------------------------------------------- MC-RATES-02 Rev2: reviewed promotion rules in a collector run
+test("TC-RAT-112 a run completes savings conditions from the reviewed promotion rules only when each document's SHA-256 matches; otherwise the record stays partial and the run says why", () => {
+  const ids = ["alior-konto-max", "pekao-konto-oszczednosciowe", "pko-konto-oszczednosciowe-plus", "millennium-konto-profit", "vw-plus-konto", "ing-oko-bonus"];
+  // the test documents are synthetic; the copy of reviews.mjs used by this run is told their hashes (the repository file is unchanged)
+  const accept = ids.map(id => `REVIEWS[${JSON.stringify(id)}].documents[0].sha256 = ${JSON.stringify(sha256Of(syntheticPdf("doc:" + id).body))};`).join("\n");
+  const r = runCollector(allSources(), SEED, NOW, {}, { "tools/rates/reviews.mjs": accept }), d = r.data, one = id => d.Offers.find(o => o.SourceId === id);
+  assert.equal(r.code, 0, r.stderr); assert.ok(r.valid, r.validation);
+  for (const id of Object.keys(DOCS)) assert.equal(r.requests.filter(u => u === URLS[id]).length, 1, id + ": one request per document");
+  // the four whose excerpts state the reviewed values: conditions completed from the rules
+  for (const id of ["alior-konto-max", "pekao-konto-oszczednosciowe", "pko-konto-oszczednosciowe-plus", "millennium-konto-profit"]) {
+    const o = one(id); assert.equal(o.ConditionsStatus, "verified", id); assert.equal(o.NewCustomers !== null, true, id);
+    assert.ok(o.Notes.some(n => /SHA-256 confirmed in this run/.test(n)), id); assert.equal(d.Sources.find(s => s.Id === id).Problem, null, id);
+  }
+  assert.deepEqual(["alior-konto-max", "pekao-konto-oszczednosciowe"].map(id => one(id).Missing), [[], []]);
+  assert.deepEqual(one("pko-konto-oszczednosciowe-plus").Missing, ["account requirement"], "what the rules do not settle stays open");
+  assert.deepEqual(one("millennium-konto-profit").Missing, ["standard rate after the promotion"]);
+  // VW and ING are served SYNTHETIC pages with invented rates: the reviewed rules are not applied to values they were not made for
+  for (const id of ["vw-plus-konto", "ing-oko-bonus"]) {
+    assert.match(d.Sources.find(s => s.Id === id).Problem, /promotion rules not applied: .*differs from the reviewed rules on: Rate/, id);
+    assert.ok(one(id).Notes.some(n => /were not applied in this run/.test(n)), id);
+  }
+  // default test documents (hash differs from the reviewed one): nothing completed, every savings source reports it, run still succeeds
+  const s = runCollector(allSources(), SEED, NOW);
+  assert.equal(s.code, 0, s.stderr); assert.ok(s.valid, s.validation);
+  for (const id of ["alior-konto-max", "pekao-konto-oszczednosciowe", "pko-konto-oszczednosciowe-plus", "millennium-konto-profit"]) {
+    const src = s.data.Sources.find(x => x.Id === id), o = s.data.Offers.find(x => x.SourceId === id);
+    assert.equal(src.Status, "ok", id); assert.match(src.Problem, /document changed since the review of 2026-12-03/, id);
+    assert.equal(o.ConditionsStatus, "partial", id); assert.equal(o.VerifiedAt, NOW, "the page itself was read and verified");
+  }
+  // a document that is not a PDF (an HTML error page with HTTP 200) or is unreachable: not applied, reported, page records kept
+  const t = runCollector(allSources({ "doc:alior-konto-max": { body: "<html><title>Strona</title>" + " ".repeat(2000) + "</html>" }, "doc:pekao-konto-oszczednosciowe": down }), SEED, NOW, {}, { "tools/rates/reviews.mjs": accept });
+  assert.equal(t.code, 0, t.stderr);
+  assert.match(t.data.Sources.find(x => x.Id === "alior-konto-max").Problem, /not a PDF document/);
+  assert.match(t.data.Sources.find(x => x.Id === "pekao-konto-oszczednosciowe").Problem, /network/);
+  assert.equal(t.data.Offers.find(x => x.SourceId === "alior-konto-max").ConditionsStatus, "partial");
+  assert.equal(t.data.Offers.find(x => x.SourceId === "pko-konto-oszczednosciowe-plus").ConditionsStatus, "verified", "one document's failure does not affect another source");
 });

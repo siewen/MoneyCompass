@@ -297,31 +297,45 @@ test("TC-RAT-105 the MC-RATES-02 dataset: valid, 12 institutions with officially
   assert.equal(rates02.Sources.find(s => s.Id === "totalmoney-mortgages").Status, "failed", "the script-rendered mortgage ranking still yields nothing and says so");
 });
 
-test("TC-RAT-106 the app adopts the expanded dataset: only complete official offers are compared, sorted by rate; the rest are listed as excluded with reasons", async () => {
-  Rates.now = () => C2; serve(rates02); await Rates.refresh(true);
+// MC-RATES-02 Rev2: the app's dataset is the Rev2 live run (rates rules of Rev2: a fixed-rate promotion needs its complete terms,
+// savings conditions completed from the banks' promotion rules bound by SHA-256). Frozen copy, 2026-12-03 16:29:05 UTC.
+const rev2 = J("live-dataset-2026-12-03-rev2.json"), C3 = Date.parse(rev2.GeneratedAt) + 3 * H;
+test("TC-RAT-106 the app adopts the expanded dataset: only complete official offers are compared, sorted by rate; the rest are listed as excluded with reasons (Rev: MC-RATES-02 Rev2)", async () => {
+  Rates.now = () => C3; serve(rev2); await Rates.refresh(true);
   assert.equal(Rates.failed, false);
   const dep = Rates.deposits;
-  assert.equal(dep.length, 32); assert.deepEqual([...new Set(dep.map(o => o.Bank))].sort(), ["BNP Paribas Bank Polska", "Bank Pocztowy", "Inbank", "PKO Bank Polski", "Santander Consumer Bank", "Toyota Bank"]);
+  assert.equal(dep.length, 22); assert.deepEqual([...new Set(dep.map(o => o.Bank))].sort(), ["Inbank", "Toyota Bank"]);
   assert.ok(dep.every((o, i) => i === 0 || dep[i - 1].Rate >= o.Rate), "highest rate first");
-  assert.ok(dep.every(o => o.Url && o.Current && o.Status === "current"));
-  // §18 and R02: today every official savings offer has a material gap (conditions not read in full, rate after the promotion or
-  // eligibility not stated), so none is compared; each is listed with its reasons instead of being shown as freely available.
-  assert.deepEqual(Rates.savings, []);
+  assert.ok([...dep, ...Rates.savings].every(o => o.Url && o.Current && o.Status === "current"));
+  // savings: compared only where the bank's promotion rules settled every material fact (ING, Alior, Pekao)
+  assert.deepEqual(Rates.savings.map(o => [o.Bank, o.Rate]), [["Bank Pekao", 6], ["Alior Bank", 4.8], ["ING Bank Śląski", 4.5]]);
   const ex = Rates.excluded.filter(x => x.Source === "official");
-  assert.equal(ex.length, 13);
+  assert.equal(ex.length, 20);
   assert.deepEqual(ex.find(x => x.Bank === "Toyota Bank").Reasons, ["missing eligibility (who may open it)"]);
-  assert.ok(ex.filter(x => x.Bank === "Bank Pocztowy").every(x => x.Reasons.includes("missing maximum amount")));
+  assert.ok(ex.filter(x => x.Bank === "Bank Pocztowy" && !/promocyjna/.test(x.Id)).every(x => x.Reasons.includes("missing maximum amount")));
+  // §2: the fixed-rate "new funds" and promotional deposits are not compared while their terms are only partly read
+  for (const b of ["Santander Consumer Bank", "BNP Paribas Bank Polska", "PKO Bank Polski"])
+    assert.ok(ex.filter(x => x.Bank === b && x.Type === "deposit").every(x => x.Reasons.includes("missing complete conditions of the promotion")), b);
+  assert.ok(ex.find(x => /promocyjna-lokata/.test(x.Id)).Reasons.includes("missing complete conditions of the promotion"));
   assert.ok(Rates.excluded.filter(x => x.Source === "secondary").every(x => x.Reasons.includes("unverified")), "ranking records are never compared (O-05)");
-  assert.equal(Rates.bankCount, 6);
+  assert.equal(Rates.bankCount, 5);
 });
 
-test("TC-RAT-107 freshness of the expanded dataset: aging offers stay listed with a warning but are never the best offer; stale offers are not compared", async () => {
-  serve(rates02); Rates.now = () => C2; await Rates.refresh(true);
-  assert.deepEqual([Rates.bestOffer().Id, Rates.bestOffer().Rate], ["bank-pocztowy-promocyjna-lokata-na-dzien-dobry-ii-deposit-5m", 5], "the complete official 5-month promotional deposit");
-  Rates.now = () => Date.parse(rates02.GeneratedAt) + 40 * H;
-  assert.ok(Rates.deposits.length === 32 && Rates.deposits.every(o => o.Status === "aging" && !o.Current)); assert.equal(Rates.bestOffer(), null, "O-07");
-  Rates.now = () => Date.parse(rates02.GeneratedAt) + 73 * H;
-  assert.deepEqual(Rates.deposits, []); assert.ok(Rates.excluded.some(x => x.Status === "stale"));
+test("TC-RAT-107 freshness of the expanded dataset: aging offers stay listed with a warning but are never the best offer; stale offers are not compared (Rev: MC-RATES-02 Rev2)", async () => {
+  serve(rev2); Rates.now = () => C3; await Rates.refresh(true);
+  assert.deepEqual([Rates.bestOffer().Id, Rates.bestOffer().Rate], ["bank-pekao-konto-oszczednosciowe-savings", 6], "the complete official savings offer with the highest rate");
+  Rates.now = () => Date.parse(rev2.GeneratedAt) + 40 * H;
+  assert.ok(Rates.deposits.length === 22 && [...Rates.deposits, ...Rates.savings].every(o => o.Status === "aging" && !o.Current)); assert.equal(Rates.bestOffer(), null, "O-07");
+  Rates.now = () => Date.parse(rev2.GeneratedAt) + 73 * H;
+  assert.deepEqual(Rates.deposits, []); assert.deepEqual(Rates.savings, []); assert.ok(Rates.excluded.some(x => x.Status === "stale"));
+});
+
+test("TC-RAT-113 the Rev1 dataset under the Rev2 rules: the fixed-rate new-funds deposits that were compared before are excluded, nothing else changes", async () => {
+  Rates.now = () => C2; serve(rates02); await Rates.refresh(true);
+  // Rev1: 32 comparable deposits. Under the Rev2 rules the 9 "nowe środki" deposits (Santander Consumer 4, BNP 3, PKO 2) are excluded;
+  // the Pocztowy promotional deposit of this older file carries no Promotion flag yet (the Rev1 adapter did not set it), so it stays.
+  assert.equal(Rates.deposits.length, 23); assert.deepEqual(Rates.savings, []);
+  assert.deepEqual([...new Set(Rates.deposits.map(o => o.Bank))].sort(), ["Bank Pocztowy", "Inbank", "Toyota Bank"]);
 });
 
 test("TC-RAT-108 RATES-019/008 the official Inbank records carry the official per-deposit maximum; the ranking record is kept apart as unverified data", () => {

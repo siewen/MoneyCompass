@@ -157,12 +157,16 @@ const NOW = Date.parse("2026-12-03T10:00:00.000Z"), GAP = "eligibility (who may 
 test("TC-RAT-098 §18: an offer whose source states nothing about who may open it is not treated as available to everyone and is not compared", () => {
   assert.ok(materialGaps(dep()).includes(GAP)); assert.equal(eligibility(dep(), NOW).ok, false);
   assert.ok(eligibility(dep(), NOW).reasons.includes("missing " + GAP));
-  for (const known of [{ NewCustomers: false }, { NewFunds: true }, { AccountRequired: false }, { ConditionsStatus: "none-confirmed", Conditions: [] }, { ConditionsStatus: "verified" }]) {
+  for (const known of [{ NewCustomers: false }, { AccountRequired: false }, { ConditionsStatus: "none-confirmed", Conditions: [] }, { ConditionsStatus: "verified" }]) {
     assert.ok(!materialGaps(dep(known)).includes(GAP), JSON.stringify(known)); assert.equal(eligibility(dep(known), NOW).ok, true, JSON.stringify(known));
   }
   assert.ok(!materialGaps(dep({ Type: "loan-cash", Rrso: 9, Rate: 8 })).includes(GAP), "the rule is about deposit and savings eligibility; loans have their own rules");
   // the open eligibility facts of a comparable offer are still shown as caveats, not hidden
-  assert.equal(eligibility(dep({ NewFunds: true }), NOW).ok, true);
+  assert.equal(eligibility(dep({ AccountRequired: false }), NOW).ok, true);
+  assert.ok(eligibility(dep({ AccountRequired: false }), NOW).caveats.includes("new-funds requirement"));
+  // MC-RATES-02 Rev2 (§2): "new funds only" is a promotional-eligibility fact, not an answer to §18; such an offer needs the full
+  // promotion facts (TC-RAT-110), so it no longer counts as "one established fact"
+  assert.ok(!materialGaps(dep({ NewFunds: true })).includes(GAP)); assert.equal(eligibility(dep({ NewFunds: true }), NOW).ok, false);
 });
 
 test("TC-RAT-099 a promotion stated in days: PromoDays is validated, cannot be combined with PromoMonths, and sets the promotional period of a savings offer", () => {
@@ -183,7 +187,17 @@ test("TC-RAT-109 the coverage report: one row per institution and category; veri
   const sum = (k, cat) => rows.filter(r => !cat || r.category === cat).reduce((a, r) => a + r[k], 0), off = data.Offers.filter(o => o.SourceClass === "official");
   assert.deepEqual(["savings", "deposit", "loan"].map(c => sum("verified_records", c)), [9, 36, 0]);
   assert.equal(sum("verified_records"), off.length);
-  assert.deepEqual(["savings", "deposit"].map(c => sum("comparable_records", c)), [0, 32], "comparable at the dataset's own time (offers.js rules)");
+  // comparable at the dataset's own time under TODAY's offers.js rules: Rev1 reported 32 deposits; the MC-RATES-02 Rev2 rule (§2) excludes
+  // the 9 fixed-rate "new funds" deposits whose terms are only partly read, so the same file now counts 23 (same definition as below)
+  assert.deepEqual(["savings", "deposit"].map(c => sum("comparable_records", c)), [0, 23], "comparable at the dataset's own time (offers.js rules)");
+  // the Rev2 live dataset: same institutions and records; 3 savings completed from the banks' promotion rules; the Pocztowy
+  // promotional deposit is now marked as a promotion by its adapter (22 deposits)
+  const data2 = JSON.parse(readFileSync(new URL("../fixtures/rates/live-dataset-2026-12-03-rev2.json", import.meta.url), "utf8")), rows2 = coverage(data2);
+  const sum2 = (k, cat) => rows2.filter(r => !cat || r.category === cat).reduce((a, r) => a + r[k], 0);
+  assert.deepEqual(["savings", "deposit", "loan"].map(c => sum2("verified_records", c)), [9, 36, 0]);
+  assert.deepEqual(["savings", "deposit", "loan"].map(c => sum2("comparable_records", c)), [3, 22, 0]);
+  assert.equal(new Set(rows2.filter(r => r.verified_records > 0).map(r => r.institution_id)).size, 12, "officially sourced institutions");
+  assert.equal(new Set(rows2.filter(r => r.comparable_records > 0).map(r => r.institution_id)).size, 5, "institutions with a fully comparable product");
   assert.equal(sum("secondary_only_records"), data.Offers.filter(o => o.SourceClass === "secondary").length, "every ranking record belongs to a registry institution");
   assert.equal(new Set(rows.filter(r => r.verified_records > 0).map(r => r.institution_id)).size, 12);
   for (const r of rows) {
@@ -195,4 +209,84 @@ test("TC-RAT-109 the coverage report: one row per institution and category; veri
   assert.match(rows.find(r => r.institution_id === "bos-bank" && r.category === "deposit").access_outcome, /refused/);
   const csv = toCsv(rows).trim().split("\n"); assert.equal(csv.length, rows.length + 1);
   assert.match(csv[0], /^institution_id,institution,kind,category,status,official_website,official_source_url,access_outcome,parser_status,extracted_records,verified_records,currently_valid_records,comparable_records,incomplete_records,secondary_only_records,/);
+});
+
+// ---------------------------------------------------------------- MC-RATES-02 Rev2
+test("TC-RAT-110 §2 rate stability is not promotional eligibility: a FIXED-rate promotion (new funds, new customers or a promotion flag) needs its complete terms before it is compared", () => {
+  const facts = { NewCustomers: false, NewFunds: true, AccountRequired: true };
+  // a fixed-rate deposit for new money only, with partly read terms: not compared, whatever its rate stability
+  for (const promo of [{ NewFunds: true }, { NewCustomers: true }, { Promotion: true, AccountRequired: true }]) {
+    const g = materialGaps(dep(promo)), e = eligibility(dep(promo), NOW);
+    assert.ok(g.includes("complete conditions of the promotion"), JSON.stringify(promo) + " " + g); assert.equal(e.ok, false, JSON.stringify(promo));
+    assert.ok(!g.includes(GAP), "the promotion rules replace §18 for such an offer");
+  }
+  assert.deepEqual(materialGaps(dep({ Promotion: true, AccountRequired: true })), ["complete conditions of the promotion", "new-customer requirement", "new-funds requirement"]);
+  // complete conditions but an open eligibility fact: still not compared (each fact is named)
+  assert.deepEqual(materialGaps(dep({ NewFunds: true, ConditionsStatus: "verified" })), ["new-customer requirement", "account requirement"]);
+  // every material fact settled from the source: compared, and nothing is reported as open
+  const done = dep({ ...facts, ConditionsStatus: "verified" });
+  assert.deepEqual(materialGaps(done), []); assert.equal(eligibility(done, NOW).ok, true); assert.deepEqual(eligibility(done, NOW).caveats, []);
+  // the promotion length and "rate after the promotion" stay savings-only requirements (a deposit's term is its period)
+  assert.ok(!materialGaps(dep({ Promotion: true, ...facts })).some(g => /length|rate after/.test(g)));
+  // an ordinary fixed or variable offer is unchanged (§18 still applies to it)
+  assert.ok(materialGaps(dep()).includes(GAP)); assert.equal(eligibility(dep({ AccountRequired: false }), NOW).ok, true);
+  assert.equal(eligibility(dep({ Promotion: false, AccountRequired: false }), NOW).ok, true, "Promotion false is no promotion");
+  // promotional/conditional RateKind keep their own rules and wording (MC-RATES-01 R02)
+  assert.ok(materialGaps(dep({ RateKind: "promotional", NewFunds: true })).includes("complete conditions of the promotional rate"));
+  // loans: no promotional-eligibility rules (no loan-advice feature)
+  assert.deepEqual(materialGaps(dep({ Type: "loan-cash", Id: "testbank-kredyt-loan-cash", Rrso: 9, Rate: 8, TermMonths: null, NewFunds: true })), []);
+  // the flag is validated like the other three-valued facts
+  assert.deepEqual(validateOffer(dep({ Promotion: true })), []); assert.deepEqual(validateOffer(dep({ Promotion: null })), []);
+  for (const bad of ["yes", 1, 0]) assert.ok(validateOffer(dep({ Promotion: bad })).includes("Promotion"), String(bad));
+  // the adapter marks the named fixed-rate promotional deposit; the bank's standard deposits are not promotions
+  const pocz = parse("pocztowy-lokaty");
+  assert.deepEqual(pocz.filter(o => o.Promotion === true).map(o => [o.TermMonths, o.Rate]), [[5, 5]]);
+  assert.ok(pocz.filter(o => o.Promotion !== true).every(o => !("Promotion" in o)));
+  for (const id of ["scb-lokata-nowe-srodki", "bnp-lokata-nowe-srodki", "pko-lokata-nowe-srodki"])
+    for (const o of parse(id)) { assert.equal(o.RateKind, "fixed"); assert.equal(o.NewFunds, true); assert.equal(eligibility({ ...o, Verification: "verified", VerifiedAt: "2026-12-03T09:00:00.000Z", RetrievedAt: "2026-12-03T09:00:00.000Z", Missing: [] }, NOW).ok, false, id); }
+});
+
+test("TC-RAT-111 reviewed promotion rules: applied only to an unchanged, applicable document whose product page still states the reviewed values; facts only fill what the page leaves open", async () => {
+  const { REVIEWS, applyReview, checkDocuments } = await import("../../tools/rates/reviews.mjs");
+  const { createHash } = await import("node:crypto");
+  // every review: https official document of the same bank's site, a SHA-256, an effective date before the end of the promotion
+  for (const [id, r] of Object.entries(REVIEWS)) {
+    const s = src(id); assert.ok(s && s.sourceClass === "official" && s.category === "savings", id); assert.equal(s.review, r);
+    for (const d of r.documents) {
+      assert.match(d.url, /^https:\/\//); assert.equal(new URL(d.url).host, new URL(s.url).host, id + " document on the bank's own site");
+      assert.match(d.sha256, /^[0-9a-f]{64}$/); assert.ok(d.effectiveFrom <= d.appliesUntil && d.effectiveFrom <= "2026-12-03" && d.appliesUntil >= "2026-12-03", id);
+    }
+    for (const e of r.records) { assert.ok(e.conditions.length && e.conditions.every(c => c.startsWith("Regulamin: ")), id); assert.ok(!("Rate" in e.facts) && !("StandardRate" in e.facts), id + ": a review never sets a rate"); }
+  }
+  const alior = REVIEWS["alior-konto-max"], page = parse("alior-konto-max"), OK = { ok: true, problem: null };
+  // applied: conditions completed, the page's own conditions kept, nothing the page states is overwritten
+  const a = applyReview(page, alior, OK);
+  assert.deepEqual(a.problems, []);
+  const o = a.offers[0];
+  assert.deepEqual([o.ConditionsStatus, o.NewCustomers, o.NewFunds, o.AccountRequired, o.Rate, o.StandardRate], ["verified", false, true, true, 4.8, 0.38]);
+  assert.deepEqual(o.Conditions.slice(0, page[0].Conditions.length), page[0].Conditions);
+  assert.ok(o.Notes.some(n => /official promotion rules .*SHA-256 confirmed in this run/.test(n)));
+  assert.deepEqual(materialGaps(o), []);
+  // not applied: document changed / unreachable, the page now states other values, or the page contradicts a reviewed fact
+  for (const [why, offers, check] of [["changed", page, { ok: false, problem: "document changed since the review" }],
+    ["page differs", [{ ...page[0], Rate: 5.1 }], OK], ["contradiction", [{ ...page[0], AccountRequired: false }], OK]]) {
+    const r = applyReview(offers, alior, check), x = r.offers[0];
+    assert.equal(r.problems.length, 1, why); assert.equal(x.ConditionsStatus, "partial", why); assert.equal(x.NewCustomers, null, why);
+    assert.ok(x.Notes.some(n => /were not applied in this run/.test(n)), why); assert.ok(materialGaps(x).length > 0, why);
+  }
+  // a record of another product is untouched
+  const other = { ...page[0], Product: "Inne konto" }; assert.equal(applyReview([other], alior, OK).offers[0], other);
+  // checkDocuments: bytes hashed, applicability by date, failures reported without throwing
+  const body = Buffer.from("%PDF-1.4 synthetic"), hash = createHash("sha256").update(body).digest("hex");
+  const rev = { reviewedAt: "2026-12-03", documents: [{ title: "T", url: "https://x.example/r.pdf", sha256: hash, effectiveFrom: "2026-12-01", appliesUntil: "2026-12-10" }] };
+  const asked = [], got = (res) => async (u, opt) => { asked.push([u, opt.expect]); return res; };
+  assert.deepEqual(await checkDocuments(rev, got({ ok: true, bytes: body }), "2026-12-03"), { ok: true, problem: null });
+  assert.deepEqual(asked, [["https://x.example/r.pdf", "pdf"]]);
+  assert.match((await checkDocuments(rev, got({ ok: true, bytes: Buffer.from("%PDF-1.4 other") }), "2026-12-03")).problem, /document changed since the review/);
+  assert.match((await checkDocuments(rev, got({ ok: false, kind: "access-denied", error: "HTTP 403" }), "2026-12-03")).problem, /access-denied: HTTP 403/);
+  assert.match((await checkDocuments(rev, async () => { throw new Error("boom"); }, "2026-12-03")).problem, /boom/);
+  asked.length = 0;
+  assert.match((await checkDocuments(rev, got({ ok: true, bytes: body }), "2026-12-11")).problem, /not applicable on 2026-12-11/);
+  assert.match((await checkDocuments(rev, got({ ok: true, bytes: body }), "2026-11-30")).problem, /not applicable/);
+  assert.deepEqual(asked, [], "a document outside its period is not even downloaded");
 });
