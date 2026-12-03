@@ -208,7 +208,9 @@ test("TC-CAL-027 emergency fund target: (essentials + yearly/12) × months × (1
 
 test("TC-CAL-028 money formatting rounds to the grosz and never prints NaN", () => {
   const norm = s => s.replace(/[\s  ]/g, "");
-  assert.equal(norm(core.pln(1234.5)), "1234,50zł"); assert.equal(norm(core.pln(NaN)), "0,00zł"); assert.equal(norm(core.pln(0.004)), "0,00zł"); assert.equal(norm(core.pln(0.005)), "0,01zł");
+  // ADAPTED in MC-CALC-01: a NaN amount used to be printed as "0,00 zł". The MC-CALC-01 brief forbids showing a plausible number for an
+  // invalid result, so NaN is now shown as "–". The rounding expectations are unchanged.
+  assert.equal(norm(core.pln(1234.5)), "1234,50zł"); assert.equal(core.pln(NaN), "–"); assert.equal(norm(core.pln(0.004)), "0,00zł"); assert.equal(norm(core.pln(0.005)), "0,01zł");
 });
 
 test("TC-CAL-029 CALC-005 netFromGross returns the net pay of a month, not the annual average (gross 20 000: month 1 differs from month 12)", () => {
@@ -217,7 +219,9 @@ test("TC-CAL-029 CALC-005 netFromGross returns the net pay of a month, not the a
   assert.ok(Math.abs(n - 13963.78) <= 1.5 || Math.abs(n - 10561.78) <= 1.5, "CALC-005: " + n + " is the annual average, matching neither month 1 nor month 12");
 });
 
-test("TC-CAL-030 netFromGross: zero, negative and NaN gross give 0; below the threshold it matches the reference within 1.50 PLN", () => {
-  for (const g of [0, -5, NaN, undefined]) assert.equal(core.netFromGross(g), 0);
+test("TC-CAL-030 netFromGross: zero gross gives 0, negative/NaN/missing gross give no number; below the threshold it matches the reference within 1.50 PLN", () => {
+  // ADAPTED in MC-CALC-01: negative, NaN and missing gross used to give 0, a plausible-looking net pay. The brief forbids turning invalid
+  // input into 0, so they now give null. Zero gross still gives 0, and the 4 806 reference is unchanged.
+  assert.equal(core.netFromGross(0), 0); for (const g of [-5, NaN, undefined]) assert.equal(core.netFromGross(g), null);
   near(core.netFromGross(4806), 3605.4, 1.5);   // reference: gross 4 806 → social 658.92, health 373.0, tax ≈ 169 → ≈ 3 605 (audit report 09 reference table)
 });
