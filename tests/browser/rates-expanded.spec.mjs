@@ -24,7 +24,7 @@ const state = page => page.evaluate(async () => {
 });
 const card = page => page.locator(".ovc", { hasText: /Compare Offers/ }).first();
 
-test("TC-BRW-110 expanded dataset, 3 h after verification: savings and deposits load, only complete official offers are compared, each with its official link", async ({ browser, server }) => {
+test("TC-BRW-120 expanded dataset, 3 h after verification: savings and deposits load, only complete official offers are compared, each with its official link", async ({ browser, server }) => {
   const a = await appAt(browser, server, GENERATED + 3 * H), s = await state(a.page);
   // savings: exactly the three records whose promotion rules settled every material fact (MC-RATES-02 Rev2 §1)
   expect(s.savings.map(o => o.Id).sort()).toEqual(["alior-bank-konto-max-oszczednosciowe-savings", "bank-pekao-konto-oszczednosciowe-savings", "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings"]);
@@ -42,7 +42,7 @@ test("TC-BRW-110 expanded dataset, 3 h after verification: savings and deposits 
   expect(a.errors).toEqual([]); await server.reset(); await a.context.close();
 });
 
-test("TC-BRW-111 excluded records keep their reasons; eligibility omissions stay visible; ranking records never enter a comparison", async ({ browser, server }) => {
+test("TC-BRW-121 excluded records keep their reasons; eligibility omissions stay visible; ranking records never enter a comparison", async ({ browser, server }) => {
   const a = await appAt(browser, server, GENERATED + 3 * H), s = await state(a.page), ex = id => s.excluded.find(x => x.Id === id);
   expect(ex("velobank-elastyczne-konto-oszczednosciowe-nowi-klienci-savings").Reasons).toContain("missing complete conditions of the promotional rate");
   expect(ex("toyota-bank-indeksowane-konto-oszczednosciowe-savings").Reasons).toEqual(["missing eligibility (who may open it)"]);
@@ -65,7 +65,7 @@ test("TC-BRW-111 excluded records keep their reasons; eligibility omissions stay
   expect(a.errors).toEqual([]); await server.reset(); await a.context.close();
 });
 
-test("TC-BRW-112 aging (40 h) and stale (80 h): aging offers stay listed with a warning but are never the best; stale offers are not compared and the page says why", async ({ browser, server }) => {
+test("TC-BRW-122 aging (40 h) and stale (80 h): aging offers stay listed with a warning but are never the best; stale offers are not compared and the page says why", async ({ browser, server }) => {
   const a = await appAt(browser, server, GENERATED + 40 * H), s = await state(a.page);
   expect(s.savings.length + s.deposits.length).toBe(25);
   for (const o of [...s.savings, ...s.deposits]) { expect(o.Status).toBe("aging"); expect(o.Current).toBe(false); }
