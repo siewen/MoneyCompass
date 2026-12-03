@@ -1,19 +1,33 @@
 name: Update rates for the web app
+# MC-RATES-01. Schedules are in UTC. Two runs a day: GitHub often starts scheduled jobs hours late (RATES-013), and an offer counts
+# as current for 36 hours after its last successful verification, so one late or missed run does not make offers look stale.
 on:
   schedule:
     - cron: "17 5 * * *"
+    - cron: "17 17 * * *"
   workflow_dispatch:
+# Only one run at a time; a queued run waits instead of racing the commit of the previous one.
+concurrency:
+  group: rates
+  cancel-in-progress: false
 permissions:
-  contents: write
+  contents: write          # only to commit docs/app/rates.json; nothing else
 jobs:
   rates:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - run: node tools/update-rates.mjs
+          node-version: 22
+      # Collects every source on its own (bounded retries and timeouts). It writes the dataset only after the candidate passed
+      # validation, and leaves the published file untouched (exit 2) when it would be invalid or unexpectedly empty.
+      - name: Collect rates
+        run: node tools/update-rates.mjs
+      # Independent check of the file that would be committed: schema, every offer, ranges, nothing expired.
+      - name: Validate the dataset before committing
+        run: node tools/validate-rates.mjs docs/app/rates.json
       - name: Save the new rates
         run: |
           git config user.name "github-actions[bot]"
