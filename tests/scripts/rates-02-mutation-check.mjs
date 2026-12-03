@@ -42,7 +42,7 @@ const MUTANTS = [
     "TC-RAT-101", T.COL, "a source switched off in the registry is still contacted"],
   ["QMUT-16", "tools/update-rates.mjs", `catch (e) { return { source, fetch: fetched, parseError:`, `catch (e) { throw e; return { source, fetch: fetched, parseError:`,
     "TC-RAT-103", T.COL, "one source's structure error breaks the whole run"],
-  ["QMUT-17", "tools/rates/coverage.mjs", `o.SourceClass === "official" && o.Verification === "verified"`, `o.Verification !== "none"`,
+  ["QMUT-17", "tools/rates/coverage.mjs", `ver = off.filter(o => o.Verification === "verified")`, `ver = recs`,
     "TC-RAT-109", T.SRC, "the coverage report counts ranking records as verified"],
   ["QMUT-18", "docs/app/js/offers.js", `  if (promo && !o.PromoMonths && !o.PromoDays && o.Type !== "deposit") g.push(`, `  if (promo && !o.PromoMonths && o.Type !== "deposit") g.push(`,
     "TC-RAT-099", T.SRC, "a promotion stated in days is reported as having no known length"],

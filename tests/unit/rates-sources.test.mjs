@@ -175,14 +175,24 @@ test("TC-RAT-099 a promotion stated in days: PromoDays is validated, cannot be c
   assert.equal(rateDays(dep({ PromoDays: 92 }), 365), 365, "a deposit's term is its own period");
 });
 
-test("TC-RAT-109 the coverage report counts what the dataset holds per institution and never counts ranking records as verified", async () => {
+test("TC-RAT-109 the coverage report: one row per institution and category; verified, valid, comparable and ranking records counted apart", async () => {
   const { coverage, toCsv } = await import("../../tools/rates/coverage.mjs");
   const data = JSON.parse(readFileSync(new URL("../fixtures/rates/live-dataset-2026-12-03-rates02.json", import.meta.url), "utf8")), rows = coverage(data);
-  assert.equal(rows.length, INSTITUTIONS.length);
-  const sum = k => rows.reduce((a, r) => a + r[k], 0), off = data.Offers.filter(o => o.SourceClass === "official");
-  assert.deepEqual([sum("verified_savings"), sum("verified_deposits"), sum("verified_loans")], [off.filter(o => o.Type === "savings").length, off.filter(o => o.Type === "deposit").length, 0]);
-  assert.equal(sum("secondary_records"), data.Offers.filter(o => o.SourceClass === "secondary" && rows.some(r => r.institution_id === o.BankId)).length);
-  assert.equal(rows.filter(r => r.verified_savings + r.verified_deposits > 0).length, 12);
-  for (const r of rows.filter(r => r.status !== "integrated")) assert.equal(r.verified_savings + r.verified_deposits + r.verified_loans, 0, r.institution_id);
-  const csv = toCsv(rows).trim().split("\n"); assert.equal(csv.length, rows.length + 1); assert.match(csv[0], /^institution_id,institution,kind,official_website,status,/);
+  assert.deepEqual([...new Set(rows.map(r => r.institution_id))].sort(), INSTITUTIONS.map(i => i.id).sort(), "every investigated institution is reported");
+  assert.equal(new Set(rows.map(r => r.institution_id + "|" + r.category)).size, rows.length);
+  const sum = (k, cat) => rows.filter(r => !cat || r.category === cat).reduce((a, r) => a + r[k], 0), off = data.Offers.filter(o => o.SourceClass === "official");
+  assert.deepEqual(["savings", "deposit", "loan"].map(c => sum("verified_records", c)), [9, 36, 0]);
+  assert.equal(sum("verified_records"), off.length);
+  assert.deepEqual(["savings", "deposit"].map(c => sum("comparable_records", c)), [0, 32], "comparable at the dataset's own time (offers.js rules)");
+  assert.equal(sum("secondary_only_records"), data.Offers.filter(o => o.SourceClass === "secondary").length, "every ranking record belongs to a registry institution");
+  assert.equal(new Set(rows.filter(r => r.verified_records > 0).map(r => r.institution_id)).size, 12);
+  for (const r of rows) {
+    assert.ok(r.comparable_records <= r.currently_valid_records && r.currently_valid_records <= r.verified_records && r.verified_records <= r.extracted_records, r.institution_id);
+    assert.equal(r.incomplete_records, r.currently_valid_records - r.comparable_records, r.institution_id);
+    if (r.status !== "integrated" || !r.official_source_url) { assert.equal(r.verified_records, 0, r.institution_id); assert.ok(r.unsupported_reason, r.institution_id + " " + r.category + " needs a reason"); }
+  }
+  assert.match(rows.find(r => r.institution_id === "bank-pocztowy" && r.category === "loan").unsupported_reason, /representative example/);
+  assert.match(rows.find(r => r.institution_id === "bos-bank" && r.category === "deposit").access_outcome, /refused/);
+  const csv = toCsv(rows).trim().split("\n"); assert.equal(csv.length, rows.length + 1);
+  assert.match(csv[0], /^institution_id,institution,kind,category,status,official_website,official_source_url,access_outcome,parser_status,extracted_records,verified_records,currently_valid_records,comparable_records,incomplete_records,secondary_only_records,/);
 });
