@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { runCollector, allSources, allDown, ranking, SEED, NOW, URLS, sha256, SAVINGS6, DEPOSITS6, bondsPage, loansPage, LOANS4, seeded, down,
-  toyotaDepositPage, vwPage, ingPage, OFFICIAL } from "../helpers/collector.mjs";
+  toyotaDepositPage, vwPage, ingPage, OFFICIAL, MC02 } from "../helpers/collector.mjs";
+import { SOURCES } from "../../tools/rates/sources.mjs";
 import { buildOffers, assemble } from "../../tools/rates/publish.mjs";
 const MARKET = {};   // market data is not part of the publish checks in TC-RAT-088
 
@@ -24,7 +25,8 @@ test("TC-RAT-001 happy path: every source parsed, values exact, official offers 
   assert.deepEqual(d.Bonds.map(b => [b.Code, b.Rate]), [["OTS", 5], ["ROR", 5.6], ["DOR", 5.7], ["TOS", 5.9], ["COI", 6.1]]);
   assert.deepEqual(bank(d, "Toyota Bank", "deposit").filter(o => o.Product === "Lokata Plus").map(o => [o.TermMonths, o.Rate]).sort((a, b) => a[0] - b[0]), [[1, 3.1], [3, 3.2], [6, 3.3], [12, 3.4]]);
   assert.deepEqual(rateOf(of(d, o => o.SourceId === "rankomat-savings")).sort((a, b) => b - a), [5, 4.8, 4.5, 4.1, 3.9, 3.6]);
-  for (const o of of(d, o => o.SourceClass === "official")) { assert.equal(o.VerifiedAt, NOW); assert.equal(o.Verification, "verified"); assert.match(o.OfficialUrl, /^https:\/\/www\.(toyotabank|vwfs|ing)\.pl\//); }
+  // Rev: MC-RATES-02 – more official sources: each official record links to exactly the page of the source that produced it.
+  for (const o of of(d, o => o.SourceClass === "official")) { assert.equal(o.VerifiedAt, NOW); assert.equal(o.Verification, "verified"); assert.equal(o.OfficialUrl, SOURCES.find(s => s.id === o.SourceId).url); }
   for (const o of of(d, o => o.SourceClass === "secondary")) { assert.equal(o.VerifiedAt, null); assert.equal(o.Verification, "secondary-only"); assert.equal(o.OfficialUrl, null); }
   assert.deepEqual(Object.fromEntries(Object.entries(d.Categories).map(([k, c]) => [k, c.Status])), { deposit: "ok", savings: "ok", loan: "ok" });
 });
@@ -215,7 +217,9 @@ test("TC-RAT-057 an implausible value read from an official page is quarantined;
 });
 
 test("TC-RAT-058 categories are independent: deposits failing does not stop savings, and savings succeeding does not refresh deposits", () => {
-  const prev = seeded(T1), d = runCollector(allSources({ toyotaPlus: down, toyotaStandard: down, deposits: down }), prev, NOW).data;
+  // Rev: MC-RATES-02 – every deposit source must fail for the deposit category to fail; the new official deposit sources are switched off too.
+  const depositDown = Object.fromEntries(MC02.filter(id => SOURCES.find(s => s.id === id).category === "deposit").map(id => [id, down]));
+  const prev = seeded(T1), d = runCollector(allSources({ toyotaPlus: down, toyotaStandard: down, deposits: down, ...depositDown }), prev, NOW).data;
   assert.equal(d.Categories.deposit.Status, "failed"); assert.equal(d.Categories.deposit.LastSuccessAt, T1); assert.equal(d.Categories.deposit.LastOfficialSuccessAt, T1);
   assert.equal(d.Categories.savings.Status, "ok"); assert.equal(d.Categories.savings.LastOfficialSuccessAt, NOW);
   assert.ok(of(d, o => o.Type === "deposit").every(o => o.VerifiedAt === T1 || o.VerifiedAt === null), "no deposit looks freshly verified");
@@ -301,4 +305,77 @@ test("TC-RAT-063 safe replacement: the same input and clock give byte-identical 
 test("TC-RAT-064 an unreadable previous dataset does not stop the collector; a valid dataset is written from the sources", () => {
   const r = runCollector(allSources(), "{ broken json", NOW);
   assert.equal(r.code, 0, r.stderr); assert.ok(r.valid, r.validation); assert.ok(r.data.Offers.length > 0);
+});
+
+// ---------------------------------------------------------------- MC-RATES-02: registry, partial refresh, bounded collection
+// The MC-RATES-02 official sources are served from minimized excerpts of the official pages retrieved 2026-12-03 (helpers/collector.mjs);
+// failures are simulated on the closed test network. A run's own clock is NOW; the seed dataset was written at T1.
+const urlOf = id => SOURCES.find(s => s.id === id).url;
+const bySource = (d, id) => d.Offers.filter(o => o.SourceId === id);
+
+test("TC-RAT-100 a partial refresh (MC_RATES_ONLY) contacts only the selected sources; the others keep their records and their own verification times", () => {
+  const prev = seeded(T1);
+  const r = runCollector(allSources(), prev, NOW, { MC_RATES_ONLY: "inbank" }), d = r.data;
+  assert.equal(r.code, 0, r.stderr); assert.ok(r.valid, r.validation);
+  assert.deepEqual(r.requests, [urlOf("inbank-lokata-bankowa")], "nothing else is contacted, not even the market data");
+  assert.ok(bySource(d, "inbank-lokata-bankowa").length === 8 && bySource(d, "inbank-lokata-bankowa").every(o => o.VerifiedAt === NOW));
+  for (const id of ["toyota-lokata-plus", "alior-konto-max", "pko-lokata-nowe-srodki"]) {
+    assert.ok(bySource(d, id).length > 0 && bySource(d, id).every(o => o.VerifiedAt === T1), id + " keeps its own verification time");
+    const s = d.Sources.find(x => x.Id === id); assert.deepEqual([s.Status, s.LastSuccessAt, s.Attempts], ["not-run", T1, 0], id);
+  }
+  assert.equal(d.MarketCheckedAt, prev.MarketCheckedAt); assert.equal(d.Usd, prev.Usd);
+  assert.equal(d.Offers.length, prev.Offers.length, "no record is lost or duplicated by a partial run");
+  // a category selection: every savings source and nothing else
+  const s = runCollector(allSources(), prev, NOW, { MC_RATES_ONLY: "savings" });
+  assert.deepEqual(s.requests.sort(), SOURCES.filter(x => x.category === "savings").map(x => x.url).sort());
+  assert.ok(s.data.Offers.filter(o => o.Type === "deposit").every(o => o.VerifiedAt === T1 || o.SourceClass === "secondary"));
+});
+
+test("TC-RAT-101 a source switched off in the registry is not contacted; its published records stay with their old verification time", () => {
+  const prev = seeded(T1);
+  const r = runCollector(allSources(), prev, NOW, {}, { "tools/rates/sources.mjs": 'SOURCES.find(s => s.id === "pocztowy-lokaty").enabled = false;' }), d = r.data;
+  assert.equal(r.code, 0, r.stderr); assert.ok(r.valid, r.validation);
+  assert.ok(!r.requests.includes(urlOf("pocztowy-lokaty")));
+  assert.ok(bySource(d, "pocztowy-lokaty").length === 5 && bySource(d, "pocztowy-lokaty").every(o => o.VerifiedAt === T1));
+  assert.deepEqual([d.Sources.find(x => x.Id === "pocztowy-lokaty").Status, d.Sources.find(x => x.Id === "pocztowy-lokaty").Problem], ["not-run", "disabled in the source registry"]);
+  assert.ok(bySource(d, "bnp-lokata-nowe-srodki").every(o => o.VerifiedAt === NOW), "the other sources are refreshed");
+});
+
+test("TC-RAT-102 run deadline reached: sources not yet started are not contacted, are reported as timed out, and keep their records", () => {
+  const prev = seeded(T1);
+  const r = runCollector(allSources(), prev, NOW, { MC_RATES_DEADLINE_MS: "-1" }), d = r.data;
+  assert.equal(r.code, 0, r.stderr); assert.ok(r.valid, r.validation);
+  assert.ok(!r.requests.some(u => SOURCES.some(s => s.url === u)), "no bank or ranking page is requested after the deadline");
+  for (const s of d.Sources) assert.deepEqual([s.Status, /run deadline/.test(s.Problem)], ["failed", true], s.Id);
+  assert.ok(d.Offers.every(o => o.VerifiedAt === T1 || o.VerifiedAt === null), "nothing is marked as verified by a run that did not reach it");
+  assert.equal(d.Offers.length, prev.Offers.length);
+});
+
+test("TC-RAT-103 failure isolation among official sources: denied, blocked, changed, silent and error pages each affect only their own source", () => {
+  const prev = seeded(T1);
+  const d = runCollector(allSources({
+    "alior-konto-max": { status: 403, body: "Forbidden".repeat(40) },
+    "pekao-konto-oszczednosciowe": { body: "<html><head><title>Just a moment</title></head><body>cf-chl- challenge-platform" + " ".repeat(300) + "</body></html>" },
+    "millennium-konto-profit": { body: "<html><head><title>Konto Profit</title></head><body><p>Nowa odsłona strony</p>" + " ".repeat(300) + "</body></html>" },
+    "inbank-lokata-bankowa": { hang: true },
+    "bnp-lokata-nowe-srodki": { body: "<html><head><title>404 Nie znaleziono</title></head><body>" + " ".repeat(300) + "</body></html>" },
+  }), prev, NOW).data;
+  const expect = { "alior-konto-max": /^access-denied: HTTP 403/, "pekao-konto-oszczednosciowe": /^access-denied: block or challenge page/, "millennium-konto-profit": /^structure: /,
+    "inbank-lokata-bankowa": /^timeout: /, "bnp-lokata-nowe-srodki": /^error-page: / };
+  for (const [id, re] of Object.entries(expect)) {
+    const s = d.Sources.find(x => x.Id === id); assert.equal(s.Status, "failed", id); assert.match(s.Problem, re, id + ": " + s.Problem);
+    assert.ok(bySource(d, id).length > 0 && bySource(d, id).every(o => o.VerifiedAt === T1), id + " retained with its old verification time");
+  }
+  assert.equal(d.Sources.find(x => x.Id === "alior-konto-max").Attempts, 1, "access denied is never retried");
+  for (const id of MC02.filter(id => !expect[id])) assert.ok(bySource(d, id).length > 0 && bySource(d, id).every(o => o.VerifiedAt === NOW), id + " refreshed");
+});
+
+test("TC-RAT-104 withdrawal is not failure: a product missing from a page that was read correctly is withdrawn; the same product behind a failed page is retained", () => {
+  const prev = seeded(T1), promo = "bank-pocztowy-promocyjna-lokata-na-dzien-dobry-ii-deposit-5m";
+  const without = OFFICIAL["pocztowy-lokaty"].body.split("\n").filter(l => !/Promocyjna Lokata|5 miesięcy/.test(l)).join("\n");
+  const w = runCollector(allSources({ "pocztowy-lokaty": { body: without } }), prev, NOW).data;
+  assert.ok(!w.Offers.some(o => o.Id === promo), "withdrawn"); assert.equal(w.Changes.find(c => c.Id === promo).Change, "withdrawn");
+  assert.equal(bySource(w, "pocztowy-lokaty").length, 4); assert.equal(w.Sources.find(x => x.Id === "pocztowy-lokaty").Status, "ok");
+  const f = runCollector(allSources({ "pocztowy-lokaty": { status: 502, body: "x".repeat(300) } }), prev, NOW).data, o = f.Offers.find(x => x.Id === promo);
+  assert.equal(o.VerifiedAt, T1); assert.equal(f.Changes.find(c => c.Id === promo).Change, "retained");
 });

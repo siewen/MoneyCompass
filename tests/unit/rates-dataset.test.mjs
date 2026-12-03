@@ -14,6 +14,9 @@ import { Rates } from "../../docs/app/js/rates.js";
 import { validateDataset, warsawDate } from "../../docs/app/js/offers.js";
 const J = n => JSON.parse(readFileSync(new URL("../fixtures/rates/" + n, import.meta.url), "utf8"));
 const live = J("live-dataset-2026-12-03.json"), off = J("official-snapshot-2026-12-02.json");
+// MC-RATES-02: frozen copy of the dataset the expanded collector wrote from the LIVE sources on 2026-12-03 15:27:53 UTC.
+const rates02 = J("live-dataset-2026-12-03-rates02.json");
+const of2 = (type, cls) => rates02.Offers.filter(o => o.Type === type && (!cls || o.SourceClass === cls));
 const CLOCK = Date.parse("2026-12-03T12:00:00.000Z"), H = 3600_000;          // 3 hours after the live run
 const pristine = structuredClone(Rates.data);
 const realFetch = globalThis.fetch;
@@ -66,13 +69,17 @@ test("TC-RAT-024 RATES-019 Inbank per-deposit maximum equals the official per-de
   const o = live.Offers.find(x => /Inbank/.test(x.Bank) && x.Type === "deposit"); assert.equal(o.MaxAmount, off.inbankPerDepositMax, "RATES-019/008: MaxAmount " + o.MaxAmount);
 });
 
-test("TC-RAT-025 RATES-020 every bank with an officially verified higher-yield savings offer is represented in the dataset (Rev: MC-RATES-01)", () => {
-  const present = new Set(of("savings").map(o => o.Bank.toLowerCase())), missing = off.higherYieldSavingsOfficiallyVerified.filter(h => ![...present].some(p => p.includes(h.bank.toLowerCase()))).map(h => h.bank);
+// Rev: MC-RATES-02 – TC-RAT-025 and TC-RAT-026 measure coverage, the subject of MC-RATES-02; they are re-targeted (assertions
+// unchanged) to the dataset the expanded collector wrote from the live sources on 2026-12-03 15:27 UTC (rates02 below).
+// TC-RAT-023/024 concern the content of individual ranking records and stay on the MC-RATES-01 dataset: the ranking records they
+// read are still published unchanged as unverified data (see TC-RAT-108 for the official Inbank record).
+test("TC-RAT-025 RATES-020 every bank with an officially verified higher-yield savings offer is represented in the dataset (Rev: MC-RATES-02)", () => {
+  const present = new Set(of2("savings").map(o => o.Bank.toLowerCase())), missing = off.higherYieldSavingsOfficiallyVerified.filter(h => ![...present].some(p => p.includes(h.bank.toLowerCase()))).map(h => h.bank);
   assert.deepEqual(missing, [], "RATES-020 missing: " + missing.join(", "));
 });
 
-test("TC-RAT-026 RATES-010 every published offer links to an official bank page (Rev: MC-RATES-01)", () => {
-  const all = [...of("savings"), ...of("deposit")], bad = all.filter(o => !o.OfficialUrl).length;
+test("TC-RAT-026 RATES-010 every published offer links to an official bank page (Rev: MC-RATES-02)", () => {
+  const all = [...of2("savings"), ...of2("deposit")], bad = all.filter(o => !o.OfficialUrl).length;
   assert.equal(bad, 0, "RATES-010: " + bad + " of " + all.length + " offers lack an official link");
 });
 
@@ -121,8 +128,12 @@ test("TC-RAT-031 RATES-015 loan offers are ranked on one consistent measure (RRS
 test("TC-RAT-032 a valid rates.json is adopted: exchange rates, bonds, offers and each offer's own verification time (Rev: MC-RATES-01 Rev2)", async () => {
   serve(live); await Rates.refresh(true);
   assert.equal(Rates.data.Usd, live.Usd); assert.deepEqual(Rates.data.Bonds, live.Bonds); assert.equal(Rates.data.OfferMeta.GeneratedAt, live.GeneratedAt);
-  assert.deepEqual(Rates.savings.map(o => o.Bank), ["Toyota Bank"]); assert.equal(Rates.deposits.length, of("deposit", "official").length);
-  assert.deepEqual(Rates.excluded.filter(x => x.Source === "official").map(x => x.Bank).sort(), ["ING Bank Śląski", "Volkswagen Bank"]);
+  // Rev: MC-RATES-02 (brief §18) – the Toyota Bank indexed savings account: its page states a variable rate but nothing about who may
+  // open it (no customer, new-funds or account requirement, conditions only partly read), so it is no longer compared; it is listed
+  // as excluded with that reason. The deposits state an account requirement and stay comparable.
+  assert.deepEqual(Rates.savings.map(o => o.Bank), []); assert.equal(Rates.deposits.length, of("deposit", "official").length);
+  assert.deepEqual(Rates.excluded.filter(x => x.Source === "official").map(x => x.Bank).sort(), ["ING Bank Śląski", "Toyota Bank", "Volkswagen Bank"]);
+  assert.deepEqual(Rates.excluded.find(x => x.Bank === "Toyota Bank").Reasons, ["missing eligibility (who may open it)"]);
   assert.ok(Rates.deposits.every(o => o.Caveats.includes("new-customer requirement")), "what the page leaves open is carried to the screen");
   const latest = live.Offers.map(o => o.VerifiedAt).filter(Boolean).sort().at(-1);
   assert.equal(Rates.checked, latest, "the verification time comes from the offers, not from the download");
@@ -149,7 +160,8 @@ test("TC-RAT-036 freshness is recalculated when read: aging offers stay comparab
   serve(live); await Rates.refresh(true);
   const verified = Date.parse(live.Offers.find(o => o.VerifiedAt).VerifiedAt);
   Rates.now = () => verified + 40 * H;
-  assert.ok(Rates.savings.length > 0 && Rates.savings.every(o => o.Status === "aging" && o.Current === false)); assert.equal(Rates.bestOffer(), null);
+  // Rev: MC-RATES-02 – no savings account of this dataset is comparable any more (§18), so the aging rule is shown on the deposits.
+  assert.ok(Rates.deposits.length > 0 && Rates.deposits.every(o => o.Status === "aging" && o.Current === false)); assert.equal(Rates.bestOffer(), null);
   Rates.now = () => verified + 73 * H;
   assert.equal(Rates.savings.length + Rates.deposits.length, 0); assert.ok(Rates.excluded.some(x => x.Status === "stale"));
   Rates.now = () => Date.parse("2026-12-18T23:30:00.000Z");                                   // 19 December in Poland: the VW promotion has ended
@@ -267,4 +279,54 @@ test("TC-RAT-089 after an app update, stored offers are judged again by the curr
   Rates.data = Object.assign({ Offers: [] }, JSON.parse(core.store.get("mc-rates")));
   assert.deepEqual(Rates.deposits.map(o => o.Id), [ok.Id]);
   assert.deepEqual(Rates.excluded.map(x => [x.Id, x.Status]).sort(), [["toyota-bank-lokata-plus-deposit-24m", "invalid"], ["toyota-bank-lokata-plus-deposit-36m", "not-yet-active"]]);
+});
+
+// ---------------------------------------------------------------- MC-RATES-02: the expanded dataset (frozen live run, rates02)
+const C2 = Date.parse(rates02.GeneratedAt) + 3 * H;          // 3 hours after the MC-RATES-02 live run
+const OFFICIAL_BANKS = ["Alior Bank", "BNP Paribas Bank Polska", "Bank Millennium", "Bank Pekao", "Bank Pocztowy", "ING Bank Śląski", "Inbank", "PKO Bank Polski",
+  "Santander Consumer Bank", "Toyota Bank", "VeloBank", "Volkswagen Bank"];
+
+test("TC-RAT-105 the MC-RATES-02 dataset: valid, 12 institutions with officially verified records, every official record from a registered source", () => {
+  const v = validateDataset(rates02); assert.ok(v.ok, v.problems.join("; ")); assert.equal(v.rejected.length, 0);
+  const official = rates02.Offers.filter(o => o.SourceClass === "official");
+  assert.deepEqual([...new Set(official.map(o => o.Bank))].sort(), OFFICIAL_BANKS);
+  assert.deepEqual([official.filter(o => o.Type === "savings").length, official.filter(o => o.Type === "deposit").length, official.filter(o => o.Type.startsWith("loan-")).length], [9, 36, 0]);
+  assert.ok(official.every(o => o.Verification === "verified" && o.VerifiedAt === rates02.GeneratedAt && o.OfficialUrl && o.OfficialUrl === o.SourceUrl));
+  assert.ok(rates02.Offers.filter(o => o.SourceClass === "secondary").every(o => o.Verification === "secondary-only" && o.VerifiedAt === null && o.OfficialUrl === null));
+  const ok = rates02.Sources.filter(s => s.SourceClass === "official" && s.Status === "ok").length; assert.equal(ok, 15);
+  assert.equal(rates02.Sources.find(s => s.Id === "totalmoney-mortgages").Status, "failed", "the script-rendered mortgage ranking still yields nothing and says so");
+});
+
+test("TC-RAT-106 the app adopts the expanded dataset: only complete official offers are compared, sorted by rate; the rest are listed as excluded with reasons", async () => {
+  Rates.now = () => C2; serve(rates02); await Rates.refresh(true);
+  assert.equal(Rates.failed, false);
+  const dep = Rates.deposits;
+  assert.equal(dep.length, 32); assert.deepEqual([...new Set(dep.map(o => o.Bank))].sort(), ["BNP Paribas Bank Polska", "Bank Pocztowy", "Inbank", "PKO Bank Polski", "Santander Consumer Bank", "Toyota Bank"]);
+  assert.ok(dep.every((o, i) => i === 0 || dep[i - 1].Rate >= o.Rate), "highest rate first");
+  assert.ok(dep.every(o => o.Url && o.Current && o.Status === "current"));
+  // §18 and R02: today every official savings offer has a material gap (conditions not read in full, rate after the promotion or
+  // eligibility not stated), so none is compared; each is listed with its reasons instead of being shown as freely available.
+  assert.deepEqual(Rates.savings, []);
+  const ex = Rates.excluded.filter(x => x.Source === "official");
+  assert.equal(ex.length, 13);
+  assert.deepEqual(ex.find(x => x.Bank === "Toyota Bank").Reasons, ["missing eligibility (who may open it)"]);
+  assert.ok(ex.filter(x => x.Bank === "Bank Pocztowy").every(x => x.Reasons.includes("missing maximum amount")));
+  assert.ok(Rates.excluded.filter(x => x.Source === "secondary").every(x => x.Reasons.includes("unverified")), "ranking records are never compared (O-05)");
+  assert.equal(Rates.bankCount, 6);
+});
+
+test("TC-RAT-107 freshness of the expanded dataset: aging offers stay listed with a warning but are never the best offer; stale offers are not compared", async () => {
+  serve(rates02); Rates.now = () => C2; await Rates.refresh(true);
+  assert.deepEqual([Rates.bestOffer().Id, Rates.bestOffer().Rate], ["bank-pocztowy-promocyjna-lokata-na-dzien-dobry-ii-deposit-5m", 5], "the complete official 5-month promotional deposit");
+  Rates.now = () => Date.parse(rates02.GeneratedAt) + 40 * H;
+  assert.ok(Rates.deposits.length === 32 && Rates.deposits.every(o => o.Status === "aging" && !o.Current)); assert.equal(Rates.bestOffer(), null, "O-07");
+  Rates.now = () => Date.parse(rates02.GeneratedAt) + 73 * H;
+  assert.deepEqual(Rates.deposits, []); assert.ok(Rates.excluded.some(x => x.Status === "stale"));
+});
+
+test("TC-RAT-108 RATES-019/008 the official Inbank records carry the official per-deposit maximum; the ranking record is kept apart as unverified data", () => {
+  const inb = rates02.Offers.filter(o => o.Bank === "Inbank");
+  assert.ok(inb.filter(o => o.SourceClass === "official").every(o => o.MaxAmount === off.inbankPerDepositMax), "official 100 000 zł per deposit");
+  const rank = inb.filter(o => o.SourceClass === "secondary");
+  assert.deepEqual(rank.map(o => [o.MaxAmount, o.Verification]), [[50000, "secondary-only"]], "the ranking's own figure is published unchanged as unverified data (TC-RAT-024 stays open)");
 });

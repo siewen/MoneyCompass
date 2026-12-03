@@ -24,13 +24,29 @@ export const URLS = {
   deposits: "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
   cashLoans: "https://www.totalmoney.pl/kredyty_gotowkowe",
   mortgages: "https://www.totalmoney.pl/kredyty_hipoteczne",
+  // MC-RATES-02 official sources (keys = source ids)
+  "inbank-lokata-bankowa": "https://inbank.pl/lokaty/lokata-bankowa",
+  "scb-lokata-nowe-srodki": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+  "bnp-lokata-nowe-srodki": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+  "pko-lokata-nowe-srodki": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+  "pocztowy-lokaty": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+  "alior-konto-max": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
+  "velo-konto-oszczednosciowe": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+  "pko-konto-oszczednosciowe-plus": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
+  "pekao-konto-oszczednosciowe": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
+  "millennium-konto-profit": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
 };
+/** MC-RATES-02 source ids served from MINIMIZED excerpts of the official pages retrieved on 2026-12-03 (tests/fixtures/rates/sources). */
+export const MC02 = Object.keys(URLS).filter(k => k.includes("-"));
+export const excerpt = id => ({ body: readFileSync(new URL("../fixtures/rates/sources/" + id + ".html", import.meta.url), "utf8") });
 export const NOW = "2026-12-03T09:00:00.000Z";
 export const sha256 = f => createHash("sha256").update(readFileSync(f)).digest("hex");
 
 /** @param fixtures key -> {body,status?,throw?,hang?}; @param seed dataset to start from (object, string or null = no file);
- *  @param now fixed clock (ISO). Returns the written dataset (or null), exit code, output and every requested URL. */
-export function runCollector(fixtures, seed = {}, now = NOW, env = {}) {
+ *  @param now fixed clock (ISO); @param env extra environment; @param append file (relative to the copy) -> code appended to THAT COPY
+ *  only (MC-RATES-02: e.g. a registry entry switched off); the repository files are never changed.
+ *  Returns the written dataset (or null), exit code, output and every requested URL. */
+export function runCollector(fixtures, seed = {}, now = NOW, env = {}, append = {}) {
   const dir = mkdtempSync(join(tmpdir(), "mc-collector-"));
   try {
     for (const d of ["tools/rates", "docs/app/js"]) mkdirSync(join(dir, d), { recursive: true });
@@ -38,13 +54,14 @@ export function runCollector(fixtures, seed = {}, now = NOW, env = {}) {
     copyFileSync(join(ROOT, "tools/validate-rates.mjs"), join(dir, "tools/validate-rates.mjs"));
     for (const f of readdirSync(join(ROOT, "tools/rates"))) copyFileSync(join(ROOT, "tools/rates", f), join(dir, "tools/rates", f));
     copyFileSync(join(ROOT, "docs/app/js/offers.js"), join(dir, "docs/app/js/offers.js"));
+    for (const [rel, code] of Object.entries(append)) writeFileSync(join(dir, rel), readFileSync(join(dir, rel), "utf8") + "\n" + code + "\n");
     const out = join(dir, "docs", "app", "rates.json");
     if (seed !== null) writeFileSync(out, typeof seed === "string" ? seed : JSON.stringify(seed, null, 1) + "\n");
     const before = existsSync(out) ? readFileSync(out, "utf8") : null;
     const map = {}; for (const [k, v] of Object.entries(fixtures)) map[URLS[k] || k] = v;
     const fx = join(dir, "fixtures.json"), log = join(dir, "requests.log"); writeFileSync(fx, JSON.stringify(map)); writeFileSync(log, "");
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(join(here, "fetch-stub.mjs")).href, join(dir, "tools", "update-rates.mjs")],
-      { cwd: dir, encoding: "utf8", timeout: 60000, env: { ...process.env, MC_FETCH_FIXTURES: fx, MC_FETCH_LOG: log, MC_RATES_NOW: now, MC_RATES_TIMEOUT_MS: "300", MC_RATES_BACKOFF_MS: "5", GITHUB_STEP_SUMMARY: "", ...env } });
+      { cwd: dir, encoding: "utf8", timeout: 60000, env: { ...process.env, MC_FETCH_FIXTURES: fx, MC_FETCH_LOG: log, MC_RATES_NOW: now, MC_RATES_TIMEOUT_MS: "300", MC_RATES_BACKOFF_MS: "5", MC_RATES_HOST_GAP_MS: "5", GITHUB_STEP_SUMMARY: "", ...env } });
     const after = existsSync(out) ? readFileSync(out, "utf8") : null;
     let data = null; try { data = after ? JSON.parse(after) : null; } catch { data = "UNPARSABLE"; }
     const v = spawnSync(process.execPath, [join(dir, "tools", "validate-rates.mjs"), out], { encoding: "utf8" });
@@ -86,7 +103,7 @@ export const DEPOSITS6 = [["Alfa Bank", "Lokata A", "5,10", "1 000 - 100 000 zł
 export const LOANS4 = [["PKO Bank Polski", "8,10", "7,50", "stałe"], ["mBank", "9,20", "8,60", "zmienne"], ["Bank Pekao", "10,00", "9,30", "stałe"], ["Santander", "9,90", "9,20", "zmienne"]];
 export const OFFICIAL = { toyotaPlus: toyotaDepositPage(), toyotaStandard: toyotaDepositPage({ product: "Lokata Standard", header: "Miesiące", fixedInTable: false, rates: ["3,00", "3,10", "3,20", "3,30"],
   limit: "Na jedną lokatę możesz wpłacić od 2 000 zł do 100 000 zł.", rule: "Założenie Lokaty Standard nie wymaga posiadania konta.", since: "<p>Oprocentowanie jest stałe i obowiązuje od 16 października 2026 r.</p>" }),
-  toyotaIko: toyotaIkoPage(), vw: vwPage(), ing: ingPage() };
+  toyotaIko: toyotaIkoPage(), vw: vwPage(), ing: ingPage(), ...Object.fromEntries(MC02.map(id => [id, excerpt(id)])) };
 export const allSources = (over = {}) => ({ usd: nbp(4.05), eur: nbp(4.30), ref: refXml("3,75"), bonds: bondsPage([["5,00", "OTS"], ["5,60", "ROR"], ["5,70", "DOR"], ["5,90", "TOS"], ["6,10", "COI"]]),
   ...OFFICIAL, savings: ranking(SAVINGS6), deposits: ranking(DEPOSITS6), cashLoans: loansPage(LOANS4), mortgages: loansPage(LOANS4.map(l => [l[0], l[1], l[2], l[3]]), "hipoteczny"), ...over });
 export const down = { throw: "ECONNRESET" };

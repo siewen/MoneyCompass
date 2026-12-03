@@ -1,0 +1,3193 @@
+{
+ "SchemaVersion": 2,
+ "GeneratedAt": "2026-12-03T15:27:53.976Z",
+ "Policy": {
+  "CurrentHours": 36,
+  "AgingHours": 72,
+  "TimeZone": "Europe/Warsaw"
+ },
+ "Usd": 4.1002,
+ "Eur": 4.4418,
+ "ExchangeDate": "2026-12-03",
+ "ReferenceRate": 3.75,
+ "ReferenceSince": "2026-03-05",
+ "Bonds": [
+  {
+   "Code": "OTS",
+   "Rate": 2
+  },
+  {
+   "Code": "ROR",
+   "Rate": 4
+  },
+  {
+   "Code": "DOR",
+   "Rate": 4.15
+  },
+  {
+   "Code": "TOS",
+   "Rate": 4.4
+  },
+  {
+   "Code": "COI",
+   "Rate": 4.75
+  },
+  {
+   "Code": "EDO",
+   "Rate": 5.35
+  },
+  {
+   "Code": "ROS",
+   "Rate": 5
+  },
+  {
+   "Code": "ROD",
+   "Rate": 5.6
+  }
+ ],
+ "MarketCheckedAt": "2026-12-03T15:27:53.976Z",
+ "Updated": "2026-12-03T15:27:53.976Z",
+ "LastRunAt": "2026-12-03T15:27:53.976Z",
+ "Categories": {
+  "deposit": {
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Status": "ok",
+   "SourcesOk": 8,
+   "Sources": 8,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "LastOfficialSuccessAt": "2026-12-03T15:27:53.976Z"
+  },
+  "savings": {
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Status": "ok",
+   "SourcesOk": 9,
+   "Sources": 9,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "LastOfficialSuccessAt": "2026-12-03T15:27:53.976Z"
+  },
+  "loan": {
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Status": "partial",
+   "SourcesOk": 1,
+   "Sources": 2,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "LastOfficialSuccessAt": null
+  }
+ },
+ "Sources": [
+  {
+   "Id": "toyota-lokata-plus",
+   "Category": "deposit",
+   "Url": "https://www.toyotabank.pl/lokata-plus",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 7,
+   "Rejected": 0
+  },
+  {
+   "Id": "toyota-lokata-standard",
+   "Category": "deposit",
+   "Url": "https://www.toyotabank.pl/lokata-standard",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 7,
+   "Rejected": 0
+  },
+  {
+   "Id": "toyota-indeksowane-konto",
+   "Category": "savings",
+   "Url": "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "vw-plus-konto",
+   "Category": "savings",
+   "Url": "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "ing-oko-bonus",
+   "Category": "savings",
+   "Url": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "inbank-lokata-bankowa",
+   "Category": "deposit",
+   "Url": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 8,
+   "Rejected": 0
+  },
+  {
+   "Id": "scb-lokata-nowe-srodki",
+   "Category": "deposit",
+   "Url": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 4,
+   "Rejected": 0
+  },
+  {
+   "Id": "bnp-lokata-nowe-srodki",
+   "Category": "deposit",
+   "Url": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 3,
+   "Rejected": 0
+  },
+  {
+   "Id": "pko-lokata-nowe-srodki",
+   "Category": "deposit",
+   "Url": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 2,
+   "Rejected": 0
+  },
+  {
+   "Id": "pocztowy-lokaty",
+   "Category": "deposit",
+   "Url": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 5,
+   "Rejected": 0
+  },
+  {
+   "Id": "alior-konto-max",
+   "Category": "savings",
+   "Url": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "velo-konto-oszczednosciowe",
+   "Category": "savings",
+   "Url": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 2,
+   "Rejected": 0
+  },
+  {
+   "Id": "pko-konto-oszczednosciowe-plus",
+   "Category": "savings",
+   "Url": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "pekao-konto-oszczednosciowe",
+   "Category": "savings",
+   "Url": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "millennium-konto-profit",
+   "Category": "savings",
+   "Url": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
+   "SourceClass": "official",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 1,
+   "Rejected": 0
+  },
+  {
+   "Id": "rankomat-savings",
+   "Category": "savings",
+   "Url": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
+   "SourceClass": "secondary",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 10,
+   "Rejected": 0
+  },
+  {
+   "Id": "rankomat-deposits-12m",
+   "Category": "deposit",
+   "Url": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceClass": "secondary",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 10,
+   "Rejected": 0
+  },
+  {
+   "Id": "totalmoney-cash-loans",
+   "Category": "loan",
+   "Url": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceClass": "secondary",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "ok",
+   "Problem": null,
+   "LastSuccessAt": "2026-12-03T15:27:53.976Z",
+   "Accepted": 8,
+   "Rejected": 0
+  },
+  {
+   "Id": "totalmoney-mortgages",
+   "Category": "loan",
+   "Url": "https://www.totalmoney.pl/kredyty_hipoteczne",
+   "SourceClass": "secondary",
+   "AttemptedAt": "2026-12-03T15:27:53.976Z",
+   "Attempts": 1,
+   "Status": "failed",
+   "Problem": "structure: no loan offers with an RRSO found",
+   "LastSuccessAt": null,
+   "Accepted": 0,
+   "Rejected": 0
+  }
+ ],
+ "Offers": [
+  {
+   "Id": "alior-bank-konto-max-oszczednosciowe-savings",
+   "BankId": "alior-bank",
+   "Bank": "Alior Bank",
+   "Product": "Konto Max Oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 4.8,
+   "RateKind": "conditional",
+   "StandardRate": 0.38,
+   "PromoRate": 4.8,
+   "MinAmount": null,
+   "MaxAmount": 300000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": 3,
+   "ValidFrom": "2026-11-25",
+   "ValidTo": "2027-01-11",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "4,8% z transakcjami kartą lub BLIKIEM na min. 500 zł w miesiącu, 2% bez dodatkowych warunków, przez 3 miesiące, dla nowych środków do 300 000 zł."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
+   "SourceUrl": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
+   "SourceId": "alior-konto-max",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": [
+    "the headline rate needs card or BLIK payments of at least 500 zł each month; without them 2% applies; full terms in the promotion rules"
+   ]
+  },
+  {
+   "Id": "alior-bank-kredyt-gotowkowy-loan-cash",
+   "BankId": "alior-bank",
+   "Bank": "Alior Bank",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 8.79,
+   "Rrso": 9.15,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "bank-millennium-konto-oszczednosciowe-profit-savings",
+   "BankId": "bank-millennium",
+   "Bank": "Bank Millennium",
+   "Product": "Konto Oszczędnościowe Profit",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 6,
+   "RateKind": "conditional",
+   "StandardRate": null,
+   "PromoRate": 6,
+   "MinAmount": null,
+   "MaxAmount": 200000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "PromoDays": 90,
+   "ValidFrom": "2026-11-25",
+   "ValidTo": "2026-12-17",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "6% dla konta otwartego 21.11.2026 lub później i min. 5 płatności kartą lub BLIKIEM w każdym miesiącu promocji; 4,5% dla kont otwartych wcześniej; 1,5% bez dodatkowych warunków.",
+    "Nowe środki to środki przelane na konto po dniu badania sald (20.11.2026)."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
+   "SourceUrl": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
+   "SourceId": "millennium-konto-profit",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "standard rate after the promotion",
+    "new-customer requirement"
+   ],
+   "Notes": [
+    "the standard rate above the limit and after the promotion is not stated as a number on the page"
+   ]
+  },
+  {
+   "Id": "bank-pekao-konto-oszczednosciowe-savings",
+   "BankId": "bank-pekao",
+   "Bank": "Bank Pekao",
+   "Product": "Konto Oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 6,
+   "RateKind": "conditional",
+   "StandardRate": 0.5,
+   "PromoRate": 6,
+   "MinAmount": null,
+   "MaxAmount": 200000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": 3,
+   "ValidFrom": null,
+   "ValidTo": "2026-12-17",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "Do 6,00% dla nowych środków do 200 000 zł przez do 3 miesięcy od przystąpienia do promocji, po spełnieniu jej warunków."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
+   "SourceUrl": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
+   "SourceId": "pekao-konto-oszczednosciowe",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "the page states the rate as 'up to' and refers to the promotion's terms for the conditions"
+   ]
+  },
+  {
+   "Id": "bank-pekao-kredyt-gotowkowy-loan-cash",
+   "BankId": "bank-pekao",
+   "Bank": "Bank Pekao",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 7.73,
+   "Rrso": 8.01,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-placowka-deposit-12m",
+   "BankId": "bank-pocztowy",
+   "Bank": "Bank Pocztowy",
+   "Product": "Lokata terminowa (placówka)",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2.25,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 500,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna wyłącznie w ramach umowy rachunku bankowego w Banku Pocztowym."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceId": "pocztowy-lokaty",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum amount not stated on the page"
+   ]
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-placowka-deposit-3m",
+   "BankId": "bank-pocztowy",
+   "Bank": "Bank Pocztowy",
+   "Product": "Lokata terminowa (placówka)",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 500,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna wyłącznie w ramach umowy rachunku bankowego w Banku Pocztowym."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceId": "pocztowy-lokaty",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum amount not stated on the page"
+   ]
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-pocztowy24-aplikacja-deposit-12m",
+   "BankId": "bank-pocztowy",
+   "Bank": "Bank Pocztowy",
+   "Product": "Lokata terminowa (Pocztowy24 / aplikacja)",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2.5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 500,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna wyłącznie w ramach umowy rachunku bankowego w Banku Pocztowym."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceId": "pocztowy-lokaty",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum amount not stated on the page"
+   ]
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-pocztowy24-aplikacja-deposit-3m",
+   "BankId": "bank-pocztowy",
+   "Bank": "Bank Pocztowy",
+   "Product": "Lokata terminowa (Pocztowy24 / aplikacja)",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2.25,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 500,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna wyłącznie w ramach umowy rachunku bankowego w Banku Pocztowym."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceId": "pocztowy-lokaty",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum amount not stated on the page"
+   ]
+  },
+  {
+   "Id": "bank-pocztowy-promocyjna-lokata-na-dzien-dobry-ii-deposit-5m",
+   "BankId": "bank-pocztowy",
+   "Bank": "Bank Pocztowy",
+   "Product": "Promocyjna Lokata na dzień dobry II",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 500,
+   "MaxAmount": 50000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 5,
+   "PromoMonths": null,
+   "ValidFrom": "2026-11-14",
+   "ValidTo": "2026-12-13",
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna wyłącznie dla osób, które w okresie promocji założą rachunek oszczędnościowo-rozliczeniowy (ROR) w Banku Pocztowym.",
+    "Na lokatę można wpłacić od 500 zł do 50 000 zł; jedna lokata promocyjna na klienta; wymagane zgody marketingowe."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceUrl": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
+   "SourceId": "pocztowy-lokaty",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "only for people who open a personal account (ROR) during the promotion"
+   ]
+  },
+  {
+   "Id": "bff-banking-group-lokata-facto-deposit-12m",
+   "BankId": "bff-banking-group",
+   "Bank": "BFF Banking Group (Facto)",
+   "Product": "Lokata Facto",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 5000,
+   "MaxAmount": 12000000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "5 000 - 12 000 000 zł · Rachunek depozytowy Facto"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "bnp-paribas-kredyt-gotowkowy-loan-cash",
+   "BankId": "bnp-paribas",
+   "Bank": "BNP Paribas Bank Polska",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 7.75,
+   "Rrso": 8.03,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-12m",
+   "BankId": "bnp-paribas",
+   "Bank": "BNP Paribas Bank Polska",
+   "Product": "Lokata na nowe środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 27 października 2026 r.",
+    "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceId": "bnp-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": [
+    "the rate is fixed for the first term only; a renewed deposit gets the renewal rate of the day (0,75% on the page for this term)"
+   ]
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-3m",
+   "BankId": "bnp-paribas",
+   "Bank": "BNP Paribas Bank Polska",
+   "Product": "Lokata na nowe środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 27 października 2026 r.",
+    "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceId": "bnp-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": [
+    "the rate is fixed for the first term only; a renewed deposit gets the renewal rate of the day (0,75% on the page for this term)"
+   ]
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-6m",
+   "BankId": "bnp-paribas",
+   "Bank": "BNP Paribas Bank Polska",
+   "Product": "Lokata na nowe środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2.5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 27 października 2026 r.",
+    "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
+   "SourceId": "bnp-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": [
+    "the rate is fixed for the first term only; a renewed deposit gets the renewal rate of the day (0,75% on the page for this term)"
+   ]
+  },
+  {
+   "Id": "bos-bank-konto-oszczednosciowe-savings",
+   "BankId": "bos-bank",
+   "Bank": "BOŚ Bank",
+   "Product": "Konto oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 2.3,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": 200000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": "2027-01-31",
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "do 200 tys. zł 2,7% dla nadwyżki ponad 200 tys. zł do 500 tys. zł 3,1% dla środków powyżej 500 tys. zł · Od 05.10.2026 do 31.01.2027 r. · Podwyższone oprocentowanie obowiązuje dla kont oszczędnościowych i Kont Cyfrowy Zysk otwartych przed 05.10.2026 r. oraz Kont Oszczędnościowych otwartych w czasie obowiązywania oferty"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
+   "SourceId": "rankomat-savings",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "credit-agricole-lokata-na-nowe-pieniadze-deposit-12m",
+   "BankId": "credit-agricole",
+   "Bank": "Credit Agricole Bank Polska",
+   "Product": "Lokata na Nowe pieniądze",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.8,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "1 000 - 250 000 zł · Konto dla Ciebie Prime"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "erste-bank-polska-kredyt-gotowkowy-loan-cash",
+   "BankId": "erste-bank-polska",
+   "Bank": "Erste Bank Polska",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 7.69,
+   "Rrso": 7.97,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-12m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.15,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-1m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 2.6,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 1,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-24m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.2,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 24,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-36m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.2,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 36,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-3m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.8,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-48m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.25,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 48,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-60m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.25,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 60,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-6m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata bankowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.05,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [],
+   "ConditionsStatus": "none-confirmed",
+   "OfficialUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
+   "SourceId": "inbank-lokata-bankowa",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": [
+    "maximum per customer for all deposits: 1 000 000 zł",
+    "deposits are guaranteed by the Estonian deposit guarantee fund (Tagatisfond), as the bank's page states"
+   ]
+  },
+  {
+   "Id": "inbank-lokata-standardowa-deposit-12m",
+   "BankId": "inbank",
+   "Bank": "Inbank",
+   "Product": "Lokata standardowa",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.15,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 50000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "1 000 - 50 000 zł (limit lokat do 1 000 000 zł) · Brak dodatkowych warunków"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings",
+   "BankId": "ing-bank-slaski",
+   "Bank": "ING Bank Śląski",
+   "Product": "Otwarte Konto Oszczędnościowe Bonus",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 4.5,
+   "RateKind": "conditional",
+   "StandardRate": 0.5,
+   "PromoRate": 4.5,
+   "MinAmount": null,
+   "MaxAmount": 300000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": 3,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "4,5% po spełnieniu wszystkich warunków oferty, 3,5% bez dodatkowych warunków",
+    "Bądź posiadaczem OKO Bonus przez 3 miesiące od założenia rachunku Wpłać na OKO Bonus pieniądze, tzw. Nowe środki Załóż lub posiadaj Konto osobiste w ING zgodnie z Regulaminem oferty Miej rozliczonych min. 15 transakcji bezgotówkowych , wykonanych Kartą wydaną do Konta (również dodanej do Portfela mobilnego) lub BLIKIEM w sklepach stacjonarnych i internetowych Zaloguj się do Mojego ING mobile min. 3 razy w trakcie trwania Umowy Miej saldo końcowe wyższe od Salda początkowego."
+   ],
+   "ConditionsStatus": "verified",
+   "OfficialUrl": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
+   "SourceUrl": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
+   "SourceId": "ing-oko-bonus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "the headline rate needs all extra conditions; without them 3,5% applies",
+    "rankomat-savings lists 3.5% (ranking; the official page prevails)"
+   ]
+  },
+  {
+   "Id": "nest-bank-nest-lokata-lojalna-deposit-12m",
+   "BankId": "nest-bank",
+   "Bank": "Nest Bank",
+   "Product": "Nest Lokata Lojalna",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.7,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 2000000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "1 000 - 2 000 000 zł · Konto osobiste Zgody marketingowe Aktywność na koncie"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "nest-bank-nest-lokata-nowe-srodki-deposit-12m",
+   "BankId": "nest-bank",
+   "Bank": "Nest Bank",
+   "Product": "Nest Lokata Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.8,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 2000000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "1 000 - 2 000 000 zł · Konto osobiste Nowe środki"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "pko-bank-polski-konto-oszczednosciowe-plus-savings",
+   "BankId": "pko-bank-polski",
+   "Bank": "PKO Bank Polski",
+   "Product": "Konto Oszczędnościowe Plus",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 4,
+   "RateKind": "promotional",
+   "StandardRate": 0.1,
+   "PromoRate": 4,
+   "MinAmount": null,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "PromoDays": 90,
+   "ValidFrom": "2026-09-25",
+   "ValidTo": "2027-01-07",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "W promocji dla nowych środków mogą wziąć udział osoby pełnoletnie.",
+    "Dla kont otwartych do 26.06.2025 r. nie obowiązuje oprocentowanie promocyjne.",
+    "Promocyjne oprocentowanie przez 90 dni od pierwszej wpłaty nowych środków."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
+   "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
+   "SourceId": "pko-konto-oszczednosciowe-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "promotional rate only for accounts opened on or after 27.06.2025"
+   ]
+  },
+  {
+   "Id": "pko-bank-polski-kredyt-gotowkowy-loan-cash",
+   "BankId": "pko-bank-polski",
+   "Bank": "PKO Bank Polski",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 8.19,
+   "Rrso": 8.5,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-3m",
+   "BankId": "pko-bank-polski",
+   "Bank": "PKO Bank Polski",
+   "Product": "Lokata na nowe środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": "2026-11-15",
+   "ValidTo": "2026-12-14",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Nowe środki: różnica między sumą pieniędzy na rachunkach depozytowych w dniu otwarcia lokaty a sumą z dnia odniesienia.",
+    "Możesz mieć 3 takie lokaty równocześnie.",
+    "Lokatę otworzysz tylko ze swojego konta w PKO Banku Polskim."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+   "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+   "SourceId": "pko-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-6m",
+   "BankId": "pko-bank-polski",
+   "Bank": "PKO Bank Polski",
+   "Product": "Lokata na nowe środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.4,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 250000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": "2026-11-15",
+   "ValidTo": "2026-12-14",
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Nowe środki: różnica między sumą pieniędzy na rachunkach depozytowych w dniu otwarcia lokaty a sumą z dnia odniesienia.",
+    "Możesz mieć 3 takie lokaty równocześnie.",
+    "Lokatę otworzysz tylko ze swojego konta w PKO Banku Polskim."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+   "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
+   "SourceId": "pko-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "raiffeisen-digital-bank-kredyt-gotowkowy-loan-cash",
+   "BankId": "raiffeisen-digital-bank",
+   "Bank": "Raiffeisen Digital Bank",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 8.05,
+   "Rrso": 8.35,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "raiffeisen-digital-bank-lokata-dla-nowych-klientow-deposit-12m",
+   "BankId": "raiffeisen-digital-bank",
+   "Bank": "Raiffeisen Digital Bank",
+   "Product": "Lokata dla nowych Klientów",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.6,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 100,
+   "MaxAmount": 150000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": true,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "100 - 150 000 zł · Dla nowych klientów Konto osobiste Aktualna promocja trwa od 12.10.2026 r."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "renault-bank-elastyczny-produkt-oszczednosciowy-savings",
+   "BankId": "renault-bank",
+   "Bank": "Renault Bank (RCI Banque)",
+   "Product": "Elastyczny produkt oszczędnościowy",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 3.8,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "do 400 tys. zł · Oferta obowiązuje bezterminowo · Wymagane bezpłatne konto na platformie Raisin do obsługi środków Kwartalna kapitalizacja odsetek Bank odprowadza podatek od zysków kapitałowych w Polsce"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
+   "SourceId": "rankomat-savings",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-mobilna-nowe-srodki-deposit-12m",
+   "BankId": "santander-consumer-bank",
+   "Bank": "Santander Consumer Bank",
+   "Product": "Lokata Mobilna Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "1 000 - 400 000 zł · Nowe środki Aplikacja mobilna"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
+   "SourceId": "rankomat-deposits-12m",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-12m",
+   "BankId": "santander-consumer-bank",
+   "Bank": "Santander Consumer Bank",
+   "Product": "Lokata Online Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych.",
+    "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na 09.11.2026."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceId": "scb-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "rate table of 10.11.2026"
+   ]
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-3m",
+   "BankId": "santander-consumer-bank",
+   "Bank": "Santander Consumer Bank",
+   "Product": "Lokata Online Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych.",
+    "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na 09.11.2026."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceId": "scb-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "rate table of 10.11.2026"
+   ]
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-4m",
+   "BankId": "santander-consumer-bank",
+   "Bank": "Santander Consumer Bank",
+   "Product": "Lokata Online Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 4,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych.",
+    "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na 09.11.2026."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceId": "scb-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "rate table of 10.11.2026"
+   ]
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-6m",
+   "BankId": "santander-consumer-bank",
+   "Bank": "Santander Consumer Bank",
+   "Product": "Lokata Online Nowe Środki",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.7,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 1000,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": true,
+   "AccountRequired": null,
+   "Conditions": [
+    "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych.",
+    "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na 09.11.2026."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+   "SourceId": "scb-lokata-nowe-srodki",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "rate table of 10.11.2026"
+   ]
+  },
+  {
+   "Id": "toyota-bank-indeksowane-konto-oszczednosciowe-savings",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Indeksowane Konto Oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 3.85,
+   "RateKind": "variable",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "3,85% do 400 000 zł, 0,85% powyżej tej kwoty (oprocentowanie zmienne, oparte na WIBOR 3M)"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe",
+   "SourceUrl": "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe",
+   "SourceId": "toyota-indeksowane-konto",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "rate calculated from WIBOR 3M of 29.09.2026; it changes with WIBOR"
+   ]
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-12m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.4,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-1m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.8,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 1,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-24m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.6,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 24,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-36m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.6,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 36,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-3m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-6m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.4,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-9m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Plus",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.1,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 9,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": true,
+   "Conditions": [
+    "Lokata dostępna dla posiadaczy dowolnego konta w Toyota Bank."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
+   "SourceId": "toyota-lokata-plus",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-12m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 12,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-1m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 3.7,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 1,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-24m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 24,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-36m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.5,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 36,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-3m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.2,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 3,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-6m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4.3,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 6,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-9m",
+   "BankId": "toyota-bank",
+   "Bank": "Toyota Bank",
+   "Product": "Lokata Standard",
+   "Type": "deposit",
+   "Currency": "PLN",
+   "Rate": 4,
+   "RateKind": "fixed",
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": 2000,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": 9,
+   "PromoMonths": null,
+   "ValidFrom": "2026-10-16",
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": false,
+   "Conditions": [
+    "Założenie Lokaty Standard nie wymaga posiadania konta."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
+   "SourceId": "toyota-lokata-standard",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "new-customer requirement",
+    "new-funds requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "unicredit-kredyt-gotowkowy-loan-cash",
+   "BankId": "unicredit",
+   "Bank": "UniCredit",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 7.79,
+   "Rrso": 8.07,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "velobank-elastyczne-konto-oszczednosciowe-nowi-klienci-savings",
+   "BankId": "velobank",
+   "Bank": "VeloBank",
+   "Product": "Elastyczne Konto Oszczędnościowe – nowi klienci",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 6,
+   "RateKind": "conditional",
+   "StandardRate": null,
+   "PromoRate": 6,
+   "MinAmount": null,
+   "MaxAmount": 100000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "PromoDays": 92,
+   "ValidFrom": null,
+   "ValidTo": "2026-12-09",
+   "NewCustomers": true,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Nowe środki wpłacone do 9.12.2026, zgody marketingowe, min. 5 transakcji bezgotówkowych w miesiącu kartą do konta osobistego lub BLIKIEM.",
+    "4% dla nadwyżki do 400 tys. zł."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+   "SourceUrl": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+   "SourceId": "velo-konto-oszczednosciowe",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "standard rate after the promotion"
+   ],
+   "Notes": [
+    "without the card/BLIK payments 2% applies",
+    "the standard rate after the offer is given only in the bank's rate table, not on this page"
+   ]
+  },
+  {
+   "Id": "velobank-elastyczne-konto-oszczednosciowe-pozostali-klienci-savings",
+   "BankId": "velobank",
+   "Bank": "VeloBank",
+   "Product": "Elastyczne Konto Oszczędnościowe – pozostali klienci",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 4.5,
+   "RateKind": "conditional",
+   "StandardRate": null,
+   "PromoRate": 4.5,
+   "MinAmount": null,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "PromoDays": 92,
+   "ValidFrom": null,
+   "ValidTo": "2026-12-09",
+   "NewCustomers": false,
+   "NewFunds": true,
+   "AccountRequired": true,
+   "Conditions": [
+    "Nowe środki wpłacone do 9.12.2026, zgody marketingowe, min. 5 transakcji bezgotówkowych w miesiącu kartą do konta osobistego lub BLIKIEM."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+   "SourceUrl": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
+   "SourceId": "velo-konto-oszczednosciowe",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "standard rate after the promotion"
+   ],
+   "Notes": [
+    "without the card/BLIK payments 1% applies",
+    "the standard rate after the offer is given only in the bank's rate table, not on this page"
+   ]
+  },
+  {
+   "Id": "velobank-elstyczne-konto-oszczednosciowe-savings",
+   "BankId": "velobank",
+   "Bank": "VeloBank",
+   "Product": "Elstyczne Konto Oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 2,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": 400000,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": 3,
+   "ValidFrom": null,
+   "ValidTo": "2026-12-09",
+   "NewCustomers": true,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "do 400 tys. zł · 3 miesiące · Wyłącznie dla nowych klientów otwierających konto zdalnie Zgody marketingowe Wpłata nowych środków do 09.12.2026 r."
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
+   "SourceId": "rankomat-savings",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "velobank-kredyt-gotowkowy-loan-cash",
+   "BankId": "velobank",
+   "Bank": "VeloBank",
+   "Product": "Kredyt gotówkowy",
+   "Type": "loan-cash",
+   "Currency": "PLN",
+   "Rate": 7.6,
+   "Rrso": 7.87,
+   "RateKind": null,
+   "StandardRate": null,
+   "PromoRate": null,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": false,
+   "TermMonths": null,
+   "PromoMonths": null,
+   "ValidFrom": null,
+   "ValidTo": null,
+   "NewCustomers": null,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "przykład reprezentatywny z rankingu; oferta zależy od zdolności kredytowej"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": null,
+   "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
+   "SourceId": "totalmoney-cash-loans",
+   "SourceClass": "secondary",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": null,
+   "Verification": "secondary-only",
+   "Missing": [
+    "maximum amount",
+    "new-customer requirement",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": []
+  },
+  {
+   "Id": "volkswagen-bank-plus-konto-oszczednosciowe-savings",
+   "BankId": "volkswagen-bank",
+   "Bank": "Volkswagen Bank",
+   "Product": "Plus Konto Oszczędnościowe",
+   "Type": "savings",
+   "Currency": "PLN",
+   "Rate": 4.5,
+   "RateKind": "promotional",
+   "StandardRate": null,
+   "PromoRate": 4.5,
+   "MinAmount": null,
+   "MaxAmount": null,
+   "MaxAmountUnlimited": true,
+   "TermMonths": null,
+   "PromoMonths": 3,
+   "ValidFrom": null,
+   "ValidTo": "2026-12-18",
+   "NewCustomers": true,
+   "NewFunds": null,
+   "AccountRequired": null,
+   "Conditions": [
+    "Oferta dostępna dla nowych klientów, którzy przy otwarciu konta wyrażą zgody marketingowe",
+    "Podwyższone oprocentowanie obowiązuje od dnia zawarcia umowy przez 3 pełne miesiące kalendarzowe",
+    "Obowiązuje miesięczna kapitalizacja odsetek"
+   ],
+   "ConditionsStatus": "partial",
+   "OfficialUrl": "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html",
+   "SourceUrl": "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html",
+   "SourceId": "vw-plus-konto",
+   "SourceClass": "official",
+   "RetrievedAt": "2026-12-03T15:27:53.976Z",
+   "VerifiedAt": "2026-12-03T15:27:53.976Z",
+   "Verification": "verified",
+   "Missing": [
+    "standard rate after the promotion",
+    "new-funds requirement",
+    "account requirement"
+   ],
+   "Notes": [
+    "the rate after the promotion is not stated on the product page"
+   ]
+  }
+ ],
+ "Changes": [
+  {
+   "Id": "alior-bank-konto-max-oszczednosciowe-savings",
+   "Change": "new"
+  },
+  {
+   "Id": "alior-bank-konto-oszczednosciowe-max-savings",
+   "Change": "expired",
+   "Reason": "valid until 2026-10-14"
+  },
+  {
+   "Id": "alior-bank-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "bank-millennium-konto-oszczednosciowe-profit-savings",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pekao-konto-oszczednosciowe-savings",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pekao-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-placowka-deposit-12m",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-placowka-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-pocztowy24-aplikacja-deposit-12m",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pocztowy-lokata-terminowa-pocztowy24-aplikacja-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "bank-pocztowy-promocyjna-lokata-na-dzien-dobry-ii-deposit-5m",
+   "Change": "new"
+  },
+  {
+   "Id": "bff-banking-group-lokata-facto-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "bnp-paribas-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-12m",
+   "Change": "new"
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-6m",
+   "Change": "new"
+  },
+  {
+   "Id": "bos-bank-konto-oszczednosciowe-savings",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "credit-agricole-lokata-na-nowe-pieniadze-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "erste-bank-polska-konto-multi-oszczednosciowe-savings",
+   "Change": "expired",
+   "Reason": "valid until 2026-11-20"
+  },
+  {
+   "Id": "erste-bank-polska-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-12m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-1m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-24m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-36m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-48m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-60m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-bankowa-deposit-6m",
+   "Change": "new"
+  },
+  {
+   "Id": "inbank-lokata-standardowa-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-savings lists the same product"
+  },
+  {
+   "Id": "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings",
+   "Change": "reverified"
+  },
+  {
+   "Id": "nest-bank-nest-lokata-lojalna-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "nest-bank-nest-lokata-nowe-srodki-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "pko-bank-polski-konto-oszczednosciowe-plus-savings",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-savings lists the same product"
+  },
+  {
+   "Id": "pko-bank-polski-konto-oszczednosciowe-plus-savings",
+   "Change": "updated",
+   "Fields": [
+    "RateKind",
+    "StandardRate",
+    "PromoRate",
+    "PromoMonths",
+    "PromoDays",
+    "ValidFrom",
+    "Conditions",
+    "OfficialUrl",
+    "SourceId"
+   ],
+   "From": {
+    "RateKind": null,
+    "StandardRate": null,
+    "PromoRate": null,
+    "PromoMonths": 3,
+    "PromoDays": null,
+    "ValidFrom": null,
+    "Conditions": [
+     "do 250 tys. zł dla kont otwartych od 27.06.2025 r. · 90 dni od pierwszej wpłaty nowych środków · Oferta na nowe środki promocja trwa do 07.01.2027 r."
+    ],
+    "OfficialUrl": null,
+    "SourceId": "rankomat-savings"
+   },
+   "To": {
+    "RateKind": "promotional",
+    "StandardRate": 0.1,
+    "PromoRate": 4,
+    "PromoMonths": null,
+    "PromoDays": 90,
+    "ValidFrom": "2026-09-25",
+    "Conditions": [
+     "W promocji dla nowych środków mogą wziąć udział osoby pełnoletnie.",
+     "Dla kont otwartych do 26.06.2025 r. nie obowiązuje oprocentowanie promocyjne.",
+     "Promocyjne oprocentowanie przez 90 dni od pierwszej wpłaty nowych środków."
+    ],
+    "OfficialUrl": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
+    "SourceId": "pko-konto-oszczednosciowe-plus"
+   }
+  },
+  {
+   "Id": "pko-bank-polski-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-6m",
+   "Change": "new"
+  },
+  {
+   "Id": "raiffeisen-digital-bank-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "raiffeisen-digital-bank-lokata-dla-nowych-klientow-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "renault-bank-elastyczny-produkt-oszczednosciowy-savings",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-mobilna-nowe-srodki-deposit-12m",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-12m",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-deposits-12m lists the same product"
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-12m",
+   "Change": "updated",
+   "Fields": [
+    "RateKind",
+    "Conditions",
+    "OfficialUrl",
+    "SourceId"
+   ],
+   "From": {
+    "RateKind": null,
+    "Conditions": [
+     "1 000 - 400 000 zł · Nowe środki"
+    ],
+    "OfficialUrl": null,
+    "SourceId": "rankomat-deposits-12m"
+   },
+   "To": {
+    "RateKind": "fixed",
+    "Conditions": [
+     "Warunkiem otrzymania oprocentowania jest udzielenie wszystkich zgód marketingowych.",
+     "Dotyczy nowych środków ponad saldo lokat terminowych w Santander Consumer Banku według stanu na 09.11.2026."
+    ],
+    "OfficialUrl": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
+    "SourceId": "scb-lokata-nowe-srodki"
+   }
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-3m",
+   "Change": "new"
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-4m",
+   "Change": "new"
+  },
+  {
+   "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-6m",
+   "Change": "new"
+  },
+  {
+   "Id": "santander-consumer-bank-rachunek-oszczednosciowy-savings",
+   "Change": "expired",
+   "Reason": "valid until 2026-11-26"
+  },
+  {
+   "Id": "toyota-bank-indeksowane-konto-oszczednosciowe-savings",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-savings lists the same product"
+  },
+  {
+   "Id": "toyota-bank-indeksowane-konto-oszczednosciowe-savings",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-12m",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-deposits-12m lists the same product"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-12m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-1m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-24m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-36m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-3m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-6m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-plus-deposit-9m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-12m",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-deposits-12m lists the same product"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-12m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-1m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-24m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-36m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-3m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-6m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "toyota-bank-lokata-standard-deposit-9m",
+   "Change": "reverified"
+  },
+  {
+   "Id": "unicredit-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "velobank-elastyczne-konto-oszczednosciowe-nowi-klienci-savings",
+   "Change": "new"
+  },
+  {
+   "Id": "velobank-elastyczne-konto-oszczednosciowe-pozostali-klienci-savings",
+   "Change": "new"
+  },
+  {
+   "Id": "velobank-elstyczne-konto-oszczednosciowe-savings",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "velobank-kredyt-gotowkowy-loan-cash",
+   "Change": "seen-again"
+  },
+  {
+   "Id": "volkswagen-bank-plus-konto-oszczednosciowe-savings",
+   "Change": "duplicate-dropped",
+   "Reason": "rankomat-savings lists the same product"
+  },
+  {
+   "Id": "volkswagen-bank-plus-konto-oszczednosciowe-savings",
+   "Change": "reverified"
+  }
+ ],
+ "Quarantine": []
+}

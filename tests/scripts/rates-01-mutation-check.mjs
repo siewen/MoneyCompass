@@ -9,7 +9,7 @@ const P = f => REPO + f;
 const T = { OFF: "tests/unit/rates-offers.test.mjs", DS: "tests/unit/rates-dataset.test.mjs", COL: "tests/integration/rates-collector.test.mjs", WF: "tests/integration/rates-workflow.test.mjs", SW: "tests/unit/service-worker.test.mjs" };
 // [id, file, original text (must occur exactly once), mutated text, guarding test id, test file, what the mutant does]
 const MUTANTS = [
-  ["RMUT-01", "tools/rates/publish.mjs", `for (const o of prevBySource.get(s.id) || []) { offers.push(o); retained`, `for (const o of prevBySource.get(s.id) || []) { offers.push({ ...o, VerifiedAt: o.VerifiedAt && nowIso }); retained`,
+  ["RMUT-01", "tools/rates/publish.mjs", `{ offers.push(o); retained.set(o.SourceId + "|" + o.Id, "source failed: "`, `{ offers.push({ ...o, VerifiedAt: o.VerifiedAt && nowIso }); retained.set(o.SourceId + "|" + o.Id, "source failed: "`,
     "TC-RAT-053", T.COL, "a failed refresh advances the verification time of the kept offer"],
   ["RMUT-02", "docs/app/js/offers.js", `  if (o.ValidTo && day > o.ValidTo) return "expired";\n`, "", "TC-RAT-042", T.OFF, "an offer past its published expiry stays eligible"],
   ["RMUT-03", "tools/rates/publish.mjs", `if (o.ValidTo && today > o.ValidTo) {`, `if (false) {`, "TC-RAT-009", T.COL, "the collector publishes expired offers (RATES-002)"],
