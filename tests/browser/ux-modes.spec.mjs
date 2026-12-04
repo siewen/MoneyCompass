@@ -12,7 +12,8 @@ const SEED = page => page.evaluate(async () => {
   const day = (k, n) => { const m = core.addMonths(core.monthStart(core.today()), -k); return core.isoDate(new Date(m.getFullYear(), m.getMonth(), n)); };
   d.Incomes.push({ Id: "i1", Name: "SYNTH salary", Type: "Salary", Amount: 6000, Frequency: "Monthly", Date: day(3, 10), Active: true, Currency: "PLN" });
   for (const k of [1, 2, 3]) d.Expenses.push({ Id: "r" + k, Date: day(k, 3), Amount: 1800, Category: "Housing / rent", Description: "SYNTH rent " + k, Essential: true },
-    { Id: "f" + k, Date: day(k, 12), Amount: 700 + k * 10, Category: "Food & groceries", Description: "SYNTH groceries " + k, Essential: true });
+    { Id: "f" + k, Date: day(k, 12), Amount: 700 + k * 10, Category: "Food & groceries", Description: "SYNTH groceries " + k, Essential: true },
+    { Id: "n" + k, Date: day(k, 20), Amount: 240 + k, Category: "Hobbies & leisure", Description: "SYNTH cinema " + k, Essential: false });   // non-essential too (UMUT-06)
   d.Holdings.push({ Id: "h1", Name: "SYNTH savings", Amount: 9000, Safe: true, Currency: "PLN", RatePercent: 2 });
   if (!(await core.save())) throw new Error("SEED: not saved");
 });
@@ -108,8 +109,8 @@ test("TC-BRW-203 the same figures in every mode: income, expenses, money left ov
     await go(page, "overview"); await page.waitForTimeout(300);
     if (m === "classic" || m === "modern") {
       const k = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".ov-kpis.ovkp .kpi")].map(x => [x.querySelector(".kpi-l").textContent, x.querySelector("b").textContent])));
-      // a deficit is labelled "Monthly Deficit" / "Negative Savings Rate" in Classic
-      vals[m] = [["Income per Month"], ["Spending per Month"], ["Remaining Money", "Monthly Deficit"], ["Savings Rate", "Negative Savings Rate"]].map(ls => { const l = ls.find(x => x in k); expect(l, m + ": " + ls[0]).toBeTruthy(); return num(k[l]); });
+      // a deficit is labelled "Monthly Deficit" / "Negative Savings Rate" in Classic; a label may carry an info button (matched by its start)
+      vals[m] = [["Income per Month"], ["Spending per Month"], ["Remaining Money", "Monthly Deficit"], ["Savings Rate", "Negative Savings Rate"]].map(ls => { const l = Object.keys(k).find(x => ls.some(y => x.trim().startsWith(y))); expect(l, m + ": " + ls[0]).toBeTruthy(); return num(k[l]); });
     } else {
       const k = await page.locator(".ux-kpis").first().locator(".ux-kpi").allInnerTexts();
       vals[m] = k.slice(0, m === "simple" ? 3 : 4).map(x => num(x.split("\n")[1]));

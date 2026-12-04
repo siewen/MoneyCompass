@@ -38,6 +38,7 @@ test("TC-UX-002 navigation: in every mode and every module combination each page
     const model = modes.navModel(m, avail);
     if (m === "classic" || m === "modern") { assert.equal(model, null, `${m} keeps the classic menu`); continue; }
     const shown = model.flatMap(g => g.routes);
+    for (const r of avail) assert.ok(shown.includes(r), `${m}: ${r} (allowed for this user) is in the menu`);   // against the user's pages, not the mode's own list (UMUT-04)
     assert.deepEqual(shown.filter(r => !avail.includes(r)), ["transactions"], `${m}: only the Transactions view is added (a view of existing records)`);
     assert.equal(new Set(shown).size, shown.length, `${m}: no page appears twice in the menu`);
     assert.ok(model.every(g => g.routes.length), `${m}: no empty group`);
