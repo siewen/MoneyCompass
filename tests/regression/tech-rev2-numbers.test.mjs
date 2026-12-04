@@ -168,7 +168,10 @@ test("TC-STO-119 Rev2 backup files (unprotected and password-protected) keep the
   assert.ok(unknown(a.Amount)); assert.deepEqual(a.Unreadable, { Amount: "abc" });
   assert.equal(await crypt.setFilePassword("SYNTH-pass-1"), true);
   const pText = await crypt.backupFileText(core.State.data, id, { kind: "manual" });
-  assert.ok(!pText.includes("abc"), "the protected file does not show the content");
+  // O-15: the encrypted part is Base64 with a random salt and IV, so the three letters abc occur in it by chance (about 1 file in 200). What a leak
+  // of the content would show instead cannot occur in Base64: a quoted value ("abc" with its quotes), the description (a hyphen) or profile keys.
+  const pFile = JSON.parse(pText);
+  assert.ok(!pText.includes('"abc"') && !pText.includes("SYNTH-x") && !("Expenses" in pFile) && !("Settings" in pFile), "the protected file does not show the content");
   const r2 = await crypt.readBackupText(pText, async () => "SYNTH-pass-1"); const b = normalise(r2.data).Expenses[0];
   assert.ok(unknown(b.Amount)); assert.deepEqual(b.Unreadable, { Amount: "abc" });
   // a corrected amount is written without its record

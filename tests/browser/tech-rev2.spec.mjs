@@ -61,6 +61,8 @@ test("TC-BRW-151 R01/L-12 the correction dialog: a genuine 0 and other amounts, 
   await expect(pop.locator('[name^="fix"]')).toHaveCount(4);
   const labels = await pop.locator("label.field span").allInnerTexts();
   expect(labels.join("\n")).toContain("stored: 12,5x"); expect(labels.join("\n")).toContain("stored: abc");
+  // O-16: the dialog focuses its first field 60 ms after opening (ui.js); fill only after that, or a late focus takes a later field's text (as TC-BRW-161)
+  await expect(pop.locator('[name="fix0"]')).toBeFocused();
   // fields are listed Incomes, Expenses, Holdings, Settings
   await pop.locator('[name="fix0"]').fill("5000"); await pop.locator('[name="fix1"]').fill("0");
   await pop.locator('[name="fix2"]').fill("1200"); await pop.locator('[name="fix3"]').fill("2500");
