@@ -1808,6 +1808,9 @@ export const NEW = {
 "Tax results are estimates. Some parts are known to be incomplete and have not been checked by a tax specialist; the page names them. They do not replace a tax adviser or your tax return.": "Wyniki podatkowe to szacunki. Niektóre części są niepełne i nie zostały sprawdzone przez specjalistę podatkowego; strona je wymienia. Nie zastępują doradcy podatkowego ani zeznania.",
 "How the figures are made": "Jak powstają liczby",
 "Calendar and report files": "Pliki kalendarza i raportów",
-"Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet unless you do it yourself, for example with “Open Google Calendar”.": "Wszystko, co wpiszesz, jest zapisywane automatycznie, tylko w tej przeglądarce na tym urządzeniu. Nic nie jest wysyłane do internetu, chyba że zrobisz to samodzielnie, np. przyciskiem „Otwórz Kalendarz Google”."
+"Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet unless you do it yourself, for example with “Open Google Calendar”.": "Wszystko, co wpiszesz, jest zapisywane automatycznie, tylko w tej przeglądarce na tym urządzeniu. Nic nie jest wysyłane do internetu, chyba że zrobisz to samodzielnie, np. przyciskiem „Otwórz Kalendarz Google”.",
+// MC-RELEASE-01: a promotion whose later rate is not known
+"{0} pays {1} for only {2} more days. You have not entered the rate after that.": "{0} płaci {1} jeszcze tylko {2} dni. Nie podano oprocentowania po tym czasie.",
+"After a promotion most banks pay much less. Enter the rate after the promotion to see the difference.": "Po promocji większość banków płaci dużo mniej. Podaj oprocentowanie po promocji, aby zobaczyć różnicę."
 }
 };

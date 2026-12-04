@@ -13,7 +13,7 @@ concurrency:
 jobs:
   baseline-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75        # MC-RELEASE-01: the gate alone allows the browser suite 40 minutes (O-17), plus Node tests, self-test and installation
     steps:
       - uses: actions/checkout@v4
         with:

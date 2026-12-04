@@ -120,12 +120,13 @@ function savings(s) {
     doNothing: T("You keep earning {0} less per year than you could.", pln(m.gain)),
     actions: [{ icon: "📈", title: T("Earn {0} more per year", pln(m.gain)), desc: T("Move savings to {0}.", m.bank), btn: T("View Opportunity"), go: "@optimize" }] }));
   for (const a of s.accounts || []) {
-    if (a.promo && a.promo.daysLeft <= 45 && a.promo.now > a.promo.after) {
-      const loss = a.amount * (a.promo.now - a.promo.after) / 100 * 0.81;
+    const known = a.promo && a.promo.after !== null;   // MC-RELEASE-01 (FR-03): without the rate after the promotion there is no loss to state
+    if (a.promo && a.promo.daysLeft <= 45 && (!known || a.promo.now > a.promo.after)) {
+      const loss = known ? a.amount * (a.promo.now - a.promo.after) / 100 * 0.81 : undefined;
       out.push({ id: "promo-ending-" + a.id, sources: S(s, "own"), advisorType: "savings", kind: "risk", severity: a.promo.daysLeft <= 14 ? 3 : 2, title: T("Promotion Ending"),
-        text: T("{0} pays {1} for only {2} more days, then {3}.", a.name, dec(a.promo.now) + "%", a.promo.daysLeft, dec(a.promo.after) + "%"),
+        text: known ? T("{0} pays {1} for only {2} more days, then {3}.", a.name, dec(a.promo.now) + "%", a.promo.daysLeft, dec(a.promo.after) + "%") : T("{0} pays {1} for only {2} more days. You have not entered the rate after that.", a.name, dec(a.promo.now) + "%", a.promo.daysLeft),
         annualImpact: loss, confidence: 0.9, minutes: 20,   // not added to the potential: the better-deposit idea already counts this money
-        doNothing: T("From then on you earn about {0} less per year on this money.", pln(loss)),
+        doNothing: known ? T("From then on you earn about {0} less per year on this money.", pln(loss)) : T("After a promotion most banks pay much less. Enter the rate after the promotion to see the difference."),
         actions: [{ icon: "📈", title: T("Move it before the promotion ends"), desc: T("See where this money earns more."), btn: T("View Opportunity"), go: "@optimize" }] });
     }
     if (a.place === "Bank" && s.eurPln > 0 && a.amount > 100000 * s.eurPln) out.push({ id: "guarantee-" + a.id, sources: S(s, "guarantee", "fx", "own"), advisorType: "savings", kind: "risk", severity: 2, title: T("Above the Deposit Guarantee"),

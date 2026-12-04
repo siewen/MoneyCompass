@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { resetStorage } from "../helpers/node-env.mjs";
 import * as core from "../../docs/app/js/core.js";
 import { emergencyDash } from "../../docs/app/js/dash.js";
+import { advise } from "../../docs/app/js/engine/index.js";
+import { collectExtras } from "../../docs/app/js/engine/collect.js";
 const { Calc, Advisor } = core;
 const iso = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T00:00:00`;
 const H = (Amount, x = {}) => ({ Id: "h" + Math.random(), Name: "SYNTH savings", Type: "Savings account", Amount, RatePercent: 2, Safe: true, ...x });
@@ -37,4 +39,12 @@ test("TC-REL-072 the monthly essential costs per category add up to the essentia
     { Id: "c" + m, Date: iso(2026, m, 26), Amount: 200, Category: "Food & groceries", Essential: false }]);
   const d = use({ Expenses: E }), by = Object.fromEntries(Advisor.essentialByCategory(d).map(c => [c.category, Math.round(c.perMonth * 100) / 100]));
   assert.deepEqual(by, { "Food & groceries": 900, "Car & fuel": 300 }); assert.equal(Math.round(Calc.spending(d).essential * 100) / 100, 1200);   // what the user marked as essential, not what the category usually is
+});
+
+test("TC-REL-035 FR-03 a promotion without a rate after it: the advisors say that the rate was not entered, not 'then 0%', and state no loss; with the rate they calculate it", () => {
+  const say = RateAfter => { const d = use({ Holdings: [H(12000, { RatePercent: 4, PromoEnd: iso(2026, 12, 13), ...(RateAfter === undefined ? {} : { RateAfter }) })] });
+    return advise({ has: true, income: 0, spending: 0, left: 0, safe: 12000, total: 12000, months: 3, loans: [], ...collectExtras(d) }, () => true).states.find(x => /^promo-ending-/.test(x.id)); };
+  for (const none of [undefined, null, ""]) { const s = say(none); assert.match(s.text, /pays 4% for only 9 more days\. You have not entered the rate after that\./); assert.doesNotMatch(s.text + s.doNothing, /\b0%|less per year on this money/); assert.equal(s.annualImpact, 0); }
+  const s = say(1); assert.match(s.text, /then 1%/); assert.equal(Math.round(s.annualImpact * 100) / 100, 291.6);   // 12 000 × 3 % = 360, less 19 % tax
+  assert.match(say(0).text, /then 0%/, "a 0 that was entered stays a 0");
 });

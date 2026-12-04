@@ -64,6 +64,8 @@ const MUTANTS = [
     "TC-REL-070", T.EMG, "savings without a target are called 'no savings' again (O-11)"],
   ["RMUT-26", "critical persistence", CORE, [["  return (queue = queue.then(next, next));\n}\nexport const save = () => persist(true);", "  return Promise.resolve(true);\n}\nexport const save = () => persist(true);"]],
     "TC-BRW-227", T.FEAT, "save() reports success without writing anything"],
+  ["RMUT-27", "unknown propagation", "docs/app/js/engine/collect.js", [['p.rateAfter !== "" ? +p.rateAfter || 0 : null } : null };', 'p.rateAfter !== "" ? +p.rateAfter || 0 : 0 } : null };']],
+    "TC-REL-035", T.EMG, "a rate after the promotion that was not entered is called 0 % again (FR-03)"],
 ];
 const PW = P("node_modules/@playwright/test/cli.js");
 const run = (file, id) => {
