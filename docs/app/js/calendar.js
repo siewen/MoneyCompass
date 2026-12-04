@@ -13,6 +13,9 @@ import { binCard, infoBtn } from "./pages-main.js";
 import { toBin } from "./core.js";
 
 const D = () => State.data;
+/** MC-RELEASE-01 (FR-10): the button that adds a payment to another calendar; the window is loaded when it is first used. */
+const addBtn = (key, date = null, name = "") => `<button type="button" class="icon-btn cal-add" data-cal-add="${esc(key)}"${date ? ` data-cal-date="${inputDate(date)}"` : ""} title="${esc(T("Add to calendar"))}" aria-label="${esc(T("Add to calendar: {0}", name))}">📅</button>`;
+const calExport = async start => (await import("./calendar-export.js")).openCalendarExport(start);
 const KINDS = [["expense", "Payment"], ["saving", "Transfer to savings"]];
 const RANGES = [1, 3, 6, 12];
 let calTab = "fc", range = 3, shown = null, editId = null, selectedDay = null, dayTouched = false, allPast = false;
@@ -253,7 +256,7 @@ export const Calendar = {
     const reps = repeatingExpenses(d), recs = repeatingReceived(d);
     const deps = d.Holdings.filter(h => h.Deposit > 0 && h.DepositDate);
     const evRow = e => `<div class="item"><span class="cal-dot ${e.type}"></span><div><b>${esc(e.name)}</b><span class="hint">${fmtDate(e.date)} · ${esc(e.note)}${e.past ? "" : " · " + esc(T("scheduled"))}</span></div>
-      ${e.type === "info" ? "" : `<b class="${e.type === "in" ? "good" : e.type === "save" ? "primary" : "bad"}">${e.type === "in" ? "+" : "−"}${pln(e.amount)}</b>`}${e.info ? infoBtn(...e.info) : ""}</div>`;
+      ${e.type === "info" ? "" : `<b class="${e.type === "in" ? "good" : e.type === "save" ? "primary" : "bad"}">${e.type === "in" ? "+" : "−"}${pln(e.amount)}</b>`}${e.info ? infoBtn(...e.info) : ""}${e.past || !e.key ? "" : addBtn(e.key, e.date, e.name)}</div>`;
 
     // MC-RELEASE-01 (FR-20): the forecast names its parts; a net figure only when the usual spending is known
     const u = fc.usual, netCf = fc.net, signed = v => v === null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + pln(Math.abs(v)), cls = v => v === null || !Number.isFinite(v) ? "" : v < 0 ? "bad" : "good";
@@ -263,7 +266,7 @@ export const Calendar = {
     const fcNote = `<p class="hint cal-fcnote${u.available ? "" : " warn"}" data-forecast="${u.available ? "full" : "scheduled-only"}" role="note">${u.available ? "ℹ️" : "⚠"} ${esc(usualText)}</p>`;
     const netLabel = u.available ? T("Estimated Net Cashflow") : T("Scheduled Balance (incomplete)"), netVal = u.available ? netCf : fc.scheduledBalance;
     const calHead = pageHead({ icon: "cal", title: T("Financial Calendar"), sub: T("View upcoming income, expenses, subscriptions and cashflow forecasts in one place."),
-      kpis: [{ l: T("Upcoming Income"), v: pln(inSum), icon: "up", cls: "in" }, { l: T("Scheduled Expenses"), v: pln(outSum), icon: "down", cls: "out" }, { l: T("Estimated Usual Spending"), v: u.available ? pln(fc.ordinary) : "–", icon: "pig", cls: "blue" }, { l: netLabel, v: signed(netVal), icon: "bars", cls: "left", hi: true, vcls: cls(netVal) === "bad" ? "bad" : "" }], btn: `<button class="btn main rp-gen" data-action="sched">＋ ${esc(T("Schedule Financial Event"))}</button>` });
+      kpis: [{ l: T("Upcoming Income"), v: pln(inSum), icon: "up", cls: "in" }, { l: T("Scheduled Expenses"), v: pln(outSum), icon: "down", cls: "out" }, { l: T("Estimated Usual Spending"), v: u.available ? pln(fc.ordinary) : "–", icon: "pig", cls: "blue" }, { l: netLabel, v: signed(netVal), icon: "bars", cls: "left", hi: true, vcls: cls(netVal) === "bad" ? "bad" : "" }], btn: `<span class="cal-btns"><button class="btn second" data-action="cal-export">📅 ${esc(T("Add to calendar"))}</button><button class="btn main rp-gen" data-action="sched">＋ ${esc(T("Schedule Financial Event"))}</button></span>` });
     const calBand = band(T("Cashflow Projection"), "trend", [{ l: T("Upcoming Income"), v: pln(inSum) }, { l: T("Scheduled Expenses"), v: pln(outSum) }, { l: T("Estimated Usual Spending"), v: u.available ? pln(fc.ordinary) : "–" }, { l: T("Planned Savings"), v: pln(saveSum) }, { l: netLabel, v: signed(netVal), big: true, cls: cls(netVal) }], "rp-trend2");
     const calCard = card(`<div class="nw-ch cal-title"><span class="rp-si i-cal">${si(IC.calx, 24)}</span><h3>${esc(T("Financial Calendar"))}</h3></div><div class="cal-head"><button class="icon-btn" data-month="-1"${shown <= first ? ` disabled title="${esc(T("This is the first month of your data."))}"` : ""}>◀</button><h3>${esc(monthName(shown))}</h3>${shown.getTime() !== start.getTime() ? `<button class="chip" data-month="now">${esc(T("Today"))}</button>` : ""}<button class="icon-btn" data-month="1">▶</button></div>
         <div class="cal-grid">${dayNames.map(n => `<div class="cal-dow">${esc(n)}</div>`).join("")}${cells}</div>
@@ -271,17 +274,17 @@ export const Calendar = {
     const regCard = card(heading(T("Regular payments")) + (deps.length ? `<h3 class="sub-h">🔁 ${esc(T("Standing orders to savings"))}</h3><div class="list">${deps.map(h => `
         <div class="item clickable" data-go="portfolio"><span class="cal-dot save"></span><div><b>${esc(h.Name)}</b>
         <span class="hint">${esc(freqLabel(h.DepositFrequency || "Monthly"))} · ${esc(T("Transfer to savings"))}${h.DepositFrom ? " · " + esc(T("from {0}", h.DepositFrom)) : ""} · ${esc(T("next {0}", fmtDate(Calc.nextPayment({ Date: h.DepositDate, Frequency: h.DepositFrequency || "Monthly" }, today()) || h.DepositDate)))}</span></div>
-        <b class="primary">${pln(h.Deposit)}</b></div>`).join("")}</div><hr>` : "") + (recs.length ? `<h3 class="sub-h">🔁 ${esc(T("Recurring income"))}</h3><div class="list">${recs.map(r => `
+        <b class="primary">${pln(h.Deposit)}</b>${addBtn("deposit:" + h.Id, null, h.Name)}</div>`).join("")}</div><hr>` : "") + (recs.length ? `<h3 class="sub-h">🔁 ${esc(T("Recurring income"))}</h3><div class="list">${recs.map(r => `
         <div class="item"><span class="cal-dot in"></span><div><b>${esc(r.Description || "–")}</b>
         <span class="hint">${esc(freqLabel(r.Repeat))} · ${esc(T("Extra income"))} · ${esc(T("next {0}", fmtDate(Calc.nextPayment({ Date: r.Date, Frequency: r.Repeat }, new Date(Math.max(today().getTime(), addDays(parseDate(r.Date), 1).getTime()))) || r.Date)))}</span></div>
-        <b class="good">+${pln(r.Amount)}</b><label class="switch" title="${esc(T("Repeats"))}"><input type="checkbox" data-rep-rec="${r.Id}" checked><span></span></label></div>`).join("")}</div><hr>` : "") + (reps.length ? `<h3 class="sub-h">🔁 ${esc(T("Recurring expenses"))}</h3>${catGroups("rep", reps, e => e.Category, e => e.Amount, e => e.Repeat, e => `
+        <b class="good">+${pln(r.Amount)}</b><label class="switch" title="${esc(T("Repeats"))}"><input type="checkbox" data-rep-rec="${r.Id}" checked><span></span></label>${addBtn("received:" + seriesKey(r), null, r.Description || "")}</div>`).join("")}</div><hr>` : "") + (reps.length ? `<h3 class="sub-h">🔁 ${esc(T("Recurring expenses"))}</h3>${catGroups("rep", reps, e => e.Category, e => e.Amount, e => e.Repeat, e => `
         <div class="item"><span class="cal-dot out"></span><div><b class="rec-desc" title="${esc(e.Description || "")}">${esc(e.Description || T(e.Category))}</b>
         <span class="hint">${esc(freqLabel(e.Repeat))} · ${esc(T(e.Category))} · ${esc(T("next {0}", fmtDate(Calc.nextPayment({ Date: e.Date, Frequency: e.Repeat }, new Date(Math.max(today().getTime(), addDays(parseDate(e.Date), 1).getTime()))) || e.Date)))}</span></div>
-        <b>${pln(e.Amount)}</b><label class="switch" title="${esc(T("Repeats"))}"><input type="checkbox" data-rep-exp="${e.Id}" checked><span></span></label></div>`)}<hr>` : hint(T("Tip: mark an expense with 🔁 in the Outflows tab to include it here every month."))) + (d.Recurring.length ? `${catGroups("own", d.Recurring, x => x.Kind === "saving" ? "Transfer to savings" : x.Category, x => x.Active === false || ended(x) ? 0 : x.Amount, x => x.Frequency, x => `
+        <b>${pln(e.Amount)}</b><label class="switch" title="${esc(T("Repeats"))}"><input type="checkbox" data-rep-exp="${e.Id}" checked><span></span></label>${addBtn("expense:" + seriesKey(e), null, e.Description || T(e.Category))}</div>`)}<hr>` : hint(T("Tip: mark an expense with 🔁 in the Outflows tab to include it here every month."))) + (d.Recurring.length ? `${catGroups("own", d.Recurring, x => x.Kind === "saving" ? "Transfer to savings" : x.Category, x => x.Active === false || ended(x) ? 0 : x.Amount, x => x.Frequency, x => `
         <div class="item clickable${x.Active === false || ended(x) ? " off" : ""}" data-edit-rec="${x.Id}"><span class="cal-dot ${x.Kind === "saving" ? "save" : "out"}"></span><div><b class="rec-desc" title="${esc(x.Name)}">${esc(x.Name)}</b>
         <span class="hint">${esc(freqLabel(x.Frequency))} · ${esc(x.Kind === "saving" ? T("Transfer to savings") : T(x.Category))} · ${esc(x.Active === false ? T("switched off") : ended(x) ? T("ended {0}", fmtDate(x.EndDate)) : T("next {0}", fmtDate(Calc.nextPayment(x, today()) || x.Date)) + (x.StartDate && parseDate(x.StartDate) > today() ? " · " + T("starts {0}", fmtDate(x.StartDate)) : "") + (x.EndDate ? " · " + T("last {0}", fmtDate(x.EndDate)) : ""))}</span></div>
         <b>${pln(x.Amount)}</b><label class="switch" title="${esc(T("Active (included in totals)"))}"><input type="checkbox" data-active-rec="${x.Id}"${x.Active !== false ? " checked" : ""}><span></span></label>
-        <button class="icon-btn danger" data-del-rec="${x.Id}">🗑</button></div>`)}` + hint(T("Use the switch to stop counting a payment without deleting it.")) : (reps.length || deps.length ? "" : hint(T("No regular payments yet. Add your rent, bills and subscriptions above.")))) +
+        ${x.Active === false || ended(x) ? "" : addBtn("recurring:" + x.Id, null, x.Name)}<button class="icon-btn danger" data-del-rec="${x.Id}">🗑</button></div>`)}` + hint(T("Use the switch to stop counting a payment without deleting it.")) : (reps.length || deps.length ? "" : hint(T("No regular payments yet. Add your rent, bills and subscriptions above.")))) +
         (sugg.length ? `<hr><h3>💡 ${esc(T("Suggestions from your expenses"))}</h3>${hint(T("These recur every month. Add them with one click."))}<div class="list">${sugg.map((x, i) => `
           <div class="item"><div><b>${esc(x.name)}</b><span class="hint">${esc(categoryLabel(x.category))} · ${esc(T("in {0} months", x.months))}</span></div><b>${pln(x.amount)}</b>
           <button class="btn second small" data-sugg="${i}">＋ ${esc(T("Add"))}</button></div>`).join("")}</div>` : ""));
@@ -329,6 +332,8 @@ export const Calendar = {
     el.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { range = +b.dataset.range; App.refresh(); });
     el.querySelectorAll("[data-month]").forEach(b => b.onclick = () => { shown = b.dataset.month === "now" ? start : addMonths(shown, +b.dataset.month); selectedDay = null; dayTouched = true; App.refresh(); });
     el.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { dayTouched = true; selectedDay = +b.dataset.day === selectedDay ? null : +b.dataset.day; App.refresh(); });
+    el.querySelector('[data-action="cal-export"]').onclick = () => calExport({ month: shown });
+    el.querySelectorAll("[data-cal-add]").forEach(b => b.onclick = ev => { ev.stopPropagation(); calExport({ key: b.dataset.calAdd, ...(b.dataset.calDate ? { date: parseDate(b.dataset.calDate) } : {}) }); });
     const fm = el.querySelector("#rec");
     el.querySelector('[data-action="sched"]').onclick = () => { setTab("reg"); const d = el.querySelector(".cal-reg-card details"); if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" }); const n = fm.querySelector('[name="name"]'); if (n) n.focus(); } };
     fm.kind.onchange = () => { fm.category.disabled = fm.kind.value === "saving"; };
@@ -352,7 +357,7 @@ export const Calendar = {
     el.querySelectorAll("[data-active-rec]").forEach(c => c.onchange = () => {
       const x = d.Recurring.find(y => y.Id === c.dataset.activeRec); x.Active = c.checked; save(); App.refresh();
     });
-    el.querySelectorAll("[data-edit-rec]").forEach(x => x.onclick = ev => { if (ev.target.closest("[data-del-rec], .switch")) return; editId = x.dataset.editRec; App.refresh(); });
+    el.querySelectorAll("[data-edit-rec]").forEach(x => x.onclick = ev => { if (ev.target.closest("[data-del-rec], [data-cal-add], .switch")) return; editId = x.dataset.editRec; App.refresh(); });
     el.querySelectorAll("[data-del-rec]").forEach(b => b.onclick = async () => {
       const x = d.Recurring.find(y => y.Id === b.dataset.delRec);
       if (await confirmBox(T("Delete?"), x.Name, T("Delete"), T("Cancel"), true)) { toBin("recurring", x); d.Recurring = d.Recurring.filter(y => y !== x); save(); App.refresh(); }
