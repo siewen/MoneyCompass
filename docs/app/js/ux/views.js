@@ -28,7 +28,7 @@ export function figures() {
     let nw = null; try { nw = collectExtras(dAll).nw; } catch (e) { console.warn(e); }
     const em = Calc.emergency(dAll.Settings);
     return {
-      label: per.label, from: avg.from, to: avg.to, months: avg.monthsUsed || 0, estimate: !!avg.estimate,
+      label: per.label, from: avg.from, to: avg.to, months: avg.monthsUsed || 0, estimate: !!avg.estimate, basis: avg.basis,
       income, spending, left, rate: income > 0 && Number.isFinite(left) ? left / income : null,
       savings: p.total, safe: p.safe, yearly: p.yearly, rateMissing: p.missing,
       net: known && nw ? nw.net : NaN, assets: known && nw ? nw.assets : NaN, debt: known && nw ? nw.liabilities : NaN, history: nw ? nw.history : [], nwChange: nw && nw.history.length >= 2 ? nw.change : null,
@@ -39,7 +39,8 @@ export function figures() {
 /** What the "per month" figures are based on. */
 export function periodText(f) {
   if (!f.months) return T("No expenses recorded yet: income is the expected monthly amount from your income sources.");
-  return T("Average per month · {0} ({1} – {2})", f.label, fmtDate(f.from), fmtDate(f.to)) + (f.estimate ? " · " + T("estimate: some months are incomplete") : "");
+  if (f.basis === "recorded") return T("Recorded so far, not a monthly average yet · {0} – {1}", fmtDate(f.from), fmtDate(f.to));   // FR-01
+  return T("Average per month · {0} ({1} – {2})", f.label, fmtDate(f.from), fmtDate(f.to)) + (f.estimate ? " · " + T("estimate: no complete month yet") : "");
 }
 
 // ---------- small shared components ----------
@@ -68,7 +69,7 @@ function upcoming(days = 30, max = 6) {
   let list = [];
   try { list = events(D(), today(), addDays(today(), days)).sort((a, b) => a.date - b.date).slice(0, max); } catch (e) { console.warn(e); }
   if (!list.length) return empty(T("No expected payments in the next {0} days.", days));
-  return `<ul class="ux-list">${list.map(x => `<li><span class="ux-d">${esc(fmtDate(x.date))}</span><span class="ux-n">${esc(x.name || "–")}<small>${esc(x.note || "")}</small></span><b class="${x.type === "in" ? "good" : x.type === "save" ? "" : "bad"}">${x.type === "in" ? "+" : x.type === "out" ? "−" : ""}${esc(money(x.amount))}</b></li>`).join("")}</ul>
+  return `<ul class="ux-list">${list.map(x => `<li><span class="ux-d">${esc(fmtDate(x.date))}</span><span class="ux-n">${esc(x.name || "–")}<small>${esc(x.note || "")}</small></span>${x.type === "info" ? "" : `<b class="${x.type === "in" ? "good" : x.type === "save" ? "" : "bad"}">${x.type === "in" ? "+" : x.type === "out" ? "−" : ""}${esc(money(x.amount))}</b>`}</li>`).join("")}</ul>
     <p class="ux-period">${esc(T("Expected, not yet paid: from your income sources, regular payments and repeating entries."))}</p>`;
 }
 

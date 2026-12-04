@@ -1408,6 +1408,7 @@ details { border-radius: 8px; background: rgba(255,255,255,.04); margin-bottom: 
 .rp-gen { margin-left: auto; padding: 11px 26px; border-radius: 999px; font-weight: 700; }
 .rp-sum { display: flex; align-items: center; gap: 26px; margin: 14px 0; padding: 18px 22px; border-color: rgba(52,211,153,.5) !important; background: linear-gradient(120deg, rgba(16,185,129,.2), rgba(255,255,255,.03)) !important; flex-wrap: wrap; }
 .rp-sum h3, .rp-tt h3 { margin: 0; font-size: 24px; color: #fff; } .rp-sum small, .rp-trend small { display: block; color: #C9D8D2; } .rp-sum b, .rp-trend b { display: block; font-size: 20px; color: #fff; } .rp-net b { font-size: 34px; color: #34D399; } .rp-sum .btn { margin-left: auto; border-radius: 999px; padding: 11px 26px; }
+.rp-split { margin: 14px 0; } /* MC-RELEASE-01 */
 .rp-si { color: #34D399; display: inline-flex; }
 .rp-row { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 14px; } .rp-row2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; margin-top: 14px; }
 .rp-leg { font-size: 12.5px; color: #C9D8D2; } .rp-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 10px; }

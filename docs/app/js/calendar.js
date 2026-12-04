@@ -2,7 +2,7 @@
 // loan payments – in a month calendar and as a preview for 1, 3, 6 or 12 months.
 import {
   T, State, save, Calc, pln, num, plain, fmtDate, parseDate, isoDate, inputDate, today, addDays, addMonths, monthStart, monthName,
-  uuid, categories, categoryLabel, moduleOn, FREQUENCIES, ONE_TIME, locale, monthsCount, repeatingExpenses, setRepeat, freqLabel, repeatingReceived, setReceivedRepeat, seriesKey, LOAN_CATEGORY, isRecurringPayment,
+  uuid, categories, categoryLabel, moduleOn, FREQUENCIES, ONE_TIME, locale, monthsCount, repeatingExpenses, setRepeat, freqLabel, repeatingReceived, setReceivedRepeat, seriesKey, LOAN_CATEGORY, isRecurringPayment, validDate,
 } from "./core.js";
 import { NEW_CAT } from "./ui.js";
 import { esc, card, heading, hint, row, field, textInput, numInput, dateInput, select, button, values, confirmBox, toast } from "./ui.js";
@@ -19,63 +19,59 @@ let calTab = "fc", range = 3, shown = null, editId = null, selectedDay = null, d
 const folded = new Map();   // month → open (true) or closed (false), as you left it; all months start closed
 const mkey = ms => ms.getFullYear() * 12 + ms.getMonth();
 
-/** All payments between two dates: income, recurring payments, savings transfers and loans. */
-export function events(d, from, to) {
-  const list = [];
-  for (const p of Calc.upcoming(d, from, to))
-    list.push({ date: p.date, name: p.source.Name, amount: p.amount, type: "in", note: T(p.source.Type) + (p.source.Frequency && p.source.Frequency !== ONE_TIME ? " · 🔁 " + freqLabel(p.source.Frequency) : "") });
-  for (const r of (d.Recurring || []).filter(r => r.Active !== false)) {
-    const amount = r.Amount || 0;
-    const last = r.EndDate ? parseDate(r.EndDate) : null;
-    let next = Calc.nextPayment(r, from), guard = 0;
-    while (next && next <= to && (!last || next <= last) && guard++ < 400) {
-      list.push({ date: next, name: r.Name, amount, type: r.Kind === "saving" ? "save" : "out", note: (r.Kind === "saving" ? T("Transfer to savings") : T(r.Category || "Other")) + (r.Frequency !== ONE_TIME ? " · 🔁 " + freqLabel(r.Frequency) : ""), id: r.Id });
-      if (r.Frequency === ONE_TIME) break;
-      next = Calc.nextPayment(r, addDays(next, 1));
-    }
-  }
+const isMoney = v => typeof v === "number" && Number.isFinite(v);
+/** Everything that comes back or has a fixed date, as one list of sources: { key, name, type, amount, rule: { Date, Frequency, StartDate, EndDate }, note }.
+ *  The calendar, the forecast and the calendar file (calendar-export.js) are all made from it, so they cannot disagree.
+ *  type: "in", "out", "save" (transfer to savings) or "info" (a date without money: promotion or term ends). An unknown amount stays NaN. */
+export function schedule(d) {
+  const list = [], again = f => f && f !== ONE_TIME ? " · 🔁 " + freqLabel(f) : "", amt = v => isMoney(v) ? v : NaN;
+  for (const i of d.Incomes.filter(x => x.Active))
+    list.push({ key: "income:" + i.Id, kind: "income", name: i.Name, amount: amt(Calc.toPln(i.Amount, i.Currency, d.Settings)), type: "in", note: T(i.Type) + again(i.Frequency),
+      rule: { Date: i.Date, Frequency: i.Frequency || "Monthly", StartDate: i.StartDate || null, EndDate: i.EndDate || null } });
+  for (const r of (d.Recurring || []).filter(r => r.Active !== false))
+    list.push({ key: "recurring:" + r.Id, kind: "recurring", id: r.Id, name: r.Name, amount: amt(r.Amount), type: r.Kind === "saving" ? "save" : "out", note: (r.Kind === "saving" ? T("Transfer to savings") : T(r.Category || "Other")) + again(r.Frequency),
+      rule: { Date: r.Date, Frequency: r.Frequency || "Monthly", StartDate: r.StartDate || null, EndDate: r.EndDate || null } });
   // My savings with a regular deposit (standing order)
   for (const h of d.Holdings.filter(h => h.Deposit > 0 && h.DepositDate)) {
-    const rule = { Date: h.DepositDate, Frequency: h.DepositFrequency || "Monthly" };
-    let next = Calc.nextPayment(rule, from), guard = 0;
-    while (next && next <= to && guard++ < 400) {
-      list.push({ date: next, name: h.Name, amount: h.Deposit, type: "save", note: T("Savings") + " · 🔁 " + freqLabel(h.DepositFrequency || "Monthly") + (h.DepositFrom ? " · " + T("from {0}", h.DepositFrom) : "") });
-      next = Calc.nextPayment(rule, addDays(next, 1));
-    }
+    const f = h.DepositFrequency || "Monthly";
+    list.push({ key: "deposit:" + h.Id, kind: "deposit", name: h.Name, amount: amt(h.Deposit), type: "save", note: T("Savings") + again(f) + (h.DepositFrom ? " · " + T("from {0}", h.DepositFrom) : ""), rule: { Date: h.DepositDate, Frequency: f } });
   }
-  // Expenses marked 🔁 in the Expenses tab: continued after their latest payment
-  for (const e of repeatingExpenses(d)) {
-    const lastPaid = parseDate(e.Date);
-    let next = Calc.nextPayment({ Date: e.Date, Frequency: e.Repeat }, from), guard = 0;
-    while (next && next <= to && guard++ < 400) {
-      if (next > lastPaid) list.push({ date: next, name: e.Description || T(e.Category), amount: e.Amount, type: "out", note: T(e.Category) + " · 🔁 " + freqLabel(e.Repeat), expense: e.Id });
-      next = Calc.nextPayment({ Date: e.Date, Frequency: e.Repeat }, addDays(next, 1));
-    }
-  }
-  // Money received (not salary) marked 🔁 in the Income tab
-  for (const r of repeatingReceived(d)) {
-    const lastPaid = parseDate(r.Date), rule = { Date: r.Date, Frequency: r.Repeat };
-    let next = Calc.nextPayment(rule, from), guard = 0;
-    while (next && next <= to && guard++ < 400) {
-      if (next > lastPaid) list.push({ date: next, name: r.Description || T("Money received"), amount: r.Amount, type: "in", note: T("Extra income") + " · 🔁 " + freqLabel(r.Repeat), received: r.Id });
-      next = Calc.nextPayment(rule, addDays(next, 1));
-    }
-  }
-  // Savings promotions that end (after that most banks pay only about 0.5%)
-  for (const h of d.Holdings.filter(h => h.PromoEnd && h.Amount > 0)) {
-    const end = parseDate(h.PromoEnd);
-    if (end >= from && end <= to) list.push({ date: end, name: "🎁 " + h.Name, amount: 0, type: "info", note: T("Promotion ends") });
-  }
+  // Expenses marked 🔁 in the Expenses tab, and money received (not salary) marked 🔁 in the Income tab: continued after their latest payment
+  const after = x => isoDate(addDays(parseDate(x.Date), 1));
+  for (const e of repeatingExpenses(d)) if (validDate(e.Date))
+    list.push({ key: "expense:" + seriesKey(e), kind: "expense", expense: e.Id, name: e.Description || T(e.Category), amount: amt(e.Amount), type: "out", note: T(e.Category) + again(e.Repeat), rule: { Date: e.Date, Frequency: e.Repeat, StartDate: after(e) } });
+  for (const r of repeatingReceived(d)) if (validDate(r.Date))
+    list.push({ key: "received:" + seriesKey(r), kind: "received", received: r.Id, name: r.Description || T("Money received"), amount: amt(r.Amount), type: "in", note: T("Extra income") + again(r.Repeat), rule: { Date: r.Date, Frequency: r.Repeat, StartDate: after(r) } });
+  // Savings promotions that end (after that most banks pay only about 0.5%), and terms that end (MC-RELEASE-01, FR-08)
+  for (const h of d.Holdings.filter(h => validDate(h.PromoEnd) && h.Amount > 0))
+    list.push({ key: "promotion:" + h.Id, kind: "promotion", name: "🎁 " + h.Name, amount: 0, type: "info", note: T("Promotion ends"), rule: { Date: h.PromoEnd, Frequency: ONE_TIME } });
+  for (const h of d.Holdings.filter(h => validDate(h.MaturityDate)))
+    list.push({ key: "maturity:" + h.Id, kind: "maturity", name: "🏁 " + h.Name, amount: 0, type: "info", note: T("Term ends (maturity)"), rule: { Date: h.MaturityDate, Frequency: ONE_TIME } });
   if (moduleOn("loans"))
-    for (const l of d.Loans.filter(l => l.Remaining > 0 && l.MonthlyPayment > 0)) {
-      const end = parseDate(l.EndDate);
-      let next = Calc.nextPayment({ Date: l.EndDate, Frequency: "Monthly" }, from), guard = 0;
-      while (next && next <= to && next <= end && guard++ < 400) {
-        list.push({ date: next, name: l.Name, amount: l.MonthlyPayment, type: "out", note: loanNote(l) });
-        next = Calc.nextPayment({ Date: l.EndDate, Frequency: "Monthly" }, addDays(next, 1));
-      }
-    }
-  return list.sort((a, b) => a.date - b.date || (a.type === "in" ? -1 : 1));
+    for (const l of d.Loans.filter(l => (l.Remaining > 0 || Number.isNaN(l.Remaining)) && (l.MonthlyPayment > 0 || Number.isNaN(l.MonthlyPayment)) && validDate(l.EndDate)))
+      list.push({ key: "loan:" + l.Id, kind: "loan", name: l.Name, amount: amt(l.MonthlyPayment), type: "out", note: loanNote(l), rule: { Date: l.EndDate, Frequency: "Monthly", EndDate: l.EndDate } });
+  return list;
+}
+/** The payment days of one source between two dates (first and last payment included). */
+export function occurrences(rule, from, to) {
+  const out = [], last = rule.EndDate ? parseDate(rule.EndDate) : null;
+  let next = Calc.nextPayment(rule, from), guard = 0;
+  while (next && next <= to && (!last || next <= last) && guard++ < 4000) { out.push(next); if (rule.Frequency === ONE_TIME) break; next = Calc.nextPayment(rule, addDays(next, 1)); }
+  return out;
+}
+/** All payments between two dates: income, recurring payments, savings transfers and loans. */
+export function events(d, from, to) {
+  return schedule(d).flatMap(s => occurrences(s.rule, from, to).map(date => ({ ...s, date }))).sort((a, b) => a.date - b.date || (a.type === "in" ? -1 : 1));
+}
+/** MC-RELEASE-01 (FR-20): the forecast from today to a day. Scheduled payments and the estimated usual spending are kept apart; a net figure exists
+ *  only when both are known. Usual spending is counted for the days of each month that are still to come. */
+export function forecast(d, end) {
+  const now = today(), list = events(d, now, end), sum = t => list.filter(e => e.type === t).reduce((s, e) => s + e.amount, 0);
+  const income = sum("in"), scheduled = sum("out"), savings = sum("save"), usual = Calc.ordinarySpending(d);
+  const share = (a, b) => { let x = 0; for (let m = monthStart(a); m <= b; m = addMonths(m, 1)) { const e = addDays(addMonths(m, 1), -1), lo = m > a ? m : a, hi = e < b ? e : b; x += (Math.round((hi - lo) / 86400000) + 1) / e.getDate(); } return x; };
+  const est = (a, b) => usual.available ? usual.perMonth * share(a < now ? now : a, b) : null;
+  const ordinary = est(now, end), balance = income - scheduled - savings;
+  return { list, income, scheduled, savings, usual, ordinary, estimateFor: est, scheduledBalance: balance, net: usual.available && Number.isFinite(balance) ? balance - ordinary : null };
 }
 
 /** Regular payments folded by category: the header shows the category, how many and the total per month;
@@ -149,7 +145,7 @@ function pastEvents(d, from, to) {
   }
   // Regular payments added here: shown in past months too, unless the same payment is already among your expenses
   const until = new Date(Math.min(to.getTime(), addDays(today(), -1).getTime()));
-  for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Amount > 0)) {
+  for (const r of (d.Recurring || []).filter(r => r.Active !== false && (r.Amount > 0 || Number.isNaN(r.Amount)))) {
     const last = r.EndDate ? parseDate(r.EndDate) : null;
     let next = Calc.nextPayment(r, from), guard = 0;
     while (next && next <= until && (!last || next <= last) && guard++ < 62) {
@@ -207,9 +203,7 @@ export const Calendar = {
     if (!shown) shown = start; if (shown < first) shown = first;
     if (!dayTouched && selectedDay === null && shown.getFullYear() === start.getFullYear() && shown.getMonth() === start.getMonth()) selectedDay = today().getDate();
     const end = addDays(addMonths(start, range), -1);
-    const all = events(d, today(), end);
-    const sums = t => all.filter(e => e.type === t).reduce((s, e) => s + e.amount, 0);
-    const inSum = sums("in"), outSum = sums("out"), saveSum = sums("save");
+    const fc = forecast(d, end), all = fc.list, inSum = fc.income, outSum = fc.scheduled, saveSum = fc.savings;
 
     // ---------- Month calendar ----------
     const mEnd = addDays(addMonths(shown, 1), -1);
@@ -227,7 +221,7 @@ export const Calendar = {
       const isToday = date.getTime() === today().getTime();
       const net = ev.reduce((s, e) => s + (e.type === "in" ? e.amount : -e.amount), 0), money = ev.some(e => e.type !== "info");
       cells += `<button class="cal-cell${isToday ? " today" : ""}${date < today() ? " past" : ""}${ev.length ? " has" : ""}${selectedDay === day ? " sel" : ""}" data-day="${day}">
-        <span class="cal-day">${day}</span>${ev.slice(0, 2).map(e => `<span class="cal-chip ${e.type}" title="${esc(e.name)}: ${esc(pln(e.amount))}"><b>${esc(e.name)}</b>${e.type === "info" ? "" : `<i>${e.type === "in" ? "+" : "−"}${esc(short(e.amount))}</i>`}</span>`).join("")}${ev.length > 2 ? `<span class="cal-more">+${ev.length - 2}</span>` : ""}
+        <span class="cal-day">${day}</span>${ev.slice(0, 2).map(e => `<span class="cal-chip ${e.type}" title="${esc(e.name)}: ${esc(e.type === "info" ? e.note : pln(e.amount))}"><b>${esc(e.name)}</b>${e.type === "info" ? "" : `<i>${e.type === "in" ? "+" : "−"}${esc(short(e.amount))}</i>`}</span>`).join("")}${ev.length > 2 ? `<span class="cal-more">+${ev.length - 2}</span>` : ""}
         </button>`;
     }
     const dayList = selectedDay ? monthEvents.filter(e => e.date.getDate() === selectedDay) : [];
@@ -241,7 +235,6 @@ export const Calendar = {
       const ev = pastEvents(d, ms, addDays(addMonths(ms, 1), -1)).sort((a, b) => a.date - b.date);
       pastMonths.push({ ms, ev, ...sumUp(ev) });
     }
-    let running = 0;
     const months = [];
     for (let i = 0; i < range; i++) {
       const ms = addMonths(start, i), me = addDays(addMonths(ms, 1), -1);
@@ -250,8 +243,8 @@ export const Calendar = {
       const inn = ev.filter(e => e.type === "in").reduce((s, e) => s + e.amount, 0);
       const out = ev.filter(e => e.type === "out").reduce((s, e) => s + e.amount, 0);
       const sav = ev.filter(e => e.type === "save").reduce((s, e) => s + e.amount, 0);
-      running += inn - out - sav;
-      months.push({ ms, ev, inn, out, sav, running });
+      const est = fc.estimateFor(ms, me);   // usual spending from today on (null: not enough records)
+      months.push({ ms, ev, inn, out, sav, est });
     }
 
     const r = editId ? d.Recurring.find(x => x.Id === editId) : null;
@@ -262,18 +255,19 @@ export const Calendar = {
     const evRow = e => `<div class="item"><span class="cal-dot ${e.type}"></span><div><b>${esc(e.name)}</b><span class="hint">${fmtDate(e.date)} · ${esc(e.note)}${e.past ? "" : " · " + esc(T("scheduled"))}</span></div>
       ${e.type === "info" ? "" : `<b class="${e.type === "in" ? "good" : e.type === "save" ? "primary" : "bad"}">${e.type === "in" ? "+" : "−"}${pln(e.amount)}</b>`}${e.info ? infoBtn(...e.info) : ""}</div>`;
 
-    const netCf = inSum - outSum - saveSum;
+    // MC-RELEASE-01 (FR-20): the forecast names its parts; a net figure only when the usual spending is known
+    const u = fc.usual, netCf = fc.net, signed = v => v === null || !Number.isFinite(v) ? "–" : (v >= 0 ? "+" : "−") + pln(Math.abs(v)), cls = v => v === null || !Number.isFinite(v) ? "" : v < 0 ? "bad" : "good";
+    const usualText = u.available ? T("Usual spending is an estimate: {0} per month, the average of your records from {1} to {2} without payments that are already scheduled. Only the days still to come are counted.", pln(u.perMonth), fmtDate(u.from), fmtDate(u.to))
+      : u.unknown ? T("Incomplete forecast: some amounts could not be read, so your usual spending is not known. Only scheduled payments are shown.")
+      : T("Incomplete forecast: there are not enough recorded expenses to estimate your usual spending (one complete month is needed). Only scheduled payments are shown: groceries and other everyday costs are NOT included, so this is not what will be left.");
+    const fcNote = `<p class="hint cal-fcnote${u.available ? "" : " warn"}" data-forecast="${u.available ? "full" : "scheduled-only"}" role="note">${u.available ? "ℹ️" : "⚠"} ${esc(usualText)}</p>`;
+    const netLabel = u.available ? T("Estimated Net Cashflow") : T("Scheduled Balance (incomplete)"), netVal = u.available ? netCf : fc.scheduledBalance;
     const calHead = pageHead({ icon: "cal", title: T("Financial Calendar"), sub: T("View upcoming income, expenses, subscriptions and cashflow forecasts in one place."),
-      kpis: [{ l: T("Upcoming Income"), v: pln(inSum), icon: "up", cls: "in" }, { l: T("Upcoming Expenses"), v: pln(outSum), icon: "down", cls: "out" }, { l: T("Scheduled Savings Transfers"), v: pln(saveSum), icon: "pig", cls: "blue" }, { l: T("Expected Net Cashflow"), v: (netCf >= 0 ? "+" : "−") + pln(Math.abs(netCf)), icon: "bars", cls: "left", hi: true, vcls: netCf < 0 ? "bad" : "" }], btn: `<button class="btn main rp-gen" data-action="sched">＋ ${esc(T("Schedule Financial Event"))}</button>` });
-    const calBand = band(T("Cashflow Projection"), "trend", [{ l: T("Upcoming Income"), v: pln(inSum) }, { l: T("Upcoming Expenses"), v: pln(outSum) }, { l: T("Planned Savings"), v: pln(saveSum) }, { l: T("Expected Surplus"), v: pln(netCf), big: true, cls: netCf < 0 ? "bad" : "good" }], "rp-trend2");
-    const forecastCard = card(heading((range === 1 ? T("Forecast for the coming month") : T("Forecast for the next {0} months", range)), "📅") +
-        `<div class="chips">${RANGES.map(n => `<button class="chip${n === range ? " on" : ""}" data-range="${n}">${esc(monthsLabel(n))}</button>`).join("")}</div>` +
-        row(T("Expected inflows"), `<span class="good">+${pln(inSum)}</span>`) + row(T("Expected outflows"), `<span class="bad">−${pln(outSum)}</span>`) +
-        row(T("Transfers to savings"), `<span class="primary">${pln(saveSum)}</span>`) + row(T("Expected balance"), pln(inSum - outSum - saveSum), "big" + (inSum - outSum - saveSum < 0 ? " bad" : " good")) +
-        hint(T("From today to {0}. Includes your income sources, recurring payments and loan instalments.", fmtDate(end))));
+      kpis: [{ l: T("Upcoming Income"), v: pln(inSum), icon: "up", cls: "in" }, { l: T("Scheduled Expenses"), v: pln(outSum), icon: "down", cls: "out" }, { l: T("Estimated Usual Spending"), v: u.available ? pln(fc.ordinary) : "–", icon: "pig", cls: "blue" }, { l: netLabel, v: signed(netVal), icon: "bars", cls: "left", hi: true, vcls: cls(netVal) === "bad" ? "bad" : "" }], btn: `<button class="btn main rp-gen" data-action="sched">＋ ${esc(T("Schedule Financial Event"))}</button>` });
+    const calBand = band(T("Cashflow Projection"), "trend", [{ l: T("Upcoming Income"), v: pln(inSum) }, { l: T("Scheduled Expenses"), v: pln(outSum) }, { l: T("Estimated Usual Spending"), v: u.available ? pln(fc.ordinary) : "–" }, { l: T("Planned Savings"), v: pln(saveSum) }, { l: netLabel, v: signed(netVal), big: true, cls: cls(netVal) }], "rp-trend2");
     const calCard = card(`<div class="nw-ch cal-title"><span class="rp-si i-cal">${si(IC.calx, 24)}</span><h3>${esc(T("Financial Calendar"))}</h3></div><div class="cal-head"><button class="icon-btn" data-month="-1"${shown <= first ? ` disabled title="${esc(T("This is the first month of your data."))}"` : ""}>◀</button><h3>${esc(monthName(shown))}</h3>${shown.getTime() !== start.getTime() ? `<button class="chip" data-month="now">${esc(T("Today"))}</button>` : ""}<button class="icon-btn" data-month="1">▶</button></div>
         <div class="cal-grid">${dayNames.map(n => `<div class="cal-dow">${esc(n)}</div>`).join("")}${cells}</div>
-        <div class="cal-legend"><span><i class="cal-dot in"></i>${esc(T("Inflows"))}</span><span><i class="cal-dot out"></i>${esc(T("Outflows"))}</span><span><i class="cal-dot save"></i>${esc(T("Savings"))}</span><span><i class="cal-dot info"></i>${esc(T("Promotion ends"))}</span></div>` );
+        <div class="cal-legend"><span><i class="cal-dot in"></i>${esc(T("Inflows"))}</span><span><i class="cal-dot out"></i>${esc(T("Outflows"))}</span><span><i class="cal-dot save"></i>${esc(T("Savings"))}</span><span><i class="cal-dot info"></i>${esc(T("Promotion or term ends"))}</span></div>` );
     const regCard = card(heading(T("Regular payments")) + (deps.length ? `<h3 class="sub-h">🔁 ${esc(T("Standing orders to savings"))}</h3><div class="list">${deps.map(h => `
         <div class="item clickable" data-go="portfolio"><span class="cal-dot save"></span><div><b>${esc(h.Name)}</b>
         <span class="hint">${esc(freqLabel(h.DepositFrequency || "Monthly"))} · ${esc(T("Transfer to savings"))}${h.DepositFrom ? " · " + esc(T("from {0}", h.DepositFrom)) : ""} · ${esc(T("next {0}", fmtDate(Calc.nextPayment({ Date: h.DepositDate, Frequency: h.DepositFrequency || "Monthly" }, today()) || h.DepositDate)))}</span></div>
@@ -285,7 +279,7 @@ export const Calendar = {
         <span class="hint">${esc(freqLabel(e.Repeat))} · ${esc(T(e.Category))} · ${esc(T("next {0}", fmtDate(Calc.nextPayment({ Date: e.Date, Frequency: e.Repeat }, new Date(Math.max(today().getTime(), addDays(parseDate(e.Date), 1).getTime()))) || e.Date)))}</span></div>
         <b>${pln(e.Amount)}</b><label class="switch" title="${esc(T("Repeats"))}"><input type="checkbox" data-rep-exp="${e.Id}" checked><span></span></label></div>`)}<hr>` : hint(T("Tip: mark an expense with 🔁 in the Outflows tab to include it here every month."))) + (d.Recurring.length ? `${catGroups("own", d.Recurring, x => x.Kind === "saving" ? "Transfer to savings" : x.Category, x => x.Active === false || ended(x) ? 0 : x.Amount, x => x.Frequency, x => `
         <div class="item clickable${x.Active === false || ended(x) ? " off" : ""}" data-edit-rec="${x.Id}"><span class="cal-dot ${x.Kind === "saving" ? "save" : "out"}"></span><div><b class="rec-desc" title="${esc(x.Name)}">${esc(x.Name)}</b>
-        <span class="hint">${esc(freqLabel(x.Frequency))} · ${esc(x.Kind === "saving" ? T("Transfer to savings") : T(x.Category))} · ${esc(x.Active === false ? T("switched off") : ended(x) ? T("ended {0}", fmtDate(x.EndDate)) : T("next {0}", fmtDate(Calc.nextPayment(x, today()) || x.Date)) + (x.EndDate ? " · " + T("last {0}", fmtDate(x.EndDate)) : ""))}</span></div>
+        <span class="hint">${esc(freqLabel(x.Frequency))} · ${esc(x.Kind === "saving" ? T("Transfer to savings") : T(x.Category))} · ${esc(x.Active === false ? T("switched off") : ended(x) ? T("ended {0}", fmtDate(x.EndDate)) : T("next {0}", fmtDate(Calc.nextPayment(x, today()) || x.Date)) + (x.StartDate && parseDate(x.StartDate) > today() ? " · " + T("starts {0}", fmtDate(x.StartDate)) : "") + (x.EndDate ? " · " + T("last {0}", fmtDate(x.EndDate)) : ""))}</span></div>
         <b>${pln(x.Amount)}</b><label class="switch" title="${esc(T("Active (included in totals)"))}"><input type="checkbox" data-active-rec="${x.Id}"${x.Active !== false ? " checked" : ""}><span></span></label>
         <button class="icon-btn danger" data-del-rec="${x.Id}">🗑</button></div>`)}` + hint(T("Use the switch to stop counting a payment without deleting it.")) : (reps.length || deps.length ? "" : hint(T("No regular payments yet. Add your rent, bills and subscriptions above.")))) +
         (sugg.length ? `<hr><h3>💡 ${esc(T("Suggestions from your expenses"))}</h3>${hint(T("These recur every month. Add them with one click."))}<div class="list">${sugg.map((x, i) => `
@@ -296,23 +290,25 @@ export const Calendar = {
         ${field(T("Name"), textInput("name", f.Name, T("e.g. {0}", "Netflix, czynsz, PZU")))}
         <div class="two">${field(T("Type"), select("kind", KINDS.map(k => [k[0], T(k[1])]), f.Kind))}${field(T("Amount (zł)"), numInput("amount", plain(f.Amount)))}</div>
         <div class="two">${field(T("Category"), select("category", [...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], f.Category))}${field(T("How often"), select("frequency", FREQUENCIES.map(x => [x[0], T(x[0])]), f.Frequency))}</div>
-        <div class="two">${field(T("Date of a payment (past or upcoming)"), dateInput("date", inputDate(parseDate(f.Date))))}
+        ${field(T("Date of a payment (past or upcoming)"), dateInput("date", inputDate(parseDate(f.Date))))}
+        <div class="two">${field(T("First payment (optional)"), `<input type="date" name="start" value="${f.StartDate ? inputDate(parseDate(f.StartDate)) : ""}">`)}
         ${field(T("Final payment (optional)"), `<input type="date" name="end" value="${f.EndDate ? inputDate(parseDate(f.EndDate)) : ""}">`)}</div>
+        ${hint(T("New payment that has not started yet? Enter the first payment: nothing is counted before it. Without it, the payment is also counted in earlier months."))}
         ${hint(T("For payments that end, such as a contract: enter the final payment date and it stops counting after that. You can also switch a payment off in the list below."))}
         <div class="buttons">${button(r ? T("Save changes") : T("Add"), "save-rec", "main")}${r ? button(T("Cancel"), "cancel-rec") : ""}</div></form>`);
     const monthsCard = card(`<div class="nw-ch"><span class="rp-si i-table">${si(IC.table, 24)}</span><h3>${esc(T("Month by month"))}</h3></div>` + `<div class="chips past-chips"><button class="chip${allPast ? "" : " on"}" data-past="0">🔁 ${esc(T("Recurring only"))}</button><button class="chip${allPast ? " on" : ""}" data-past="1">${esc(T("All transactions"))}</button></div>` +
         hint(allPast ? T("Past months show every transaction from your entries and bank imports.") : T("Past months show recurring items only: expenses marked 🔁, salary, recurring income and transfers to savings. Mark an expense with 🔁 in the Outflows tab to include it.")) + pastMonths.map(m => `<details class="cal-month past" data-m="${mkey(m.ms)}"${folded.get(mkey(m.ms)) ? " open" : ""}><summary class="cal-month-head"><span class="m-name"><b>${esc(monthName(m.ms))}</b> <small class="hint">· ${esc(T("actual"))}</small></span>
         <span><span class="good">+${pln(m.inn)}</span> · <span class="bad">−${pln(m.out)}</span>${m.sav ? ` · <span class="primary">${pln(m.sav)}</span>` : ""} · <b class="${m.inn - m.out - m.sav >= 0 ? "good" : "bad"}">${pln(m.inn - m.out - m.sav)}</b></span></summary>
-        <div class="list">${m.ev.map(evRow).join("") || hint(T("Nothing in this month."))}</div></details>`).join("") + months.map(m => `<details class="cal-month" data-m="${mkey(m.ms)}"${folded.get(mkey(m.ms)) ? " open" : ""}><summary class="cal-month-head"><span class="m-name"><b>${esc(monthName(m.ms))}</b></span>
-        <span><span class="good">+${pln(m.inn)}</span> · <span class="bad">−${pln(m.out)}</span>${m.sav ? ` · <span class="primary">${pln(m.sav)}</span>` : ""} · <b class="${m.inn - m.out - m.sav >= 0 ? "good" : "bad"}">${pln(m.inn - m.out - m.sav)}</b></span></summary>
+        <div class="list">${m.ev.map(evRow).join("") || hint(T("Nothing in this month."))}</div></details>`).join("") + months.map(m => `<details class="cal-month" data-m="${mkey(m.ms)}"${folded.get(mkey(m.ms)) ? " open" : ""}><summary class="cal-month-head"><span class="m-name"><b>${esc(monthName(m.ms))}</b> <small class="hint">· ${esc(T("scheduled"))}</small></span>
+        <span><span class="good">+${pln(m.inn)}</span> · <span class="bad">−${pln(m.out)}</span>${m.sav ? ` · <span class="primary">${pln(m.sav)}</span>` : ""}${m.est !== null ? ` · <span class="hint">${esc(T("usual spending"))} ≈ −${pln(m.est)}</span>` : ""} · <b class="${m.inn - m.out - m.sav - (m.est || 0) >= 0 ? "good" : "bad"}">${pln(m.inn - m.out - m.sav - (m.est || 0))}</b></span></summary>
         <div class="list">${m.ev.map(evRow).join("") || hint(T("No payments scheduled for this period."))}</div></details>`).join("") +
         hint(T("Click a month to see its payments.")) +
-        row(T("Balance after {0}", monthsLabel(range)), pln(running), "big" + (running < 0 ? " bad" : " good")), "wide");
+        row(u.available ? T("Estimated change from today until {0}", fmtDate(end)) : T("Scheduled payments only, until {0}", fmtDate(end)), signed(netVal), "big " + cls(netVal)) + fcNote, "wide");
     const evCard = `<div class="nw-card cal-ev"><div class="nw-ch"><span class="rp-si">${si(IC.calx, 24)}</span><h3>${esc(T("Event Details"))}</h3></div>${selectedDay ? `<h3 class="cal-evd">${esc(fmtDate(new Date(shown.getFullYear(), shown.getMonth(), selectedDay)))}</h3>` + (dayList.length ? `<div class="list">${dayList.map(evRow).join("")}</div>` : hint(T("Nothing on this day."))) : hint(T("Click a day to see its payments."))}${hint(T("Before today: actual transactions (your entries and bank imports). From today: scheduled payments."))}</div>`;
-    const trendMonths = months.map(m => ({ month: monthName(m.ms), income: m.inn, expenses: m.out }));
-    const chartCard = `<div class="nw-card cal-chart"><div class="nw-ch"><span class="rp-si">${si(IC.trend, 22)}</span><h3>${esc(T("Cashflow Forecast"))}</h3><span class="rp-leg"><i style="background:#22E39A"></i>${esc(T("Income"))} <i style="background:#FF4D5E"></i>${esc(T("Expenses"))} <i style="background:#3B9BFF"></i>${esc(T("Net Cashflow"))}</span></div>
+    const trendMonths = months.map(m => ({ month: monthName(m.ms), income: m.inn, expenses: m.out + (m.est || 0) }));
+    const chartCard = `<div class="nw-card cal-chart"><div class="nw-ch"><span class="rp-si">${si(IC.trend, 22)}</span><h3>${esc(T("Cashflow Forecast"))}</h3><span class="rp-leg"><i style="background:#22E39A"></i>${esc(T("Income"))} <i style="background:#FF4D5E"></i>${esc(u.available ? T("Expenses incl. estimate") : T("Scheduled Expenses"))} <i style="background:#3B9BFF"></i>${esc(T("Net Cashflow"))}</span></div>
       <div class="chips">${RANGES.map(n => `<button class="chip${n === range ? " on" : ""}" data-range="${n}">${esc(monthsLabel(n))}</button>`).join("")}</div>
-      <div class="cal-chart-body">${trendMonths.length ? ovTrend(trendMonths, ["#22E39A", "#FF4D5E", "#3B9BFF"]) : ""}<div class="cal-chart-side"><div class="cs-in"><small>${esc(T("Expected Income"))}</small><b class="good">${esc(pln(inSum))}</b></div><div class="cs-out"><small>${esc(T("Expected Expenses"))}</small><b>${esc(pln(outSum + saveSum))}</b></div><div class="cs-net"><small>${esc(T("Net Cashflow"))}</small><b class="${netCf < 0 ? "bad" : "good"}">${esc((netCf >= 0 ? "+" : "−") + pln(Math.abs(netCf)))}</b></div></div></div></div>`;
+      <div class="cal-chart-body">${trendMonths.length ? ovTrend(trendMonths, ["#22E39A", "#FF4D5E", "#3B9BFF"]) : ""}<div class="cal-chart-side"><div class="cs-in"><small>${esc(T("Expected Income"))}</small><b class="good">${esc(pln(inSum))}</b></div><div class="cs-out"><small>${esc(T("Scheduled Expenses"))}</small><b>${esc(pln(outSum))}</b></div><div class="cs-out cs-est"><small>${esc(T("Estimated Usual Spending"))}</small><b>${esc(u.available ? pln(fc.ordinary) : "–")}</b></div><div class="cs-out cs-sav"><small>${esc(T("Transfers to savings"))}</small><b>${esc(pln(saveSum))}</b></div><div class="cs-net"><small>${esc(netLabel)}</small><b class="${cls(netVal)}">${esc(signed(netVal))}</b></div></div></div>${fcNote}</div>`;
     const stripCard = h => h.slice(h.indexOf(">") + 1, h.lastIndexOf("</section>"));
     const suggMark = `<hr><h3>💡 ${esc(T("Suggestions from your expenses"))}</h3>`;
     let regInner = stripCard(regCard).replace(heading(T("Regular payments")), "");
@@ -341,7 +337,8 @@ export const Calendar = {
       const v = values(fm), amt = num(v.amount);
       if (!v.name.trim() || !(amt > 0)) { toast(T("Please enter a name and an amount."), "bad"); return; }
       const item = { Name: v.name.trim(), Kind: v.kind, Category: v.kind === "saving" ? "" : v.category, Amount: amt, Frequency: v.frequency, Date: isoDate(parseDate(v.date)),
-        EndDate: v.end ? isoDate(parseDate(v.end)) : null, Active: r ? r.Active !== false : true };
+        StartDate: v.start ? isoDate(parseDate(v.start)) : null, EndDate: v.end ? isoDate(parseDate(v.end)) : null, Active: r ? r.Active !== false : true };
+      const wrong = paymentDatesProblem(item); if (wrong) { toast(wrong, "bad"); return; }
       if (r) Object.assign(r, item); else d.Recurring.push({ Id: uuid(), ...item });
       editId = null; save(); toast(T("Saved.")); App.refresh();
     };
@@ -369,6 +366,17 @@ export const Calendar = {
   },
 };
 
+/** MC-RELEASE-01 (FR-09): why the dates of a regular payment cannot be right, or null. */
+export function paymentDatesProblem(x) {
+  if (!validDate(x.Date)) return T("Please enter a valid payment date.");
+  if ((x.StartDate && !validDate(x.StartDate)) || (x.EndDate && !validDate(x.EndDate))) return T("Please enter a valid payment date.");
+  if (x.StartDate && x.EndDate && parseDate(x.EndDate) < parseDate(x.StartDate)) return T("The final payment is before the first payment. Please check the dates.");
+  if (x.StartDate || x.EndDate) {
+    const first = x.StartDate ? Calc.nextPayment(x, parseDate(x.StartDate)) : null;
+    if (x.StartDate && (!first || (x.EndDate && first > parseDate(x.EndDate)))) return T("With these dates there is no payment at all. Please check the first, final and regular payment dates.");
+  }
+  return null;
+}
 const monthsLabel = n => monthsCount(n);
 const ended = x => x.EndDate && parseDate(x.EndDate) < today();
-function short(v) { return v >= 1000 ? (Math.round(v / 100) / 10).toString().replace(".", ",") + "k" : String(Math.round(v)); }
+function short(v) { return !Number.isFinite(v) ? "–" : v >= 1000 ? (Math.round(v / 100) / 10).toString().replace(".", ",") + "k" : String(Math.round(v)); }

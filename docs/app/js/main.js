@@ -685,6 +685,10 @@ Object.assign(App, {
   rebuild: buildShell,
   applyTheme,
   openProfile, openOptions, openHelp, openExport, openImport, openDelete, openOptimize, openBankImport, install, openGuide,
+  // MC-RELEASE-01: the pages' own dialogs, for buttons on other pages
+  addIncome() { App.go("income"); document.querySelector('#page [data-action="inc-add"]')?.click(); },
+  addExpense() { App.go("expenses"); document.querySelector('#page [data-action="ex-add"]')?.click(); },
+  openAmountFix,
   saveProfile: saveProfileFile,
   tabList: () => tabs().map(t => ({ route: t.route, title: T(t.title) })),
   moveTab, resetTabs: () => { delete State.data.Settings.TabOrder; save(); buildShell(); },

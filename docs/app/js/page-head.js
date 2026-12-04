@@ -43,7 +43,7 @@ export const IC = {
 const KGO = { "Income per Month": "income", "Spending per Month": "expenses", "Remaining Money": "budget", "Savings Rate": "portfolio",
   "Next Payment": "calendar", "Income Growth Potential": "#opt", "Potential Savings": "#opt", "Savings Opportunity": "#opt", "Potential Monthly Savings": "#opt", "Spending 20% less there saves": "#opt",
   "Emergency Fund Balance": "portfolio", "Months Covered": "expenses", "Annual Interest Projection": "savings", "Savings Health Score": "#opt", "Potential Extra Profit": "#opt", "Additional Profit": "#opt",
-  "Monthly Payments": "calendar", "Spent This Month": "expenses", "Planned Savings": "portfolio", "Upcoming Income": "income", "Upcoming Expenses": "expenses", "Scheduled Savings Transfers": "portfolio",
+  "Monthly Payments": "calendar", "Spent This Month": "expenses", "Planned Savings": "portfolio", "Upcoming Income": "income", "Scheduled Expenses": "expenses", "Estimated Usual Spending": "expenses", "Scheduled Savings Transfers": "portfolio",
   "Monthly Income": "reports", "Income Stability": "calendar", "Total Savings": "savings", "Net Growth": "reports", "Average Yield": "portfolio", "Compared Banks": "portfolio", "Total Debt Remaining": "reports", "Debt-Free Date": "calendar", "Monthly Budget": "expenses", "Remaining Budget": "expenses", "Expected Net Cashflow": "reports", "Total Income": "income", "Total Expenses": "expenses", "Net Balance": "overview", "Debt Score": "#opt", "Budget Health Score": "#opt", "Best Offer Return": "#opt", "Best Current Offer": "#opt" };
 let rev = null, revLang = "";
 export function goAttr(label, here = "") {

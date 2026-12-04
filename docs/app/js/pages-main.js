@@ -345,15 +345,16 @@ export function basisText(d) {
   const c = Calc.coverage(d);
   if (!c.months.length) return "";
   const from = fmtDate(c.from), to = fmtDate(c.to);
-  if (c.short) return T("Based on {0} days of data ({1} – {2}). Amounts per month are an estimate – import or enter at least one whole month for reliable numbers.", c.days, from, to);
-  if (c.partial) return T("Based on {0} days of data ({1} – {2}), converted to amounts per month.", c.days, from, to);
-  return c.months.length === 1 ? T("Based on one whole month: {0} – {1}.", from, to)
-    : T("Average per month of {0} whole months: {1} – {2}.", c.months.length, from, to);
+  if (c.basis === "recorded") return T("What you recorded so far: {0} days ({1} – {2}). This is not a monthly average yet.", c.days, from, to);   // FR-01: nothing is projected from a few days
+  if (c.basis === "estimate") return T("Estimate from {0} days of data ({1} – {2}). Enter or import one whole month for reliable numbers.", c.days, from, to);
+  const base = c.months.length === 1 ? T("Based on one whole month: {0} – {1}.", from, to) : T("Average per month of {0} whole months: {1} – {2}.", c.months.length, from, to);
+  return base + (c.gaps.length ? " " + T("Months without any entry are left out: {0}.", c.gaps.map(m => monthName(m)).join(", ")) : "");
 }
-/** A short orange warning when the data covers less than 3 weeks. */
+/** A short orange warning while there is no complete month with entries. */
 export function shortDataWarning(d) {
   const c = Calc.coverage(d);
-  return c.months.length && c.short ? `<p class="hint warn">⚠ ${esc(T("Only {0} days of data – the amounts per month are a rough estimate.", c.days))}</p>` : "";
+  return !c.months.length || c.basis === "whole" ? "" : `<p class="hint warn">⚠ ${esc(c.basis === "estimate" ? T("Only {0} days of data – the amounts per month are a rough estimate.", c.days)
+    : T("Only {0} days of data – you see what you recorded so far, not a monthly average.", c.days))}</p>`;
 }
 const fmtNum = v => Number.isFinite(v) ? (Math.round(v * 10) / 10).toString().replace(".", ",") : "–";   // Rev2 (L-12): an unknown number is "–"
 const fmtMonthKey = k => monthName(new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1));

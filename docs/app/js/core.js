@@ -1247,24 +1247,36 @@ export const RECEIVED = { income: "income", salary: "salary", none: "none" };
 export function isRecurringPayment(e, r, n) {
   if (Math.abs(parseDate(e.Date) - n) > 5 * 86400000) return false;
   const diff = Math.abs(e.Amount - r.Amount);
-  if (diff > r.Amount * 0.05) return false;
+  if (!(diff <= r.Amount * 0.05)) return false;        // MC-RELEASE-01 (FR-03): an unknown amount (NaN) matches nothing
   if (e.Category === (r.Category || OTHER) || diff < 0.005) return true;
   const word = matchKey(r.Name).split(" ").find(w => w.length >= 3);
   return !!word && matchKey(e.Description).includes(word);
 }
+// MC-RELEASE-01 (FR-01): when the records of a profile begin. Carried (in memory only) by data limited to a period, so that a chosen month is not
+// mistaken for the month in which recording started.
+const SINCE = Symbol("recorded since");
+const DAY = 86400000, MONTH_DAYS = 365.25 / 12;
+const daysFrom = (a, b) => Math.round((b - a) / DAY);
+/** How a monthly amount is estimated when no calendar month is complete yet (Calc.coverage): from this many days on … */
+export const ESTIMATE_MIN_DAYS = 7;
+/** … and only for categories with entries on at least this many different days; everything else counts once, as recorded. */
+export const ESTIMATE_MIN_ENTRIES = 3;
 export const Calc = {
   /** How many of the latest months with outflows count as "your data" (3 normally; the Overview period picker changes it for one render). */
   maxMonths: 3,
   /** Overview period: "all", "n2", "n3", "n6" (latest months) or "m:<year*12+month>" (one month). Returns the data limited to it. */
   scope(d, period) {
-    const months = this.groupMonths(this.countedExpenses(d));
+    const months = this.groupMonths(this.countedExpenses(d)), since = this.recordedSince(d);
     let from = null, to = null, n = 3, label = "";
+    // MC-RELEASE-01 (FR-01): "the last n months" are complete months; the running month is used only when there is no complete one yet
+    const whole = months.filter(m => this.isWholeMonth(m.start, since)), last = k => (whole.length ? whole : months).slice(0, k);
+    const limit = k => { const m = last(k); if (m.length) from = m[m.length - 1].start; if (whole.length) to = monthStart(today()); label = T("Last {0} months", k); };
     if (period === "all") { n = 999; label = T("All data"); }
-    else if (/^n\d+$/.test(period)) { n = +period.slice(1); const m = months.slice(0, n); if (m.length) from = m[m.length - 1].start; label = T("Last {0} months", n); }
+    else if (/^n\d+$/.test(period)) { n = +period.slice(1); limit(n); }
     else if (period.startsWith("m:")) { const m = months.find(x => x.key === +period.slice(2)); n = 1; if (m) { from = m.start; to = addMonths(m.start, 1); label = monthName(m.start); } }
-    else { const m = months.slice(0, 3); if (m.length) from = m[m.length - 1].start; label = T("Last {0} months", 3); }
+    else limit(3);
     const inR = x => { const t = parseDate(x.Date); return (!from || t >= from) && (!to || t < to); };
-    return { data: from || to ? { ...d, Expenses: d.Expenses.filter(inR), Received: d.Received.filter(inR), Transfers: d.Transfers.filter(inR) } : d, n, label, months };
+    return { data: from || to ? { ...d, [SINCE]: since, Expenses: d.Expenses.filter(inR), Received: d.Received.filter(inR), Transfers: d.Transfers.filter(inR) } : d, n, label, months };
   },
   emergency(s) {
     // MC-TECH-01 Rev2 (L-12): "?? 0", not "|| 0": an unknown (NaN) setting keeps the result unknown instead of counting as 0
@@ -1282,38 +1294,49 @@ export const Calc = {
     }
     return [...map.values()].sort((a, b) => b.key - a.key);
   },
-  /** Which days your data really covers: the last 1–3 months with expenses, and for each month the days from the
-   *  first to the last entry (a whole month when it starts and ends near the month's edges). "units" is the number
-   *  of months this is worth – e.g. one week of October ≈ 0,23 – used to turn totals into "per month". */
+  /** The day of the oldest expense, money received or transfer: from here on the profile is being recorded. */
+  recordedSince(d) { return d[SINCE] || ChartData.firstDate(d); },
+  /** A calendar month is complete when it is over and recording had begun by its 5th day. That the last entry is on the 20th says nothing: most
+   *  months have no entry on their last days. */
+  isWholeMonth(start, since) { return start < monthStart(today()) && !!since && daysFrom(start, since) <= 4; },
+  /** MC-RELEASE-01 (FR-01): what the amounts "per month" are based on. One rule for every page:
+   *  1. "whole": the latest complete calendar months with outflows (up to maxMonths). Average = their total / their number. The running month and a first
+   *     month that began part-way are left out. A month without any outflow is not counted as 0: it is left out and named in "gaps".
+   *  2. No complete month yet – "recorded" (fewer than ESTIMATE_MIN_DAYS days): the amounts as entered, nothing is projected;
+   *     "estimate": categories with entries on at least ESTIMATE_MIN_ENTRIES days are converted to a month by the days covered, everything else
+   *     (a rent, an insurance, any payment marked 🔁 that comes once a month or less) counts once.
+   *  weight(e) turns one entry into its part of the amount per month. */
   coverage(d) {
-    const months = this.groupMonths(this.countedExpenses(d)).slice(0, this.maxMonths);
-    if (!months.length) return { months: [], units: 0, days: 0, partial: false, from: null, to: null };
-    const all = [...d.Expenses, ...d.Received, ...d.Transfers].map(x => parseDate(x.Date)).filter(x => x && !isNaN(x));
-    let units = 0, days = 0, partial = false, from = null, to = null;
-    for (const m of months) {
-      const start = m.start, monthEnd = addDays(addMonths(start, 1), -1), end = monthEnd < today() ? monthEnd : today();
-      let inM = all.filter(t => t >= start && t <= end);
-      // Only entries dated later this month (planned): use their own dates, so nothing turns into "NaN"
-      if (!inM.length) inM = m.items.map(x => parseDate(x.Date));
-      let a = new Date(Math.min(...inM)), b = new Date(Math.max(...inM));
-      if (b > end) b = new Date(Math.max(end, a));
-      if ((a - start) / 86400000 <= 4) a = start;          // starts near the 1st: from the 1st
-      if ((end - b) / 86400000 <= 4) b = end;              // ends near the month end (or today): until then
-      const span = Math.round((b - a) / 86400000) + 1, len = Math.round((monthEnd - start) / 86400000) + 1;
-      if (span < len - 0.5) partial = true;
-      units += span / len; days += span;
-      from = !from || a < from ? a : from; to = !to || b > to ? b : to;
+    const thisMonth = monthStart(today()), since = this.recordedSince(d);
+    let all = this.groupMonths(this.countedExpenses(d));
+    const none = { months: [], units: 0, days: 0, partial: false, short: false, basis: "", from: null, to: null, gaps: [], weight: () => 0 };
+    if (!all.length) return none;
+    const known = all.filter(m => m.start <= thisMonth); if (known.length) all = known;      // only dated in the future: used as entered
+    const whole = all.filter(m => this.isWholeMonth(m.start, since)).slice(0, this.maxMonths);
+    if (whole.length) {
+      const n = whole.length, from = whole[n - 1].start, to = addDays(addMonths(whole[0].start, 1), -1), have = new Set(whole.map(m => m.key)), gaps = [];
+      for (let m = from; m < whole[0].start; m = addMonths(m, 1)) if (!have.has(m.getFullYear() * 12 + m.getMonth())) gaps.push(m);
+      const days = whole.reduce((s, m) => s + daysFrom(m.start, addMonths(m.start, 1)), 0);
+      return { months: whole, units: n, days, partial: false, short: false, basis: "whole", from, to, gaps, weight: () => 1 / n };
     }
-    return { months, units: Math.max(units, 1 / 31), days, partial, short: days < 21, from, to };
+    const months = all.slice(0, this.maxMonths), first = months[months.length - 1].start, lastEnd = addDays(addMonths(months[0].start, 1), -1);
+    const from = since && daysFrom(first, since) > 4 ? since : first, to = lastEnd < today() ? lastEnd : today() < from ? from : today();
+    const days = daysFrom(from, to) + 1, factor = MONTH_DAYS / days, items = months.flatMap(m => m.items);
+    const seen = new Map(); for (const e of items) { if (!seen.has(e.Category)) seen.set(e.Category, new Set()); seen.get(e.Category).add(+parseDate(e.Date)); }
+    const rare = new Set(d.Expenses.filter(e => e.Repeat && this.perMonth(e.Repeat) <= 1).map(seriesKey));
+    const often = e => (seen.get(e.Category)?.size || 0) >= ESTIMATE_MIN_ENTRIES && !rare.has(seriesKey(e));
+    const estimate = days >= ESTIMATE_MIN_DAYS;
+    return { months, units: days / MONTH_DAYS, days, partial: true, short: days < 21, basis: estimate ? "estimate" : "recorded", from, to, gaps: [],
+      weight: e => !estimate ? (first > thisMonth ? 1 / months.length : 1) : factor <= 1 || often(e) ? factor : 1 };
   },
-  averages(expenses, maxMonths = 3, units = null) {
+  averages(expenses, maxMonths = 3, weight = null) {
     const months = this.groupMonths(expenses).slice(0, maxMonths);
     if (!months.length) return { essential: 0, nonEssential: 0, monthsUsed: 0, label: "" };
     let ess = 0, other = 0;
-    for (const m of months) for (const e of m.items) (e.Essential ? (ess += e.Amount) : (other += e.Amount));
+    const part = weight || (() => 1 / months.length);
+    for (const m of months) for (const e of m.items) (e.Essential ? (ess += e.Amount * part(e)) : (other += e.Amount * part(e)));
     const label = [...months].reverse().map(m => `${pad(m.start.getMonth() + 1)}.${m.start.getFullYear()}`).join(", ");
-    const div = units || months.length;
-    return { essential: ess / div, nonEssential: other / div, monthsUsed: months.length, label };
+    return { essential: ess, nonEssential: other, monthsUsed: months.length, label };
   },
   receivedIn(d, month) {
     const start = monthStart(month), end = addMonths(start, 1);
@@ -1374,7 +1397,7 @@ export const Calc = {
   },
   /** The same months as the expense averages (or this month when there are no expenses yet). */
   basisMonths(d) {
-    const months = this.groupMonths(this.countedExpenses(d)).slice(0, this.maxMonths).map(m => m.start);
+    const months = this.coverage(d).months.map(m => m.start);
     return months.length ? months : [monthStart(today())];
   },
   recurringPerMonth(d) {
@@ -1388,9 +1411,22 @@ export const Calc = {
     }
     return per;
   },
+  /** MC-RELEASE-01 (FR-20): usual spending per month that is NOT already on the calendar: the average above without the loan instalments, the series
+   *  marked 🔁 and the expenses that are one of the regular payments. Only from complete months, or from at least 21 days of an estimate;
+   *  otherwise available is false and no figure is given. */
+  ordinarySpending(d) {
+    const cov = this.coverage(d), ok = cov.basis === "whole" || (cov.basis === "estimate" && cov.days >= 21);
+    if (!ok) return { available: false, perMonth: null, basis: cov.basis, days: cov.days, from: cov.from, to: cov.to, months: cov.months.length };
+    const series = new Set(d.Expenses.filter(e => e.Repeat).map(seriesKey));
+    const regular = moduleOn("calendar") ? (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving") : [];
+    // The payment day nearest to the expense, also before the first payment of the entry (it may have been entered only now)
+    const isRegular = e => regular.some(r => { const t = parseDate(e.Date), rule = { Date: r.Date, Frequency: r.Frequency }, n = this.nextPayment(rule, addDays(t, -5)); return !!n && isRecurringPayment(e, r, n); });
+    const perMonth = cov.months.flatMap(m => m.items).filter(e => !series.has(seriesKey(e)) && !isRegular(e)).reduce((s, e) => s + e.Amount * cov.weight(e), 0);
+    return { available: Number.isFinite(perMonth), perMonth: Number.isFinite(perMonth) ? perMonth : null, unknown: Number.isNaN(perMonth), basis: cov.basis, days: cov.days, from: cov.from, to: cov.to, months: cov.months.length };
+  },
   spending(d) {
     const cov = this.coverage(d);
-    const avg = { ...this.averages(this.countedExpenses(d), this.maxMonths, cov.units), estimate: cov.partial, days: cov.days, from: cov.from, to: cov.to };
+    const avg = { ...this.averages(cov.months.flatMap(m => m.items), Infinity, cov.weight), estimate: cov.partial, basis: cov.basis, days: cov.days, from: cov.from, to: cov.to };
     const loans = this.loanPayments(d), rec = this.recurringPerMonth(d);
     if (loans <= 0 && rec.essential + rec.other <= 0) return avg;
     return { ...avg, essential: avg.essential + loans + rec.essential, nonEssential: avg.nonEssential + rec.other, monthsUsed: Math.max(1, avg.monthsUsed) };
@@ -1435,8 +1471,11 @@ export const Calc = {
       }
     }
   },
+  /** The next payment on or after this day. MC-RELEASE-01 (FR-09): never before the first payment (StartDate) when the entry has one; an entry
+   *  without it (every older profile) runs from its date in both directions, as before. */
   nextPayment(i, from) {
-    const start = parseDate(i.Date);
+    const start = parseDate(i.Date), first = i.StartDate ? parseDate(i.StartDate) : null;
+    if (first && first > from) from = first;
     if (i.Frequency === ONE_TIME) return start >= from ? start : null;
     let n = 0;
     if (start >= from) { while (this.stepN(start, i.Frequency, n - 1) >= from) n--; }
@@ -1467,6 +1506,67 @@ export const Calc = {
       }
     }
     return list.sort((a, b) => a.date - b.date);
+  },
+  /** MC-RELEASE-01 (FR-02, FR-03, FR-04): everything that belongs to a period, for the reports. Two kinds of rows, never mixed up:
+   *  - recorded: expenses and money received with a date in the period (up to today);
+   *  - planned: regular income, regular payments and loan instalments that were due in the period, up to today, and have no entry of their own.
+   *  "upcoming" holds what is still to come after today, up to "until"; it is in no total.
+   *  A planned item counts from its first payment (StartDate). Without one it counts from its own date, or from the first recorded month when that is
+   *  earlier (the rule of older profiles); it never reaches back into months before anything was recorded.
+   *  Amounts that are unknown stay unknown (NaN), so does every total they belong to; "unknown" names them. */
+  periodFlows(d, from, to, until = null) {
+    const now = today(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    from = day(from); to = day(to);
+    const end = to < now ? to : now, stop = until && day(until) > to ? day(until) : to, first = this.recordedSince(d), from0 = first ? monthStart(first) : null;
+    const rows = [], upcoming = [], money = v => typeof v === "number" && Number.isFinite(v) ? v : NaN;
+    const put = x => { if (x.date < from || x.date > stop) return; if (x.date <= end) rows.push(x); else if (x.date > now) upcoming.push({ ...x, planned: true }); };
+    for (const e of d.Expenses) { const t = parseDate(e.Date); if (!isNaN(t)) put({ dir: "out", date: t, category: e.Category || OTHER, name: e.Description || T(e.Category || OTHER), amount: money(e.Amount), planned: false, entry: e }); }
+    const salary = new Set();
+    for (const r of d.Received) {
+      const t = parseDate(r.Date); if (isNaN(t) || (r.Kind !== RECEIVED.income && r.Kind !== RECEIVED.salary)) continue;
+      if (r.Kind === RECEIVED.salary && !(r.Amount === 0)) salary.add(t.getFullYear() * 12 + t.getMonth());
+      put({ dir: "in", date: t, category: r.Kind, name: r.Description || T("Money received"), amount: money(r.Amount), planned: false, entry: r });
+    }
+    // Planned items: the days between their first payment and their last one
+    const days = (item, startDate, endDate) => {
+      const own = parseDate(item.Date), lo = startDate ? parseDate(startDate) : from0 && from0 < own ? from0 : own, hi = endDate ? parseDate(endDate) : null, out = [];
+      let next = this.nextPayment(item, lo > from ? lo : from), guard = 0;
+      while (next && next <= stop && (!hi || next <= hi) && guard++ < 4000) { out.push(next); if (item.Frequency === ONE_TIME) break; next = this.nextPayment(item, addDays(next, 1)); }
+      return out;
+    };
+    for (const i of d.Incomes.filter(x => x.Active)) for (const t of days(i, i.StartDate, i.EndDate)) {
+      if (salary.has(t.getFullYear() * 12 + t.getMonth())) continue;                           // the salary of this month was received: it replaces the planned one
+      put({ dir: "in", date: t, category: "planned", name: i.Name, amount: money(this.toPln(i.Amount, i.Currency, d.Settings)), planned: true, entry: i });
+    }
+    // A recorded expense stands for at most one planned payment
+    const used = new Set(), take = (list, t, ok) => { const e = list.filter(e => !used.has(e) && Math.abs(daysFrom(t, parseDate(e.Date))) <= 5 && ok(e)).sort((a, b) => Math.abs(parseDate(a.Date) - t) - Math.abs(parseDate(b.Date) - t))[0]; if (e) used.add(e); return !!e; };
+    if (moduleOn("loans")) {
+      const paid = d.Expenses.filter(e => e.Category === LOAN_CATEGORY), due = [];
+      for (const l of d.Loans.filter(l => (l.Remaining > 0 || Number.isNaN(l.Remaining)) && (l.MonthlyPayment > 0 || Number.isNaN(l.MonthlyPayment)))) {
+        const base = validDate(l.NextPayment) ? l.NextPayment : l.EndDate; if (!validDate(base)) continue;
+        const rule = { Date: base, Frequency: "Monthly" }, seen = validDate(l.NextPayment) || from0 ? null : isoDate(now);
+        for (const t of days(rule, seen, l.EndDate)) due.push({ l, t });
+      }
+      due.sort((a, b) => a.t - b.t);
+      const open = due.filter(({ l, t }) => !take(paid, t, e => Math.abs(e.Amount - l.MonthlyPayment) <= l.MonthlyPayment * 0.05));
+      for (const { l, t } of open) if (!take(paid, t, () => true)) put({ dir: "out", date: t, category: LOAN_CATEGORY, name: l.Name, amount: money(l.MonthlyPayment), planned: true, entry: l });
+    }
+    if (moduleOn("calendar"))
+      for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && (r.Amount > 0 || Number.isNaN(r.Amount)))) for (const t of days(r, r.StartDate, r.EndDate))
+        if (!take(d.Expenses, t, e => isRecurringPayment(e, r, t))) put({ dir: "out", date: t, category: r.Category || OTHER, name: r.Name, amount: money(r.Amount), planned: true, entry: r });
+    const by = (a, b) => a.date - b.date; rows.sort(by); upcoming.sort(by);
+    const sum = f => rows.filter(f).reduce((s, x) => s + x.amount, 0);
+    // Every calendar month of the period, also one without entries
+    const months = [];
+    for (let m = monthStart(from); m <= end; m = addMonths(m, 1)) {
+      const mEnd = addDays(addMonths(m, 1), -1), mine = rows.filter(x => x.date >= m && x.date <= mEnd), s = f => mine.filter(f).reduce((a, x) => a + x.amount, 0);
+      months.push({ start: m, month: monthShort(m), income: s(x => x.dir === "in"), expenses: s(x => x.dir === "out"), plannedIn: s(x => x.dir === "in" && x.planned), plannedOut: s(x => x.dir === "out" && x.planned),
+        items: mine.length, recorded: mine.filter(x => !x.planned).length, current: +m === +monthStart(now), whole: m >= from && mEnd <= end && mine.length > 0 && (!first || this.isWholeMonth(m, first)) });
+    }
+    if (months.length && months[0].start.getFullYear() !== now.getFullYear()) months.forEach(m => { m.month += " " + String(m.start.getFullYear()).slice(2); });
+    return { from, to, end, until: stop, rows, upcoming, months, since: first, inflow: sum(x => x.dir === "in"), outflow: sum(x => x.dir === "out"),
+      recordedIn: sum(x => x.dir === "in" && !x.planned), recordedOut: sum(x => x.dir === "out" && !x.planned), plannedIn: sum(x => x.dir === "in" && x.planned), plannedOut: sum(x => x.dir === "out" && x.planned),
+      unknown: rows.filter(x => Number.isNaN(x.amount)) };
   },
   perMonth(freq) {
     const f = FREQUENCIES.find(x => x[0] === freq);
@@ -1500,6 +1600,21 @@ export const Calc = {
     const invest = moduleOn("investments") && Hooks.investmentsTotal ? Hooks.investmentsTotal(d) : 0;
     total += invest; risky += invest;
     return { total, safe, risky, yearly, missing, invest };
+  },
+  /** MC-RELEASE-01 (FR-17): the month-end projection of the limited categories, or the reason why there is none. It needs at least 7 days of the month
+   *  and entries on at least 3 different days. Payments that come once a month or less (regular payments, 🔁, categories with a single entry)
+   *  count once; only the rest is continued at the same pace. */
+  budgetPace(d, categoriesWithLimit) {
+    const now = today(), start = monthStart(now), n = daysFrom(start, addMonths(start, 1)), day = now.getDate(), cats = new Set(categoriesWithLimit);
+    const mine = d.Expenses.filter(e => { const t = parseDate(e.Date); return cats.has(e.Category) && t >= start && t <= now; });
+    const regular = this.recurringIn(d, start, now).filter(x => cats.has(x.category)).reduce((s, x) => s + x.amount, 0);
+    const spent = mine.reduce((s, e) => s + e.Amount, 0) + regular, entryDays = new Set(mine.map(e => +parseDate(e.Date))).size;
+    const rare = new Set(d.Expenses.filter(e => e.Repeat && this.perMonth(e.Repeat) <= 1).map(seriesKey)), count = new Map();
+    for (const e of mine) { if (!count.has(e.Category)) count.set(e.Category, new Set()); count.get(e.Category).add(+parseDate(e.Date)); }
+    const paced = mine.filter(e => !rare.has(seriesKey(e)) && count.get(e.Category).size > 1).reduce((s, e) => s + e.Amount, 0);
+    const later = this.recurringIn(d, addDays(now, 1), addDays(addMonths(start, 1), -1)).filter(x => cats.has(x.category)).reduce((s, x) => s + x.amount, 0);
+    const available = day >= ESTIMATE_MIN_DAYS && entryDays >= ESTIMATE_MIN_ENTRIES && Number.isFinite(spent + later);
+    return { available, day, days: n, entryDays, spent, projected: available ? spent + paced / day * (n - day) + later : null };
   },
   spentThisMonth(category) {
     const start = monthStart(today()), end = addMonths(start, 1);
@@ -1649,8 +1764,8 @@ export const Advisor = {
     const cov = Calc.coverage(d), months = cov.months;
     if (!months.length) return [];
     const map = new Map();
-    for (const m of months) for (const e of m.items) if (!filter || filter(e)) map.set(e.Category, (map.get(e.Category) || 0) + e.Amount);
-    return [...map.entries()].map(([category, sum]) => ({ category, perMonth: sum / cov.units }));
+    for (const m of months) for (const e of m.items) if (!filter || filter(e)) map.set(e.Category, (map.get(e.Category) || 0) + e.Amount * cov.weight(e));
+    return [...map.entries()].map(([category, perMonth]) => ({ category, perMonth }));
   },
   topNonEssential(d) { return this.perCategory(d, e => !e.Essential).sort((a, b) => b.perMonth - a.perMonth).slice(0, 3); },
   spendingByCategory(d) {
@@ -1732,7 +1847,7 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
   // 3. Many small payments ("latte effect")
   const cov = Calc.coverage(d);
   const small = cov.months.flatMap(m => m.items).filter(e => e.Amount > 0 && e.Amount < (fromPln(30) ?? -Infinity) && e.Category !== LOAN_CATEGORY);
-  const smallCount = small.length / cov.units, smallSum = small.reduce((s, e) => s + e.Amount, 0) / cov.units;
+  const smallCount = small.reduce((s, e) => s + cov.weight(e), 0), smallSum = small.reduce((s, e) => s + e.Amount * cov.weight(e), 0);
   if (smallCount >= 25 && smallSum >= (fromPln(250) ?? Infinity))
     add("money", T("Small payments add up: {0} a month", pln(smallSum)),
       T("About {0} payments under 30 zł a month – coffee, snacks, small shopping – together {1} a month, {2} a year. Set a weekly limit for them, or take one cash amount per week. A fifth less saves {3} a year.", Math.round(smallCount), pln(smallSum), pln(smallSum * 12), pln(smallSum * 12 * 0.2)), smallSum * 12 * 0.2, "expenses");
