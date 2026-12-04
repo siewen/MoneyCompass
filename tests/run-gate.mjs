@@ -33,7 +33,7 @@ const scope = partial ? "diagnostic" : fixture ? "fixture" : "full";
 const DEFAULT = {
   requestedRunners: ["node", "playwright"],
   requiredSuites: [{ name: "unit", dir: "tests/unit", runner: "node" }, { name: "regression", dir: "tests/regression", runner: "node" }, { name: "integration", dir: "tests/integration", runner: "node" }, { name: "browser", dir: "tests/browser", runner: "playwright" }],
-  runners: { node: { timeoutMs: 600000 }, playwright: { timeoutMs: 1500000 } },
+  runners: { node: { timeoutMs: 600000 }, playwright: { timeoutMs: 2400000 } },   // O-17 (owner-approved 2026-12-04): whole browser suite 25 -> 40 min; per-test timeouts unchanged (playwright.config.mjs)
 };
 const cfg = (o => ({ ...DEFAULT, ...o, runners: { node: { ...DEFAULT.runners.node, ...o.runners?.node }, playwright: { ...DEFAULT.runners.playwright, ...o.runners?.playwright } } }))(opt("--config") ? JSON.parse(readFileSync(resolve(opt("--config")), "utf8")) : {});
 const runners = cfg.requestedRunners.filter(r => !(has("--no-browser") && r === "playwright") && !(has("--browser-only") && r === "node"));
