@@ -7,6 +7,9 @@ test("TC-BRW-001 first run: the terms must be accepted, then assessment and onbo
   await expect(page.locator(".popup-back.open h2, .popup-back.open h3").first()).toHaveText(/Before you start/);
   await expect(ok).toBeDisabled();
   await page.check('[name="agree"]'); await expect(ok).toBeEnabled(); await ok.click();
+  // MC-UX-01 §18: a new installation is first offered the interfaces and how to begin; "Skip for now" keeps Classic and the previous first-run flow
+  const gs = page.locator(".popup-back.open").last(); await expect(gs).toContainText(/Getting started/);
+  await gs.locator("[data-ux-skip]").click();
   await expect(page.locator(".popup-back.open").last()).toContainText(/Financial Assessment/);
   await clearDialogs(page);
   await expect(page.locator("#tabs [data-tab]").first()).toBeVisible();
