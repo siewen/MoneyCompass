@@ -1,7 +1,7 @@
 {
- "Usd": 4.0808,
- "Eur": 4.432,
- "ExchangeDate": "2026-12-02",
+ "Usd": 4.1002,
+ "Eur": 4.4418,
+ "ExchangeDate": "2026-12-03",
  "ReferenceRate": 3.75,
  "ReferenceSince": "2026-03-05",
  "Bonds": [
@@ -35,7 +35,7 @@
   },
   {
    "Code": "ROD",
-   "Rate": 5.6
+   "Rate": 5.5
   }
  ],
  "SavingsOffers": [
@@ -150,6 +150,6 @@
    "Details": "1 000 - 400 000 zł · Nowe środki Aplikacja mobilna"
   }
  ],
- "OffersChecked": "2026-12-03T04:58:43.046Z",
- "Updated": "2026-12-03T04:58:43.046Z"
+ "OffersChecked": "2026-12-04T05:55:42.497Z",
+ "Updated": "2026-12-04T05:55:42.497Z"
 }
