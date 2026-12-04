@@ -28,6 +28,8 @@ const tile = (label, value, route, colors, cls = "", tip = "", delta = "") =>
      <span>${esc(label)}</span><b class="${cls}">${value}</b>${delta}</button>`;
 /** Search from the top bar: opens Outflows with the word in its search box. */
 let ovPeriod = "n3";
+/** MC-UX-01: the Overview period, read by the summaries of the other interface modes (same figures, same period). */
+export const overviewPeriod = () => ovPeriod;
 document.addEventListener("change", e => { if (e.target?.name === "ov-per") { ovPeriod = e.target.value; App.refresh(); } });
 export function setSearch(text) { flt.text = text; }
 /** "↑ +12% vs. previous month": the last finished month against the one before (pp = difference in percentage points). */
@@ -520,6 +522,7 @@ export const Income = {
     el.querySelector('[data-action="inc-imp"]')?.addEventListener("click", () => openInc("imp", T("Imported Statements"), "docs", 900));
     el.querySelector('[data-action="inc-add"]')?.addEventListener("click", () => { incDraft = { Name: el.querySelector('[name="qname"]').value.trim(), Frequency: el.querySelector('[name="qtype"]').value }; editIncome = null; App.refresh(); openInc("add", T("Add Income"), "plus", 1000); });
     const bindEdit = id => { incWin?.close(); editIncome = id; App.refresh(); openInc("add", T("Edit income"), "plus", 1000); };
+    Income.editEntry = bindEdit;   // MC-UX-01: the management tables of the other interface modes open this same editor
     const bindAdd = el => {
     el.querySelectorAll("[data-freq]").forEach(b => b.onclick = () => { const fq = el.querySelector('#income-form [name="frequency"]'); fq.value = b.dataset.freq; fq.dispatchEvent(new Event("change")); el.querySelectorAll("[data-freq]").forEach(x => x.classList.toggle("on", x === b)); });
     el.querySelector('#income-form [name="amount"]').addEventListener("input", ev => { el.querySelector("#inc-prev").textContent = pln(num(ev.target.value) || 0); });
@@ -744,7 +747,7 @@ export const Expenses = {
     const lastM = monthSum(-1), prevM = monthSum(-2), downUp = lastM && prevM ? (lastM < prevM ? T("Spending is trending downward.") : T("Spending is trending upward.")) : null;
     const insights = [sorted0[0] ? T("Largest category remains stable.") : null, downUp, otherCount ? (otherCount === 1 ? T("1 transaction remains uncategorized.") : T("{0} transactions remain uncategorized.", otherCount)) : null, budgetLim ? T("Budget remains within acceptable range.") : null, saveM > 0 ? T("Monthly savings opportunity identified.") : null].filter(Boolean);
     const insC = dcard("sparkle", "res", T("AI Spending Insights"), `<ul class="nw-ul">${insights.map(x => `<li>${okE}<span>${esc(x)}</span></li>`).join("") || `<li class="hint">–</li>`}</ul>` + (otherCount >= 2 ? `<button class="ex-sortbtn" data-action="sort-other">🏷 ${esc(T("{0} outflows are in \"Other\" – sort them by shop in one go →", otherCount))}</button>` : ""), { klass: "ei-ins" });
-    const chg = c => { const a = monthSum(-1, c), b2 = monthSum(-2, c); if (!(b2 > 0)) return `<span class="ei-ch">–</span>`; const v = Math.round((a - b2) / b2 * 100); return `<span class="ei-ch ${v > 0 ? "up" : v < 0 ? "dn" : ""}">${v > 0 ? "↑ +" : v < 0 ? "↓ " : "↔ "}${v}%</span>`; };
+    const chg = c => { const a = monthSum(-1, c), b2 = monthSum(-2, c); if (!(b2 > 0) || !Number.isFinite(a)) return `<span class="ei-ch">–</span>`; /* MC-UX-01: an unknown amount (L-12) gives no percentage, never NaN */ const v = Math.round((a - b2) / b2 * 100); return `<span class="ei-ch ${v > 0 ? "up" : v < 0 ? "dn" : ""}">${v > 0 ? "↑ +" : v < 0 ? "↓ " : "↔ "}${v}%</span>`; };
     const anaC = dcard("bars", "res", T("Category Analysis"), `<table class="sv-t ei-t"><thead><tr><th>${esc(T("Category"))}</th><th>${esc(T("Amount"))}</th><th>${esc(T("Change"))}</th></tr></thead><tbody>${sorted0.slice(0, 5).map(c => `<tr><td>${esc(categoryLabel(c.category))}</td><td><b>${esc(pln(c.perMonth))}</b></td><td>${chg(c.category)}</td></tr>`).join("") || `<tr><td colspan="3" class="hint">–</td></tr>`}</tbody></table>`, { klass: "ei-ana" });
     const reps0 = d.Expenses.filter(e => e.Repeat), seenR = new Set(), bills = reps0.filter(e => { const k = e.Description || e.Category; if (seenR.has(k)) return false; seenR.add(k); return true; }).map(e => ({ e, due: Calc.nextPayment({ Date: e.Date, Frequency: e.Repeat }, today()) || e.Date })).sort((x, y) => parseDate(x.due) - parseDate(y.due)).slice(0, 4);
     const billC = dcard("calx", "res", T("Upcoming Bills"), `<table class="sv-t ei-t"><thead><tr><th>${esc(T("Due Date"))}</th><th>${esc(T("Bill"))}</th><th>${esc(T("Amount"))}</th></tr></thead><tbody>${bills.map(x => `<tr><td>${esc(fmtDate(x.due))}</td><td>${esc(x.e.Description || T(x.e.Category))}</td><td><b>${esc(pln(x.e.Amount))}</b></td></tr>`).join("") || `<tr><td colspan="3" class="hint">${esc(T("Mark an expense with 🔁 to see it here."))}</td></tr>`}</tbody></table>`, { klass: "ei-bills" });
@@ -920,6 +923,8 @@ function bindExpenseRows(root, after = () => App.refresh()) {
     }
   });
 }
+/** MC-UX-01: the management tables of the other interface modes open the same expense editor. */
+export function openExpenseEdit(id) { const e = D().Expenses.find(x => x.Id === id); if (e) editExpense(e, () => App.refresh()); }
 function editExpense(e, after) {
   const sec = (n, t, sub, body) => `<section class="ee-s"><div class="ee-sh"><span class="ee-n">${n}</span><div><b>${esc(t)}</b><small>${esc(sub)}</small></div></div>${body}</section>`;
   const rep0 = repeatOn(e), repOpts = REPEAT_OPTIONS(rep0);

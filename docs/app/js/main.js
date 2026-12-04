@@ -28,9 +28,12 @@ import { Investments } from "./investments.js";
 import { promoReminder } from "./advice.js";
 import { advisorPanelHtml } from "./assessment.js";
 import { startDemo, leaveDemo, isDemo } from "./demo.js";
+import { uiMode, navModel, routeLabel, hubOf, hasModeChoice } from "./ux/modes.js";
+import { decorate, Transactions, setRouteSource, backupStatus } from "./ux/views.js";
+import { openModePicker, gettingStarted } from "./ux/picker.js";
 import { openProfile, openOptions, openHelp, openExport, openImport, openDelete, avatar, loadProfileFile, saveProfileFile, openLanguage, setLanguage, openRecovery, openConflict, openAmountFix } from "./dialogs.js";
 
-const ACCENT = { overview: "#0F766E", optcenter: "#0891B2", networth: "#7C3AED", income: "#1D4ED8", expenses: "#C2410C", emergency: "#B45309", portfolio: "#15803D", goals: "#0E7490", loans: "#BE123C", budget: "#4338CA", calendar: "#0369A1", taxes: "#0F766E", investments: "#CA8A04", reports: "#0E7490", savings: "#7E22CE" };
+const ACCENT = { overview: "#0F766E", optcenter: "#0891B2", networth: "#7C3AED", income: "#1D4ED8", expenses: "#C2410C", emergency: "#B45309", portfolio: "#15803D", goals: "#0E7490", loans: "#BE123C", budget: "#4338CA", calendar: "#0369A1", taxes: "#0F766E", investments: "#CA8A04", reports: "#0E7490", savings: "#7E22CE", transactions: "#0E7490" };
 const MODULE_PAGES = { goals: Goals, loans: Loans, budget: Budget, calendar: Calendar, taxes: Taxes, investments: Investments };
 let current = "overview";
 
@@ -39,6 +42,7 @@ function tabs() {
   // Savings goals are part of the Budget plan (Pro), not a tab of their own
   for (const m of MODULES) if (moduleOn(m.code) && m.code !== "goals") list.push(MODULE_PAGES[m.code]);
   list.push(Savings, Reports);
+  if (uiMode() === "workspace" || uiMode() === "simple") list.push(Transactions);   // MC-UX-01: a view of the recorded entries (no data of its own)
   // Pro: your own menu order (pages not in it keep their usual place)
   const order = license.isPro && Array.isArray(State.data.Settings.TabOrder) ? State.data.Settings.TabOrder : null;
   if (!order) return list;
@@ -73,6 +77,7 @@ const TAB_ICON = {
   calendar: I('<rect x="3" y="5" width="18" height="16" rx="2.500"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M12 14h2M8 17.500h2"/>'),
   investments: I('<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/><path d="M3 21h18"/>'),
   savings: I('<path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>'),
+  transactions: I('<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.200"/>'),
   reports: I('<rect x="4" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="16" y="13" width="4" height="7" rx="1"/>'),
 };
 /** MoneyCompass has one design: Emerald (dark green, side menu on wide screens, bottom bar on phones). */
@@ -96,6 +101,7 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", th === "hell" ? "#DCE3E0" : "#121615");
   document.documentElement.dataset.design = "emerald";
   document.documentElement.dataset.side = side();
+  document.documentElement.dataset.ui = uiMode();   // MC-UX-01: Classic, Modern, Workspace or Simple (a presentation preference of this device)
 }
 
 App.applyTheme = applyTheme;
@@ -111,20 +117,27 @@ function buildShell() {
   const NAMES = { income: "Income", expenses: "Expenses", emergency: "Emergency Fund", portfolio: "My Savings", loans: "Loans & Debts", budget: "Budget Plan", savings: "Compare Offers" };
   const tabBtn = t => `<button class="tab${t.route === "reports" ? " tab-reports" : ""}" data-tab="${t.route}" style="--accent:${ACCENT[t.route]}"><span class="ti">${TAB_ICON[t.route] || ""}</span><span class="tl">${esc(lang() === "en" && NAMES[t.route] || T(t.title))}${t.route === "investments" ? ` <span class="beta-tag">${esc(T("Beta"))}</span>` : ""}</span></button>`;
   const main = list.filter(t => t.route !== "reports"), foot = list.filter(t => t.route === "reports");
+  const mode = uiMode(), model = navModel(mode, list.filter(t => t.route !== "transactions").map(t => t.route));
+  const modeBtn = (r, label, hub = "") => `<button class="tab" data-tab="${r}"${hub ? ` data-hub="${hub}"` : ""} style="--accent:${ACCENT[r]}"><span class="ti">${TAB_ICON[r] || ""}</span><span class="tl">${esc(label)}${r === "investments" ? ` <span class="beta-tag">${esc(T("Beta"))}</span>` : ""}</span></button>`;
+  const navItems = mode === "workspace" ? model.map(g => `<div class="nav-group" role="group" aria-label="${esc(T(g.label))}"><span class="nav-gl" aria-hidden="true">${esc(T(g.label))}</span>${g.routes.map(r => modeBtn(r, routeLabel(r, mode))).join("")}</div>`).join("")
+    : mode === "simple" ? model.map(h => modeBtn(h.routes[0], T(h.label), h.id)).join("")
+    : mode === "modern" ? list.map(t => modeBtn(t.route, routeLabel(t.route, mode))).join("")
+    : `${main.map(t => tabBtn(t)).join("")}${foot.map(tabBtn).join("")}`;
   document.getElementById("app").innerHTML = `
     <header class="top">
       <button class="side-toggle" data-act="side" title="${esc(T(side() === "pinned" ? "Fold the menu (it opens when you point at it)" : "Keep the menu open"))}">${side() === "pinned" ? "‹" : "›"}</button>
       <a class="brand" href="../index.html" title="MoneyCompass"><img src="brand.svg" alt=""><span class="bt"><span class="bn"><i>Money</i><b>Compass</b></span></span></a>
-      <nav class="tabs" id="tabs">${main.map(t => tabBtn(t)).join("")}${foot.map(tabBtn).join("")}<div class="side-card"><span class="sc-ic">${I('<rect x="5" y="11" width="14" height="10" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.300"/>')}</span><b>${esc(T("Your data is private and always secure"))}</b></div><button class="tab tab-settings" data-act="options" style="--accent:#9AA9A4"><span class="ti">${I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.100-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1.100 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/>')}</span><span class="tl">${esc(T("Settings"))}</span></button></nav>
+      <nav class="tabs" id="tabs" aria-label="${esc(T("Main menu"))}">${navItems}<div class="side-card"><span class="sc-ic">${I('<rect x="5" y="11" width="14" height="10" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.300"/>')}</span><b>${esc(T("Your data stays on this device"))}</b></div><button class="tab tab-settings" data-act="options" style="--accent:#9AA9A4"><span class="ti">${I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.100-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1.100 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/>')}</span><span class="tl">${esc(T("Settings"))}</span></button></nav>
     </header>
     <div class="topbar">
       <label class="tb-search">${I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}<input type="search" id="tb-search" placeholder="${esc(T("Search transactions, categories, goals…"))}" autocomplete="off"></label>
       <button class="tb-btn" data-act="import" title="${esc(T("Import a bank statement (CSV) – current or savings account. You can also drop the file onto the app."))}">${I('<path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Import"))}${license.isPro ? "" : " 🔒"}</span></button>
       <button class="tb-btn" data-act="export" title="${esc(T("Export"))}">${I('<path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Export"))}</span></button>
       <button class="tb-save" id="tb-save" data-act="savestate" role="status" aria-live="polite"></button>
+      ${mode === "classic" ? "" : (() => { const [bt, bc] = backupStatus(); return `<span class="tb-net" id="tb-net" role="status" ${navigator.onLine === false ? "" : "hidden"}>${esc(T("Offline"))}</span><button class="tb-bk ${bc}" data-act="options" title="${esc(T("Automatic backup: {0}", T(bt)))}">${I('<path d="M7 18a5 5 0 1 1 1-9.900A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/>')}<span class="tb-l">${esc(T("Backup: {0}", T(bt)))}</span></button>`; })()}
       <button class="tb-bell" data-act="bell" title="${esc(T("Notifications"))}" aria-label="${esc(T("Notifications"))}">${I('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21h4"/>')}<span class="bell-n" id="bell-n" hidden></span></button>
       <button class="me-row profile-btn" data-act="me" title="${esc(T("Profile: {0}", currentName()))}">${avatar(36)}
-        <span class="me-text"><b>${esc(currentName())}</b><small class="me-badge ${license.isPro ? "pro" : "demo"}">${esc(license.isPro ? T("Pro Plan") : T("Demo"))}</small></span>
+        <span class="me-text"><b>${esc(currentName())}</b><small class="me-badge ${license.isPro ? "pro" : "demo"}">${esc(license.isPro ? T("Pro Plan") : isDemo() ? T("Demo") : T("Free version"))}</small></span>
         <span class="me-more" aria-hidden="true">⌄</span></button>
     </div>
     ${license.isPro ? "" : `<div class="free-bar">${esc(T("Free web version."))} <a href="#" data-act="profile">${esc(T("Enter license key"))}</a></div>`}
@@ -225,6 +238,7 @@ function meMenu() {
     <button data-m="accounts">${mi('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M15 14h3"/>')}${esc(T("Accounts"))}</button>
     <button data-m="categories">${mi('<path d="M3 4h2l2.500 11h10l2-8H6.500"/><circle cx="9" cy="19.500" r="1.400"/><circle cx="17" cy="19.500" r="1.400"/>')}${esc(T("Categories"))}</button>
     <button data-m="guide">${mi('<path d="M5 19c0-3 1-4 3-5M14 4c4 0 6 2 6 6-2 4-5 6-8 7l-5-5c1-3 3-6 7-8z"/><circle cx="14.500" cy="9.500" r="1.500"/>')}${esc(T("Interactive Onboarding"))}</button>
+    <button data-m="interface">${mi('<rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M9 4v16M13 9h5M13 13h5"/>')}${esc(T("Interface mode"))}</button>
     <button data-m="help">${mi('<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.400-1 .9-1 1.700M12 17h.01"/>')}${esc(T("Help"))}</button>
     <button data-m="about">${mi('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/>')}${esc(T("About"))}</button>
     <hr>
@@ -236,7 +250,7 @@ function meMenu() {
   const close = () => { shield.remove(); menu.remove(); };
   shield.onclick = close;
   document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc1); } });
-  const run = { guide: () => openGuide(), profile: openProfile, subscription: openProfile, backup: openProfile, options: openOptions, help: openHelp, about, language: () => openLanguage(), accounts: () => App.go("portfolio"), categories: () => manageCategories(), signout: () => installed() ? closeApp() : lock() };
+  const run = { interface: openModePicker, guide: () => openGuide(), profile: openProfile, subscription: openProfile, backup: openProfile, options: openOptions, help: openHelp, about, language: () => openLanguage(), accounts: () => App.go("portfolio"), categories: () => manageCategories(), signout: () => installed() ? closeApp() : lock() };
   menu.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { close(); run[b.dataset.m](); });
   menu.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { close(); setLanguage(b.dataset.lang); });
 }
@@ -554,7 +568,9 @@ function render() {
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === page.route));
   document.documentElement.style.setProperty("--accent", ACCENT[page.route]);
   document.documentElement.dataset.page = page.route;
-  const pt = document.getElementById("page-title"); if (pt) pt.textContent = T(page.title);
+  const pt = document.getElementById("page-title"); if (pt) pt.textContent = uiMode() === "classic" ? T(page.title) : routeLabel(page.route);
+  if (uiMode() === "simple") { const hubs = navModel("simple", tabs().filter(t => t.route !== "transactions").map(t => t.route)), hub = hubOf(page.route, hubs); document.querySelectorAll("[data-hub]").forEach(b => { b.classList.toggle("active", b.dataset.hub === hub?.id); if (b.dataset.hub === hub?.id) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }); }
+  else document.querySelectorAll("#tabs [data-tab]").forEach(b => { if (b.dataset.tab === page.route) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   // Import right where the data goes: Outflows and Inflows (bank statement), Savings (savings account statement)
   const hi = document.getElementById("head-import");
   if (hi) {
@@ -600,6 +616,7 @@ function render() {
   el.querySelectorAll("[data-open-opt]").forEach(b => b.onclick = e => { e.stopPropagation(); openOptimize(); });
   el.querySelectorAll('[data-action="export"]').forEach(b => b.onclick = openExport);
   el.querySelectorAll('[data-action="fix-amounts"]').forEach(b => b.onclick = openAmountFix);
+  try { decorate(el, page.route); } catch (e) { console.warn("MoneyCompass interface mode:", e); }   // MC-UX-01 (Classic: nothing changes)
   try { maybeHint(page.route, { smartImport, startDemo, openSavingsCheck }); } catch (e) { console.warn(e); }
   window.scrollTo(0, y);
   if (lastSaveFailed()) toast(T("Could not save in this browser. Save your profile to a file to keep your data."), "bad");
@@ -738,17 +755,28 @@ async function start() {
   buildShell();
   const d0 = State.data;
   const isNew = d0.Incomes.length + d0.Expenses.length + d0.Holdings.length + d0.Offers.length === 0;
+  // MC-UX-01: a NEW installation (terms never accepted, no interface chosen, no data) is offered the interfaces once, Simple suggested; existing installations keep Classic
+  const firstStart = isNew && !hasModeChoice() && d0.Settings.TermsAccepted !== TERMS_VERSION && store.get("mc-terms") !== TERMS_VERSION;
   // Link from the website (app/?demo=1): an empty profile starts with the demo profile right away (after the terms)
   let wantDemo = false;
   try { wantDemo = isNew && new URLSearchParams(location.search).get("demo") === "1"; } catch { /* ignore */ }
   // Order at start: Terms (once) → Welcome back (continue, load a profile or start fresh) → What's new → guide or promotion reminder
-  const afterTerms = () => storageReady() && welcome(() => {
+  const afterTerms = () => storageReady() && (firstStart && !wantDemo ? gettingStarted(r => {
+      if (r.start === "skip") return welcomeChain();
+      App.rebuild();
+      if (r.start === "demo") startDemo().then(() => App.rebuild()).catch(() => { /* ignore */ });
+      else if (r.start === "setup") openGuide();
+    }) : welcomeChain());
+  const welcomeChain = () => welcome(() => {
     if (wantDemo) { wantDemo = false; startDemo().then(() => { history.replaceState(null, "", location.pathname + location.hash); App.rebuild(); }).catch(() => { /* ignore */ }); return; }
     const guideOrPromo = () => { if (shouldShowGuide()) openGuide(); else promoReminder(); };
     const afterNews = () => shouldTour() ? openTour(guideOrPromo) : guideOrPromo();
     if (hasNews(isNew)) openNews(false, () => { if (shouldTour()) openTour(() => { if (shouldShowGuide()) openGuide(); }); else if (shouldShowGuide()) openGuide(); });
     else afterNews();
   });
+  setRouteSource(() => tabs().filter(t => t.route !== "transactions").map(t => t.route));
+  window.addEventListener("online", () => { const n = document.getElementById("tb-net"); if (n) n.hidden = true; });
+  window.addEventListener("offline", () => { const n = document.getElementById("tb-net"); if (n) n.hidden = false; });
   startLock(buildShell);
   startBackup(() => drawBackupBar(saveProfileFile));
   announceLoad();
