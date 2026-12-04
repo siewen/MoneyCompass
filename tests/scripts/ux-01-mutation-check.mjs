@@ -26,7 +26,7 @@ const MUTANTS = [
     "TC-BRW-203", T.BRW, "the new modes leave non-essential spending out of the totals"],
   ["UMUT-07", "unsaved entries lost", "docs/app/js/ux/picker.js", [["  if (pendingEdits() && !(await confirmBox(", "  if (false && !(await confirmBox("]],
     "TC-BRW-204", T.BRW, "switching the interface redraws the page without asking, typed entries are lost"],
-  ["UMUT-08", "broken search", "docs/app/js/ux/views.js", [["    && (!q || (r.name + \" \" + r.catText + \" \" + T(KIND_TEXT[r.kind])).toLowerCase().includes(q)));", "    && true);"]],
+  ["UMUT-08", "broken search", "docs/app/js/ux/views.js", [["    && (!q || txMatches(r, q)));", "    && true);"]],   // MC-RELEASE-01 (FR-05): the comparison is shared with the top-bar search now; same mutant
     "TC-BRW-205", T.BRW, "the transaction search ignores what was typed"],
   ["UMUT-09", "unknown amount shown as a number", "docs/app/js/ux/views.js", [["const money = v => Number.isFinite(v) ? pln(v) : NA;", "const money = v => pln(Number.isFinite(v) ? v : 0);"]],
     "TC-BRW-207", T.BRW, "an unknown total (L-12) is shown as 0,00 zł in the new modes"],

@@ -10,8 +10,9 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const P = f => REPO + f;
 const T = { NUM: "tests/regression/tech-rev2-numbers.test.mjs", ENT: "tests/regression/tech-rev2-entitlement.test.mjs", TAX: "tests/regression/tech-tax-limits.test.mjs",
   BRW: "tests/browser/tech-rev2.spec.mjs" };
-const PRO_GATE = `    if (!(await requirePro(T("Password for profile files")))) return;\n`;
-const R02 = `    // MC-TECH-01 Rev2 (R02, owner decision): password protection of profile files and backups is essential data protection, free for everyone\n`;
+// MC-RELEASE-01 (FR-14): setting the password moved into protectFiles() (two spaces less, returns true or false); same mutant
+const PRO_GATE = `  if (!(await requirePro(T("Password for profile files")))) return false;\n`;
+const R02 = `  // MC-TECH-01 Rev2 (R02, owner decision): password protection of profile files and backups is essential data protection, free for everyone\n`;
 // [id, class, file, [[original text (exactly once), mutated text], ...], guarding test id, test file, what the mutant does]
 const MUTANTS = [
   ["RMUT-01", "silent zero", "docs/app/js/core.js", [["if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = NaN; } else e[k] = n;", "if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = 0; } else e[k] = n;"]],
