@@ -14,8 +14,10 @@ export const faults = {
   afterCommit: null,            // (storeNames, mode) => void: called after a commit was applied (tests use it to "terminate" at a precise step)
   getAll: null,                 // (storeName) => error name | null
   openHang: false,              // MC-DATA-01 Rev2: indexedDB.open gives no answer at all while true (then it goes on normally)
+  holdComplete: null,           // O-13: (storeNames, mode) => Promise | null. With a promise, the transaction is finished at once (later transactions run) but
+                                // its complete event - the moment the app receives what it read - is delivered only when the promise resolves
 };
-export function resetIdb() { for (const c of [...conns]) c._closed = true; conns.clear(); dbs.clear(); active = []; Object.assign(faults, { open: null, upgradeBlocked: false, write: null, commit: null, afterCommit: null, getAll: null, openHang: false }); }
+export function resetIdb() { for (const c of [...conns]) c._closed = true; conns.clear(); dbs.clear(); active = []; Object.assign(faults, { open: null, upgradeBlocked: false, write: null, commit: null, afterCommit: null, getAll: null, openHang: false, holdComplete: null }); }
 /** The stored value of a key, outside any transaction (for assertions). */
 export function peek(dbName, store, key) { const s = dbs.get(dbName)?.stores.get(store); return s && s.data.has(key) ? structuredClone(s.data.get(key)) : undefined; }
 export function peekAll(dbName, store) { const s = dbs.get(dbName)?.stores.get(store); return s ? [...s.data.entries()].map(([k, v]) => [k, structuredClone(v)]) : []; }
@@ -107,8 +109,10 @@ class Tx {
     const e = faults.commit && faults.commit(this.objectStoreNames, this.mode);
     if (e) { this._abort(domErr(e, "simulated " + e + " at commit")); return; }
     if (this.mode !== "readonly") { const real = dbs.get(this.db._name).stores; for (const [n, w] of this._work) real.get(n).data = w.data; }
-    this._finish(); fire(this, "complete");
-    if (faults.afterCommit) faults.afterCommit(this.objectStoreNames, this.mode);
+    this._finish();
+    const held = faults.holdComplete && faults.holdComplete(this.objectStoreNames, this.mode);
+    const deliver = () => { fire(this, "complete"); if (faults.afterCommit) faults.afterCommit(this.objectStoreNames, this.mode); };
+    if (held) held.then(deliver); else deliver();
   }
   _abort(err, bubbled = false) {
     if (this._state === "done") return;

@@ -334,3 +334,89 @@ test("TC-CON-025 review-7 flush() also waits for the commit that follows (change
   assert.equal(ok, true, "flush (called at once, as switching and closing do) waits until everything is stored");
   assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "first", "typed-meanwhile"]);
 });
+
+// O-13 (MC-UX-01): the automatic reload (main.js "mc-remote-change" -> reloadCurrent) reads the stored profile asynchronously. Whatever happens in this
+// window while that read is on its way must not be overwritten when the result arrives. The read is held deterministically in the test IndexedDB
+// (faults.holdComplete: the read transaction has finished, its result is not delivered yet) - no timing delays.
+const holdNextRead = () => {
+  let release, reached; const gate = new Promise(r => { release = r; }), hit = new Promise(r => { reached = r; });
+  faults.holdComplete = (stores, mode) => {
+    if (mode !== "readonly" || stores.length !== 1 || stores[0] !== "profiles") return null;
+    faults.holdComplete = null; reached(); return gate;                   // only the next profile read: everything else runs normally
+  };
+  return { reached: hit, release };
+};
+
+test("TC-CON-028 O-13 an automatic reload that completes after a conflict was detected keeps the conflict, the recovery copy and the user's change", async () => {
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);    // the other window saves
+  const h = holdNextRead(), p = B.reloadCurrent(); await h.reached;           // this window's reload has read [base, t1]; the result is on its way
+  B.State.data.Expenses.push(exp("t2"));
+  assert.equal(await B.save(), false, "this window's save is a conflict (it is based on the older revision)");
+  assert.equal(B.saveStatus(), "conflict"); const rid = B.State.conflict?.rid;
+  h.release(); assert.equal(await p, false, "the reload must not be applied");
+  assert.equal(B.saveStatus(), "conflict", "the conflict stays visible (never 'saved')");
+  assert.ok(B.State.conflict && B.State.conflict.rid === rid, "the conflict information is not cleared");
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "t2"], "the user's change stays on screen");
+  const kept = recoveryRecords().find(r => r.rid === rid);
+  assert.ok(kept && kept.status === "unresolved", "the recovery copy is available"); assert.deepEqual(ids(JSON.parse(kept.text)).sort(), ["base", "t2"]);
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "t1"], "the other window's version is not overwritten, nothing is combined");
+  assert.equal(await B.save(), false, "no write until the user decides");
+});
+
+test("TC-CON-029 O-13 an automatic reload that completes after an unsaved change does not overwrite it; the next save is a conflict with a recovery copy", async () => {
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);
+  const h = holdNextRead(), p = B.reloadCurrent(); await h.reached;
+  B.State.data.Expenses.push(exp("t2", 77));                                  // typed, save() not called yet
+  h.release(); assert.equal(await p, false, "the reload must not be applied");
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "t2"], "the unsaved change is not overwritten");
+  assert.equal(B.hasUnsavedChanges(), true, "and still counts as unsaved");
+  assert.equal(await B.save(), false, "the next save follows the revision check: a conflict, never a silent success");
+  assert.equal(B.saveStatus(), "conflict");
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "t1"], "nothing is combined");
+  const kept = recoveryRecords().find(r => r.rid === B.State.conflict.rid);
+  assert.ok(kept && kept.status === "unresolved"); assert.deepEqual(ids(JSON.parse(kept.text)).sort(), ["base", "t2"], "the change is kept as a recovery copy");
+});
+
+test("TC-CON-030 O-13 an automatic reload that completes while a save is in progress is not applied; the save ends as a conflict", async () => {
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);
+  const h = holdNextRead(), p = B.reloadCurrent(); await h.reached;
+  B.State.data.Expenses.push(exp("t2"));
+  faults.write = () => { h.release(); return null; };                        // the reload's result arrives while the save transaction is writing
+  const s = B.save(); assert.equal(await p, false, "the reload must not be applied during a save"); faults.write = null;
+  assert.equal(await s, false); assert.equal(B.saveStatus(), "conflict");
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "t2"]);
+  assert.ok(recoveryRecords().some(r => r.rid === B.State.conflict.rid && ids(JSON.parse(r.text)).includes("t2")));
+});
+
+test("TC-CON-031 O-13 overlapping reloads: an older read that arrives after a newer reload was applied is not applied (no stale revision on screen)", async () => {
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);   // revision n+1: [base, t1]
+  const h = holdNextRead(), p1 = B.reloadCurrent(); await h.reached;          // the first reload has read n+1
+  A.State.data.Expenses = A.State.data.Expenses.filter(e => e.Id !== "t1"); assert.equal(await A.save(), true);   // n+2: [base] again (same data as B shows)
+  assert.equal(await B.reloadCurrent(), true, "the newer reload is applied");
+  h.release(); assert.equal(await p1, false, "the older read must not be applied over it");
+  assert.deepEqual(ids(B.State.data), ["base"], "the screen shows the latest stored version");
+  B.State.data.Expenses.push(exp("after")); assert.equal(await B.save(), true, "this window is on the latest revision: its next save is a normal save");
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["after", "base"]);
+});
+
+test("TC-CON-032 O-13 a profile switch while an automatic reload reads: the reload does not re-open the previous profile", async () => {
+  const first = B.State.id;
+  assert.equal(await B.createProfile("SECOND"), true); const second = B.State.id;
+  assert.equal((await B.switchTo(first)).ok, true);
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);
+  const h = holdNextRead(), p = B.reloadCurrent(); await h.reached;
+  assert.equal((await B.switchTo(second)).ok, true);
+  h.release(); assert.equal(await p, false, "the reload of the previous profile must not be applied");
+  assert.equal(B.State.id, second, "the profile the user switched to stays open");
+  assert.equal(B.State.data.Settings.ProfileName, "SECOND", "with its own data");
+  assert.deepEqual(ids(B.State.data), []);
+});
+
+test("TC-CON-033 O-13 control: a reload during which nothing changes in this window is applied as before", async () => {
+  A.State.data.Expenses.push(exp("t1")); assert.equal(await A.save(), true);
+  const h = holdNextRead(), p = B.reloadCurrent(); await h.reached; h.release();
+  assert.equal(await p, true);
+  assert.deepEqual(ids(B.State.data).sort(), ["base", "t1"]); assert.equal(B.saveStatus(), "saved");
+  B.State.data.Expenses.push(exp("t2")); assert.equal(await B.save(), true, "sequential save on the latest revision");
+  assert.deepEqual(ids(JSON.parse(stored(A.State.id))).sort(), ["base", "t1", "t2"]);
+});

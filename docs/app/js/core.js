@@ -484,9 +484,12 @@ async function openAnother(gone, announce = true) {
   if (announce) say("mc-profile-gone", { id: gone });
   return openProfile(next, true);
 }
-async function openProfile(id, fallback = false) {
+let loads = 0;            // O-13: every openProfile() call is numbered, so a reload whose read was overtaken by a later load can tell
+async function openProfile(id, fallback = false, stillValid = null) {
   // read FIRST: until the record is here, State.id and State.data still belong together (the previous profile), so nothing can be saved under the wrong id
+  const seq = ++loads;
   const rec = await readStoredProfile(id);
+  if (stillValid && !stillValid(seq)) return null;  // O-13: this window changed while the record was read: applying it would discard that change
   if (rec.kind === "missing" && !fallback) return openAnother(id);
   State.recovery = null; State.conflict = null; dirty = false; saveFailed = false; State.id = id;
   if (rec.kind === "ok") {
@@ -502,7 +505,14 @@ async function openProfile(id, fallback = false) {
 /** Read the open profile again from storage (after another window changed it). Only when nothing unsaved would be lost. */
 export async function reloadCurrent() {
   if (!storageReady() || hasUnsavedChanges()) return false;
-  await openProfile(State.id); await refreshList(); return true;
+  // O-13: the read is asynchronous. Its result is applied only if, when it arrives, this window is exactly as it was when the reload started: the same
+  // profile, revision, data and recovery view, nothing unsaved or being saved, no conflict, and no later load started. Otherwise nothing is applied:
+  // what is on screen stays, and its next save goes through the revision check (a conflict with a recovery copy, never a merge).
+  const id = State.id, r0 = rev, b0 = baseText, rc0 = State.recovery, mem = profileJSON(State.data);
+  const still = seq => seq === loads && storageReady() && State.id === id && rev === r0 && baseText === b0 && State.recovery === rc0
+    && !State.conflict && !hasUnsavedChanges() && profileJSON(State.data) === mem;
+  if ((await openProfile(id, false, still)) === null) return false;
+  await refreshList(); return true;
 }
 const setActive = id => run(["meta"], "readwrite", t => { t.objectStore("meta").put({ id }, "active"); });
 

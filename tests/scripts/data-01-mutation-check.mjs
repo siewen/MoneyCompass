@@ -27,7 +27,8 @@ const MUTANTS = [
   ["MUT-13", "docs/app/js/db.js", "    t.oncomplete = () => resolve({ ok: true, value: value() });", "    t.onerror = e => { try { e?.preventDefault?.(); } catch { /* the pre-review handler */ } };\n    t.oncomplete = () => resolve({ ok: true, value: value() });", "TC-CON-020", T.CON, "review-1: a failed request no longer aborts its transaction"],
   ["MUT-14", "docs/app/js/core.js", "if (State.conflict) return keepChangedScreen();", "if (State.conflict) return true;", "TC-CON-021", T.CON, "review-2: leaving a profile during a conflict drops later changes"],
   ["MUT-15", "docs/app/js/core.js", "if (State.recovery) return State.recovery.kind === \"stale\" || State.recovery.kind === \"changed\" ? keepUnsaved() : true;", "if (State.recovery) return true;", "TC-CON-022", T.CON, "review-2: leaving a stale/changed recovery drops the screen data"],
-  ["MUT-16", "docs/app/js/core.js", "  const rec = await readStoredProfile(id);\n  if (rec.kind === \"missing\" && !fallback)", "  State.id = id; const rec = await readStoredProfile(id);\n  if (rec.kind === \"missing\" && !fallback)", "TC-CON-023", T.CON, "review-3: the new id is set before its data is read"],
+  // O-13 adaptation: the anchor follows the corrected openProfile() (the load is numbered before the read); same mutant
+  ["MUT-16", "docs/app/js/core.js", "  const seq = ++loads;\n  const rec = await readStoredProfile(id);\n", "  const seq = ++loads;\n  State.id = id; const rec = await readStoredProfile(id);\n", "TC-CON-023", T.CON, "review-3: the new id is set before its data is read"],
   ["MUT-17", "docs/app/js/core.js", "if (rec.kind === \"missing\" && !fallback) return openAnother(id);", "if (false) return openAnother(id);", "TC-CON-024", T.CON, "review-4: a deleted profile is opened under its own id"],
   ["MUT-18", "docs/app/js/core.js", "let q; do { q = queue; await q; } while (q !== queue);", "await queue;", "TC-CON-025", T.CON, "review-7: flush() ignores the follow-up commit"],
   ["MUT-19", "docs/app/js/dialogs.js", "if (locked && needsFilePassword() && !(await askFilePassword())) return false;", ";", "TC-BRW-096", "browser", "review-6: a cancelled protected save is recorded as saved"],
@@ -37,6 +38,11 @@ const MUTANTS = [
   ["MUT-22", "docs/app/js/crypt.js", "export const fileProtected = (id = State.id) => protMeta(id).state !== \"none\" || legacyMeta(id).state !== \"none\";", "export const fileProtected = (id = State.id) => !!protRecord(id) || !!legacyRecord(id);", "TC-BAK-015", T.BAK, "rev2-2: damaged or unreadable protection metadata counts as 'not protected' (built-in key used)"],
   ["MUT-23", "docs/app/js/crypt.js", "  return protMeta(id).state === \"none\" && legacyMeta(id).state === \"none\";", "  return true;", "TC-BAK-016", T.BAK, "rev2-2: a key removal the browser refused is reported as done"],
   ["MUT-24", "docs/app/js/db.js", "    timer = setTimeout(() => done({ ok: false, reason: \"timeout\" }), openTimeoutMs);", "    timer = null;", "TC-MIG-026", T.MIG, "rev2-3: no database-open timeout (the page waits forever)"],
+  // O-13 (MC-UX-01): an automatic reload must not overwrite what changed in this window while its read was on the way
+  ["MUT-25", "docs/app/js/core.js", "  if (stillValid && !stillValid(seq)) return null;", "  ;", "TC-CON-028", T.CON, "o-13: the reload guard is removed (a detected conflict is cleared, the screen replaced)"],
+  ["MUT-26", "docs/app/js/core.js", "  if (stillValid && !stillValid(seq)) return null;", "  ;", "TC-CON-029", T.CON, "o-13: the reload guard is removed (an unsaved change is overwritten silently)"],
+  ["MUT-27", "docs/app/js/core.js", "seq === loads && storageReady() && State.id === id && rev === r0 && baseText === b0 && State.recovery === rc0\n    && ", "", "TC-CON-031", T.CON, "o-13: the guard compares the screen data only (an older overlapping read is applied over a newer one)"],
+  ["MUT-28", "docs/app/js/core.js", "if (curRev === baseRev && (cur ? cur.text === base : base === null)) { P.put(", "if (true) { P.put(", "TC-BRW-090", "browser", "o-13: the revision check is removed - the corrected two-tab test must fail"],
   ["MUT-10", "docs/app/js/csv.js", "if (split.unbalanced) {", "if (false) {", "TC-CSV-012", T.CSV, "DATA-017: an unbalanced quote swallows rows again"],
 ];
 const run = (file, id) => {

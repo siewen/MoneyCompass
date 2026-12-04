@@ -20,10 +20,16 @@ test("TC-BRW-090 DATA-006 two real tabs add different entries at the same moment
   const a = await startFresh(browser, server), t2 = await secondTab(a, server);
   await core(a.page, async c => { c.State.data.Expenses.push({ Id: "base", Date: "2026-11-01T00:00:00", Amount: 1, Category: "Food", Description: "SYNTH-BASE", Essential: false }); await c.save(); });
   await expect.poll(() => core(t2.page, c => c.State.data.Expenses.map(e => e.Id))).toContain("base");      // the other tab picked it up
-  await Promise.all([
-    core(a.page, async c => { c.State.data.Expenses.push({ Id: "t1", Date: "2026-11-02T00:00:00", Amount: 2, Category: "Food", Description: "SYNTH-TAB1", Essential: false }); return c.save(); }),
-    core(t2.page, async c => { c.State.data.Expenses.push({ Id: "t2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "SYNTH-TAB2", Essential: false }); return c.save(); }),
-  ]);
+  // O-13: two page.evaluate calls in Promise.all do not run at the same moment. When tab 2 had already reloaded tab 1's saved revision, its save was a
+  // legitimate sequential write on the latest revision (both entries stored, no conflict) - not the concurrent case this test is about. Two barriers
+  // make the changes concurrent. Barrier 1: both tabs add their entry in memory against the same stored revision, neither saves yet (an unsaved change
+  // holds off the automatic reload, so both stay on that revision).
+  await core(a.page, c => { c.State.data.Expenses.push({ Id: "t1", Date: "2026-11-02T00:00:00", Amount: 2, Category: "Food", Description: "SYNTH-TAB1", Essential: false }); });
+  await core(t2.page, c => { c.State.data.Expenses.push({ Id: "t2", Date: "2026-11-03T00:00:00", Amount: 3, Category: "Food", Description: "SYNTH-TAB2", Essential: false }); });
+  const prepared = await Promise.all([a.page, t2.page].map(p => core(p, c => [c.State.data.Expenses.map(e => e.Id).sort(), c.hasUnsavedChanges()])));
+  expect(prepared, "both tabs prepared their change against the same stored version [base], neither has saved").toEqual([[["base", "t1"], true], [["base", "t2"], true]]);
+  // Barrier 2: both save at once. The assertions below are unchanged.
+  await Promise.all([core(a.page, c => c.save()), core(t2.page, c => c.save())]);
   const id = await currentId(a.page);
   const storedIds = JSON.parse(await storedText(a.page, id)).Expenses.map(e => e.Id).sort();
   expect([["base", "t1"], ["base", "t2"]], "exactly one tab's version is stored, never a combination").toContainEqual(storedIds);
