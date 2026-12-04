@@ -97,7 +97,7 @@ test("TC-BRW-044 DATA-005 the backup reminder is shown to a free user who has en
   await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle("rem-dir", { create: true }); window.showDirectoryPicker = async () => dir; });
   const bar = page.locator("#backup-bar"); await expect(bar).toBeVisible(); await expect(bar).toContainText("Protect your data");
   await shot(page, `${SHOTS}/backup-reminder-en.png`);
-  await bar.getByRole("button", { name: "Choose where to keep it" }).click(); await expect(bar).toBeHidden();
+  await bar.getByRole("button", { name: "Choose where to keep it" }).click(); await plainBackup(page); await expect(bar).toBeHidden();
   expect(await page.evaluate(async () => (await import("/app/js/backup.js")).backupInfo().status)).toBe("on");
   await a.context.close();
 });

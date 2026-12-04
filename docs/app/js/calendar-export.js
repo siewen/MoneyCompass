@@ -52,7 +52,7 @@ const HOW = () => [
   ["Outlook.com", [T("Open outlook.com → Calendar → Add calendar → Upload from file."), T("Choose the file and the calendar, then Import.")]],
   [T("New Outlook for Windows"), [T("Calendar → Add calendar → Upload from file."), T("Choose the file and the calendar, then Import.")]],
   [T("Classic Outlook"), [T("File → Open & Export → Import/Export → Import an iCalendar (.ics) file."), T("Choose the file, then Import (not “Open as new”).")]]];
-let last = { details: false, amounts: false, reminder: "1" };      // for this visit only; details and amounts are off again after a restart
+let lastReminder = "1";      // kept for this visit. Names and amounts are off every time the window opens: a choice made for a file must not apply to a link to Google later
 
 /** The window. start: { key, date } (one event), { key } (one regular payment) or { month } (the page button). */
 export async function openCalendarExport(start = {}) {
@@ -63,7 +63,7 @@ export async function openCalendarExport(start = {}) {
   const repeats = one && one.rule.Frequency !== ONE_TIME, day = start.date || (one && nextDate(one));
   const scopes = one ? [["one", T("Only this date: {0}", fmtDate(day))], ...(repeats ? [["series", T("The whole series: {0}", freqLabel(one.rule.Frequency))], ["own", T("All dates in a period")]] : [])]
     : [["next30", T("Upcoming: the next 30 days")], ["next90", T("Upcoming: the next 90 days")], ["month", T("Month: {0}", monthName(month))], ["own", T("My own period")], ["series", T("Regular payments as repeating events")]];
-  const st = { scope: one && !start.date && repeats ? "series" : scopes[0][0], off: new Set(), ...last };
+  const st = { scope: one && !start.date && repeats ? "series" : scopes[0][0], off: new Set(), details: false, amounts: false, reminder: lastReminder };
   const box = popup(`<div class="box-head"><span class="box-icon">📅</span><h2>${esc(T("Add to calendar"))}</h2><button type="button" class="nw-x" data-close aria-label="${esc(T("Close"))}">✕</button></div>
     <form class="cx" onsubmit="return false">
       <fieldset class="cx-scope"><legend>${esc(T("What do you want to add?"))}</legend>${scopes.map(([k, l]) => `<label class="check"><input type="radio" name="scope" value="${k}"${k === st.scope ? " checked" : ""}><span>${esc(l)}</span></label>`).join("")}
@@ -110,7 +110,7 @@ export async function openCalendarExport(start = {}) {
   };
   form.onchange = e => { const n = e.target.name; if (!n) return;
     if (n === "scope") { st.scope = e.target.value; draw(); } else if (n === "from" || n === "to") draw();
-    else if (n === "details" || n === "amounts") { st[n] = last[n] = e.target.checked; preview(); } else if (n === "reminder") st.reminder = last.reminder = e.target.value; };
+    else if (n === "details" || n === "amounts") { st[n] = e.target.checked; preview(); } else if (n === "reminder") st.reminder = lastReminder = e.target.value; };
   const howTo = () => { const h = q(".cx-how"); h.open = true; h.scrollIntoView({ block: "nearest" }); };
   q('[data-cx="file"]').onclick = async () => { const list = await exportEvents(d, what(), st); if (!list.length) return;
     download(`MoneyCompass-calendar-${stamp()}.ics`, icsFile(list, { reminder: st.reminder === "none" ? "none" : Number(st.reminder) }), "text/calendar;charset=utf-8");
