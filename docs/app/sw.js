@@ -10,10 +10,10 @@
 //    app page in its place (SW-001). A server error, a missing answer or an answer of the wrong type never replaces a cached copy (SW-008).
 //  * Only the files listed below and rates.json are ever stored. rates.json is fetched from the network first and cached under ONE key; an answer
 //    from the cache carries X-MC-Offline, so the app never presents it as new (SW-004, SW-010).
-const CACHE = "moneycompass-v403";
-const BUILD = "sha256:58dc8f40f6f3318a8c5f0613cfe34208c35a270e397112dcb6ed5a240b1827d0";
+const CACHE = "moneycompass-v406";
+const BUILD = "sha256:69cafc9c5b66ea3edc1220c789e82e7e2e5fdf95001139bfce450ccb6076075f";
 const FILES = ["./", "index.html", "app.css", "hell.css", "manifest.webmanifest", "js/main.js", "js/tax-rates.js", "js/score-info.js", "js/glossary.js", "js/lang-new.js", "js/card-links.js", "js/page-hints.js", "js/tour.js", "js/lang-advisors.js", "js/version.js", "js/core.js", "js/db.js", "js/app.js", "js/ui.js", "js/charts.js",
-  "js/csv.js", "js/rates.js", "js/offers.js", "js/pages-main.js", "js/pages-pro.js", "js/dialogs.js", "js/guide.js", "js/news.js", "js/calendar.js", "js/lang-table.js", "js/lang-extra.js",
+  "js/csv.js", "js/rates.js", "js/offers.js", "js/pages-main.js", "js/pages-pro.js", "js/dialogs.js", "js/guide.js", "js/news.js", "js/calendar.js", "js/search.js", "js/office.js", "js/lang-table.js", "js/lang-extra.js",
   "js/advice.js", "js/assessment.js", "js/engine/index.js", "js/engine/state.js", "js/engine/snapshot.js", "js/engine/registry.js", "js/engine/advisors.js", "js/engine/tax-advisor.js", "js/engine/collect.js", "js/engine/wealth-math.js", "js/engine/wealth-advisor.js", "js/engine/invest-advisor.js", "js/engine/goal-advisor.js", "js/networth.js", "js/demo.js", "js/optcenter.js", "js/debts.js", "js/lock.js", "js/crypt.js", "js/savings-check.js", "js/backup.js", "js/import.js", "js/reports.js", "js/investments.js", "js/invest-import.js",
   "js/about-help.js", "js/alive.js", "js/dash.js", "js/export-dialog.js", "js/nw.js", "js/ov-charts.js", "js/page-head.js", "js/taxes.js", "ux.css", "js/ux/modes.js", "js/ux/views.js", "js/ux/picker.js", "js/ux/settings.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", "../logo.svg", "brand.svg"];

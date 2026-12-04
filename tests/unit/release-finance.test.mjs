@@ -230,7 +230,7 @@ test("TC-REL-020 FR-02 a period in the future holds planned payments only and no
 
 test("TC-REL-021 FR-02 report averages use complete months with entries only (a running month is not a month)", () => {
   use({ Expenses: [...REGULAR, E(2026, 12, 2, 600)] }); const s = reportSections(reportRange({ period: "last3" })).find(x => x[0] === "summary")[2], v = l => s.find(x => x[0] === l)[1];
-  assert.equal(v("Complete months used for the averages"), 2); near(v("Outflows per month (average)"), (4883 + 5076) / 2); near(v("Outflows in this period"), 4883 + 5076 + 600);
+  assert.equal(v("Complete months used for the averages"), "2", "a count, not an amount of money"); near(v("Outflows per month (average)"), (4883 + 5076) / 2); near(v("Outflows in this period"), 4883 + 5076 + 600);
 });
 
 // ================================================================= FR-09 first payment

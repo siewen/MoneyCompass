@@ -1,7 +1,7 @@
 // "Where should my savings go?" and promotion reminders.
 // Compares what each savings entry earns now with today's best bank offers (from rates.json),
 // and warns before a promotion ends – after that most banks pay only about 0.5%.
-import { T, State, save, Calc, pln, rate, fmtDate, isoDate, today, addDays, uuid, license, promo, currentRate, duePromos, fromPln } from "./core.js";
+import { T, State, save, Calc, pln, rate, fmtDate, isoDate, today, addDays, uuid, license, promo, currentRate, duePromos, dueMaturities, maturity, fromPln } from "./core.js";
 import { esc, card, heading, hint, popup, confirmBox, toast } from "./ui.js";
 import { App } from "./app.js";
 import { Rates } from "./rates.js";
@@ -9,7 +9,7 @@ import { Rates } from "./rates.js";
 const TAX = 0.81;   // 19% Belka tax
 
 /** For one savings entry: the offer that would bring the most extra interest, after tax. */
-function bestMove(d, h) {
+export function bestMove(d, h) {
   const amount = Calc.toPln(h.Amount, h.Currency, d.Settings);
   if (!(amount > 0) || !h.Safe || h.Currency !== "PLN") return null;
   const p = promo(h);
@@ -122,6 +122,14 @@ export function promoBadge(h) {
   return `<span class="hint ${cls}">🎁 ${esc(text)}</span>`;
 }
 
+/** MC-RELEASE-01 (FR-08): the badge of a term deposit: "🏁 Term ends 20.12.2026 · in 16 days". */
+export function maturityBadge(h) {
+  const p = maturity(h);
+  if (!p) return "";
+  const text = p.ended ? T("Term ended {0}", fmtDate(p.end)) : p.daysLeft === 0 ? T("Term ends today") : p.daysLeft === 1 ? T("Term ends tomorrow") : T("Term ends {0} · in {1} days", fmtDate(p.end), p.daysLeft);
+  return `<span class="hint ${p.ended || p.daysLeft > Math.max(0, p.before) ? "primary" : "warn"}" data-maturity="${h.Id}">🏁 ${esc(text)}</span>`;
+}
+
 /** The card in My savings (and the tip on the Overview). */
 export function adviceCard(d) {
   const all = moves(d);
@@ -168,26 +176,56 @@ async function movedIt(m) {
   save(); toast(T("Updated: {0}.", m.o.Bank)); App.refresh();
 }
 
-/** On start: one box when a promotion ends soon (once a day, "Remind me tomorrow" or "Don't remind me again"). */
-export function promoReminder() {
-  const d = State.data, todayIso = isoDate(today());
-  const due = duePromos(d).filter(x => x.h.PromoSnooze !== todayIso && x.h.PromoDone !== x.h.PromoEnd);
-  if (!due.length) return false;
-  const { h, p } = due[0];
-  const m = bestMove(d, h);
-  const box = popup(`<div class="box-head"><span class="box-icon warn">⏰</span><h2>${esc(p.ended ? T("Your promotion has ended") : T("Your promotion ends soon"))}</h2></div>
-    <p><b>${esc(p.ended ? T("{0}: the {1} ended on {2}.", h.Name, rate(+h.RatePercent || 0), fmtDate(p.end)) : T("{0}: the {1} ends on {2} – in {3} days.", h.Name, rate(+h.RatePercent || 0), fmtDate(p.end), p.daysLeft))}</b></p>
+// ---------------------------------------------------------------- MC-RELEASE-01 (FR-06, FR-08): reminders
+const SHOWN = "mc-reminded";
+const shownToday = () => { try { const x = JSON.parse(localStorage.getItem(SHOWN) || "{}"); return x.day === isoDate(today()) ? x.keys || [] : []; } catch { return []; } };
+const markShown = key => { try { localStorage.setItem(SHOWN, JSON.stringify({ day: isoDate(today()), keys: [...new Set([...shownToday(), key])] })); } catch { /* private window */ } };
+/** Everything there is to be reminded of in this profile, the nearest first: promotions that end and terms that end. The one list behind the bell and
+ *  the box at the start. "Don't remind me again" holds for that date; a changed date reminds again. key stays the same while nothing changes. */
+export function reminders(d = State.data) {
+  const todayIso = isoDate(today()), stage = p => p.ended ? "ended" : p.daysLeft === 0 ? "today" : "soon";
+  const promos = duePromos(d).filter(x => x.h.PromoDone !== x.h.PromoEnd).map(({ h, p }) => ({ kind: "promo", h, p, key: `promo:${h.Id}:${h.PromoEnd}:${stage(p)}`, snoozed: h.PromoSnooze === todayIso, icon: "⏰",
+    text: p.ended ? T("The promotion at {0} ended on {1}", h.Name, fmtDate(p.end)) : p.daysLeft === 0 ? T("The promotion at {0} ends today", h.Name) : T("The promotion at {0} ends in {1} days", h.Name, p.daysLeft) }));
+  const terms = dueMaturities(d).map(({ h, p }) => ({ kind: "maturity", h, p, key: `maturity:${h.Id}:${h.MaturityDate}:${stage(p)}`, snoozed: h.MaturitySnooze === todayIso, icon: "🏁",
+    text: p.ended ? T("The term of {0} ended on {1}", h.Name, fmtDate(p.end)) : p.daysLeft === 0 ? T("The term of {0} ends today", h.Name) : p.daysLeft === 1 ? T("The term of {0} ends tomorrow", h.Name) : T("The term of {0} ends in {1} days", h.Name, p.daysLeft) }));
+  return [...promos, ...terms].sort((a, b) => (a.p.ended - b.p.ended) || Math.abs(a.p.daysLeft) - Math.abs(b.p.daysLeft));
+}
+/** The window of one reminder: what ends, and "Remind me tomorrow" / "Don't remind me again". */
+export function openReminder(r) {
+  const { h, p } = r, d = State.data; markShown(r.key);
+  let head, body;
+  if (r.kind === "promo") {
+    const m = bestMove(d, h);                       // only offers verified within the current window (never an expired or unverified one)
+    head = p.ended ? T("Your promotion has ended") : T("Your promotion ends soon");
+    body = `<p><b>${esc(p.ended ? T("{0}: the {1} ended on {2}.", h.Name, rate(+h.RatePercent || 0), fmtDate(p.end)) : T("{0}: the {1} ends on {2} – in {3} days.", h.Name, rate(+h.RatePercent || 0), fmtDate(p.end), p.daysLeft))}</b></p>
     <p class="hint">${esc(h.RateAfter !== null && h.RateAfter !== undefined && h.RateAfter !== "" ? T("After that it pays {0}.", rate(+h.RateAfter)) : T("After a promotion most banks pay only about 0.5%."))}</p>
-    ${m ? `<p class="good"><b>${esc(T("Best offer now: {0}, {1} → about {2} more after tax in {3} days.", offerName(m.o), rate(m.o.Rate), pln(m.gain), m.days))}</b></p>` : ""}
-    <div class="box-buttons"><button class="btn go" data-r="show">🧭 ${esc(T("Show me where to move it"))}</button>
+    ${m ? `<p class="good"><b>${esc(T("Best offer now: {0}, {1} → about {2} more after tax in {3} days.", offerName(m.o), rate(m.o.Rate), pln(m.gain), m.days))}</b></p>` : ""}`;
+  } else {
+    head = p.ended ? T("A term has ended") : T("A term ends soon");
+    body = `<p><b>${esc(r.text)}${p.ended || p.daysLeft < 2 ? "" : esc(" (" + fmtDate(p.end) + ")")}.</b></p>
+    <p class="hint">${esc(T("You entered this date. What is paid out, or whether the deposit is renewed automatically, is decided by your contract with the bank: check it there."))}</p>`;
+  }
+  const box = popup(`<div class="box-head"><span class="box-icon warn">${r.icon}</span><h2>${esc(head)}</h2></div>${body}
+    <div class="box-buttons"><button class="btn go" data-r="show">${r.kind === "promo" ? "🧭 " + esc(T("Show me where to move it")) : esc(T("Open My Savings"))}</button>
       <button class="btn second" data-r="later">${esc(T("Remind me tomorrow"))}</button>
       <button class="btn second" data-r="done">${esc(T("Don't remind me again"))}</button></div>`, { width: 480, cls: "box" });
+  const K = r.kind === "promo" ? ["PromoSnooze", "PromoDone", "PromoEnd"] : ["MaturitySnooze", "MaturityDone", "MaturityDate"];
   box.el.querySelectorAll("[data-r]").forEach(b => b.onclick = () => {
-    if (b.dataset.r === "later") h.PromoSnooze = todayIso;
-    if (b.dataset.r === "done") h.PromoDone = h.PromoEnd;
-    save(); box.close();
-    if (b.dataset.r === "show") App.go("portfolio");
+    if (b.dataset.r === "later") h[K[0]] = isoDate(today());
+    if (b.dataset.r === "done") h[K[1]] = h[K[2]];
+    if (b.dataset.r !== "show") save();
+    box.close();
+    if (b.dataset.r === "show") App.go("portfolio"); else App.refresh();
   });
+  return box;
+}
+/** At the start: one window for the nearest reminder, at most once a day for each one. busy = another start window (guide, news, tour) was shown:
+ *  then only a short note points to the bell, where every reminder stays until it is dealt with (it never depends on finishing the guide). */
+export function remindAtStart(busy = false) {
+  const open = reminders().filter(r => !r.snoozed && !shownToday().includes(r.key));
+  if (!open.length) return false;
+  if (!busy && !document.querySelector(".popup-back.open")) { openReminder(open[0]); return true; }
+  toast("🔔 " + (open.length === 1 ? open[0].text : T("{0} reminders – see the bell", open.length)));
   return true;
 }
 

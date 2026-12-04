@@ -1,7 +1,7 @@
 // MC-UX-01: page compositions of the Modern, Workspace and Simple interface modes.
 // Nothing here calculates, stores or validates: every figure comes from the same Calc / engine functions as the Classic pages, every add/edit
 // opens the page's own dialog (the existing page is rendered first and stays in the DOM, so its own buttons, forms and checks are used).
-import { T, State, Calc, ChartData, pln, amount, fmtDate, parseDate, today, addDays, monthName, monthStart, categoryLabel, amountsKnown, moduleOn, license, RECEIVED, freqLabel, currentRate, ONE_TIME } from "../core.js";
+import { T, State, Calc, ChartData, pln, plain, amount, fmtDate, parseDate, today, addDays, monthName, monthStart, categoryLabel, amountsKnown, moduleOn, license, RECEIVED, freqLabel, currentRate, ONE_TIME } from "../core.js";
 import { esc } from "../ui.js";
 import { App } from "../app.js";
 import { collectExtras } from "../engine/collect.js";
@@ -82,11 +82,16 @@ export function txRows(d = D()) {
   return rows.filter(r => r.t && !isNaN(r.t)).sort((a, b) => b.t - a.t);
 }
 const txState = new Map();   // per view: { q, kind, cat, month, limit }
-const KIND_TEXT = { expense: "Expense", received: "Money received", transfer: "Transfer" };
+export const KIND_TEXT = { expense: "Expense", received: "Money received", transfer: "Transfer" };
+/** Does an entry match a search text? Every word must be in its description, category, kind or amount (MC-RELEASE-01, FR-05: also the search of the top bar). */
+export function txMatches(r, q) {
+  const num = Number.isFinite(r.amount) ? plain(r.amount) + " " + String(r.amount) : "", hay = [r.name, r.cat, r.catText, T(KIND_TEXT[r.kind]), num].join(" ").toLowerCase();
+  return q.trim().toLowerCase().split(/\s+/).every(w => hay.includes(w));
+}
 function txFiltered(rows, s) {
-  const q = s.q.trim().toLowerCase();
+  const q = s.q.trim();
   return rows.filter(r => (s.kind === "all" || r.kind === s.kind) && (!s.cat || r.cat === s.cat) && (!s.month || monthStart(r.t).getTime() === +s.month)
-    && (!q || (r.name + " " + r.catText + " " + T(KIND_TEXT[r.kind])).toLowerCase().includes(q)));
+    && (!q || txMatches(r, q)));
 }
 /** A table (wide screens) or list (phones) of recorded entries with search and filters. kinds: which kinds this view offers. */
 export function txView(key, kinds = ["expense", "received", "transfer"], { compact = false, title = "" } = {}) {

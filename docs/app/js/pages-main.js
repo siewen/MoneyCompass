@@ -4,7 +4,7 @@ import { goAttr } from "./page-head.js";
 import {
   T, State, save, Calc, Advisor, ChartData, COLORS, pln, rate, amount, num, plain, fmtDate, parseDate, isoDate, inputDate,
   today, addDays, addMonths, monthStart, monthName, monthsCount, uuid, categories, findCategory, categoryLabel, categoryIcon,
-  addCategory, removeCategory, updateCategory, ICON_CHOICES, OTHER, license, moduleOn, FREQUENCIES, ONE_TIME, RECEIVED, LOAN_CATEGORY, netFromGross, loanPlan, currentRate, duePromos, freqLabel, customFrequency, parseCustom, repeatingExpenses, setReceivedRepeat, receivedRepeatOn, setRepeat, seriesKey, toBin, restoreFromBin, binLabel,
+  addCategory, removeCategory, updateCategory, ICON_CHOICES, OTHER, license, moduleOn, FREQUENCIES, ONE_TIME, RECEIVED, LOAN_CATEGORY, netFromGross, loanPlan, currentRate, duePromos, maturity, MATURITY_CHOICES, validDate, freqLabel, customFrequency, parseCustom, repeatingExpenses, setReceivedRepeat, receivedRepeatOn, setRepeat, seriesKey, toBin, restoreFromBin, binLabel,
   matchKey, lang, learnCategory, similarExpenses, setCategory, goalSaved, savingsRateText, mainCur, currentName, amountsKnown, UNKNOWN_SHOWN } from "./core.js";
 import { pageHead, band, si, IC, ring } from "./page-head.js";
 const LOC = () => ({ en: "en-GB", pl: "pl-PL" })[lang()] || "en-GB";
@@ -18,7 +18,7 @@ import { NEW_CAT } from "./ui.js";
 import { esc, card, heading, hint, row, field, textInput, numInput, dateInput, select, check, button, values, popup, confirmBox, toast, ICON, ICONS, headingTip, categoryBox, infoTip } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { Rates } from "./rates.js";
-import { adviceCard, bindAdvice, promoBadge, moves, offerStatus, verifiedText } from "./advice.js";
+import { adviceCard, bindAdvice, promoBadge, maturityBadge, reminders, moves, offerStatus, verifiedText } from "./advice.js";
 import { loanWarning } from "./pages-pro.js";
 import { openSavingsCheck, savedChecksCard, bindSavedChecks, savingsChartCard, bindSavingsChart, savingsData } from "./savings-check.js";
 
@@ -1201,7 +1201,8 @@ export const Portfolio = {
     const head = pageHead({ icon: "pig", title: T("My Savings"), sub: T("Track, grow and optimize your savings portfolio."),
       kpis: [{ l: T("Total Savings"), v: pln(p.total), icon: "pig" }, { l: T("Net Growth"), v: (growth >= 0 ? "+" : "−") + pln(Math.abs(growth)), icon: "bars", cls: "in" },
         { l: T("Annual Interest Projection"), v: pln(p.yearly), icon: "percent", cls: "rate" }, { l: T("Savings Health Score"), v: score + " / 100", icon: "star", cls: "left" }] });
-    const dueTxt = duePromos(d).map(({ h, p: q }) => `<p class="${q.ended ? "bad" : "warn"} promo-alert"><b>⏰ ${esc(q.ended ? T("The promotion at {0} ended on {1}.", h.Name, fmtDate(q.end)) : T("The promotion at {0} ends on {1} – in {2} days.", h.Name, fmtDate(q.end), q.daysLeft))}</b></p>`).join("");
+    const dueTxt = duePromos(d).map(({ h, p: q }) => `<p class="${q.ended ? "bad" : "warn"} promo-alert"><b>⏰ ${esc(q.ended ? T("The promotion at {0} ended on {1}.", h.Name, fmtDate(q.end)) : T("The promotion at {0} ends on {1} – in {2} days.", h.Name, fmtDate(q.end), q.daysLeft))}</b></p>`).join("")
+      + reminders(d).filter(r => r.kind === "maturity").map(r => `<p class="warn promo-alert"><b>🏁 ${esc(r.text)}</b></p>`).join("");   // FR-08
     const opp = mvShown.length ? mvShown.slice(0, 2).map((m, i) => `<div class="sv-op"><span class="sv-opi">${si(IC.repeat, 34)}</span>
         <div class="sv-opt"><em class="sv-tag${i ? " rec" : ""}">${esc(i ? T("Recommended") : T("High Opportunity"))}</em><b>${esc(T("Move {0}", pln(m.moved)))}</b>
           <small>${esc(T("From: {0}", m.h.Name))} → ${esc(T("To: {0}", offerNm(m.o)))}</small><small>${esc(verifiedText(m.o))}${m.o.Caveats?.length ? " · " + esc(T("check the conditions on the bank's page")) : ""}</small></div>
@@ -1224,7 +1225,7 @@ export const Portfolio = {
       lineChart(labs.map((l, i) => i % Math.ceil(steps / 6) === 0 ? l : ""), [{ vals: tot, color: "#2EDC9A", dots: true }, { vals: inv, color: "#3B9BFF", dots: true }, { vals: intr, color: "#F5A623", dots: true }], { w: 700, h: 200 }),
       { klass: "sv-chart", extra: `<span class="sv-tabs">${[1, 3, 5].map(n => `<button type="button" data-svr="${n}" class="${n === yrs ? "on" : ""}">${n} ${esc(n === 1 ? T("Year") : T("Years"))}</button>`).join("")}</span>` });
     const holdCard = dcard("bank", "res", T("Accounts & Holdings"), (d.Holdings.length ? `<div class="sv-hl">${hv.map(({ x, pl, r: rr }) => `<div class="sv-h" data-edit-holding="${x.Id}"><span class="sv-hi">${si(x.Place === "Cash" ? IC.coins || IC.bank : IC.bank, 26)}</span>
-        <div class="sv-hn"><b>${esc(x.Name)}</b><small>${esc(T("Annual Return: {0}", pln(pl * rr / 100)))}</small>${promoBadge(x)}</div>
+        <div class="sv-hn"><b>${esc(x.Name)}</b><small>${esc(T("Annual Return: {0}", pln(pl * rr / 100)))}</small>${promoBadge(x)}${maturityBadge(x)}</div>
         <div class="sv-hv">${amount(x.Amount, x.Currency)}</div><div class="sv-hr">${esc(rate(rr))}</div>
         <span class="sv-hx">${infoBtn("holding", x)}<button class="icon-btn danger" data-del-holding="${x.Id}">🗑</button></span></div>`).join("")}</div>` : `<p class="hint sv-go" data-sv-add role="button" tabindex="0">${esc(T("Nothing added yet."))} <b>${esc(T("Add your first savings account"))} →</b></p>`), { klass: "sv-hold", extra: `<button class="pm-btn" data-action="sv-checks" title="${esc(T("Statement analyses"))}" aria-label="${esc(T("Statement analyses"))}">±</button>` });
     const risk = x => x.Safe ? T("Low") : T("High");
@@ -1241,7 +1242,7 @@ export const Portfolio = {
         ${field(T("Institution"), textInput("name", f.Name, T("e.g. {0}", "ING, Revolut, …")))}
         ${field(T("Account Type"), select("place", PLACES.map(x => [x, T(x)]), f.Place))}${field(T("Currency"), select("currency", CURRENCIES, f.Currency))}
         <div class="two">${field(T("Balance"), numInput("amount", plain(f.Amount), "10000"))}${field(T("Interest Rate (%)"), numInput("rate", plain(f.RatePercent), "0"))}</div>
-        <details class="deposit sv-more"${f.Deposit > 0 || f.PromoEnd ? " open" : ""}><summary>${esc(T("More options"))}</summary>
+        <details class="deposit sv-more"${f.Deposit > 0 || f.PromoEnd || f.MaturityDate ? " open" : ""}><summary>${esc(T("More options"))}</summary>
         ${check("safe", T("Safe money (guaranteed, e.g. bank)"), f.Safe)}
         <div class="two">${field(T("Regular deposit (zł)"), numInput("deposit", plain(f.Deposit), "500"))}${field(T("How often"), select("depfreq", FREQUENCIES.filter(x => x[0] !== ONE_TIME).map(x => [x[0], T(x[0])]), f.DepositFrequency || "Monthly"))}</div>
         <div class="two">${field(T("Date of a payment (last or next one)"), dateInput("depdate", inputDate(parseDate(f.DepositDate || isoDate(today())))))}
@@ -1249,6 +1250,9 @@ export const Portfolio = {
           <datalist id="dep-accounts">${[T("Current account"), ...d.Holdings.filter(x => !h || x.Id !== h.Id).map(x => x.Name)].map(n => `<option value="${esc(n)}">`).join("")}</datalist>
         <div class="two">${field(T("Promotion ends on"), `<input type="date" name="promoend" value="${f.PromoEnd ? inputDate(parseDate(f.PromoEnd)) : ""}">`)}
           ${field(T("Rate after the promotion (% per year)"), numInput("rateafter", f.RateAfter !== null && f.RateAfter !== undefined ? plain(f.RateAfter) : "", "0,5"))}</div>
+        <div class="two">${field(T("Term ends on (maturity, optional)"), `<input type="date" name="maturity" value="${validDate(f.MaturityDate) ? inputDate(parseDate(f.MaturityDate)) : ""}">`)}
+          ${field(T("Remind me"), select("maturityremind", MATURITY_CHOICES.map(n => [String(n), n < 0 ? T("No reminder") : n === 0 ? T("On that day") : n === 1 ? T("1 day before") : T("{0} days before", n)]), String(maturity(f)?.before ?? 7)))}</div>
+        <p class="hint">${esc(T("For a term deposit or bond: the date appears in the calendar and you are reminded. It does not say what the bank pays back."))}</p>
         </details>
         <div class="buttons">${button("＋ " + (h ? T("Save changes") : T("Add Account")), "save-holding", "main sv-addbtn")}${h ? button(T("Cancel editing"), "cancel-holding") : ""}</div></form></div>`;
     const bot = `<div class="nw-card rp-sum sv-bot"><div class="sv-b1"><span class="rp-si i-res">${si(IC.check, 44)}</span><div><small>${esc(T("Wealth Health Score"))}</small><b>${score} / 100</b></div></div>
@@ -1276,7 +1280,9 @@ export const Portfolio = {
       const dep = num(v.deposit) || 0;
       const item = { Name: v.name.trim() || T(v.place), Place: v.place, Amount: amt, Currency: v.currency, RatePercent: num(v.rate) || 0, Safe: v.safe,
         Deposit: dep, DepositFrequency: dep > 0 ? v.depfreq : "", DepositDate: dep > 0 ? isoDate(parseDate(v.depdate)) : null, DepositFrom: dep > 0 ? (v.depfrom || "").trim() : "",
-        PromoEnd: v.promoend ? isoDate(parseDate(v.promoend)) : null, RateAfter: v.rateafter !== "" && !isNaN(num(v.rateafter)) ? num(v.rateafter) : null };
+        PromoEnd: v.promoend ? isoDate(parseDate(v.promoend)) : null, RateAfter: v.rateafter !== "" && !isNaN(num(v.rateafter)) ? num(v.rateafter) : null,
+        MaturityDate: v.maturity && validDate(v.maturity) ? isoDate(parseDate(v.maturity)) : null, MaturityRemind: v.maturity ? Number(v.maturityremind) : null };
+      if (v.maturity && (!item.MaturityDate || parseDate(v.maturity).getFullYear() < 1990 || parseDate(v.maturity).getFullYear() > 2150)) { toast(T("Please enter a valid date for the end of the term."), "bad"); return; }
       if (h) { Object.assign(h, item); toast(T("Updated: {0}.", item.Name)); editHolding = null; }
       else { d.Holdings.push({ Id: uuid(), ...item }); toast(T("Added: {0}.", item.Name)); }
       save(); App.refresh();
@@ -1318,11 +1324,11 @@ export function binCard(kinds) {
 // ---------- ⓘ: what the bank file says about an entry (accounts, name, title) ----------
 const INFO_LISTS = { expense: "Expenses", received: "Received", transfer: "Transfers", holding: "Holdings" };
 const hasInfo = (kind, x) => kind === "holding"
-  ? !!(x.DepositInfo || x.DepositFrom || State.data.Transfers.some(t => t.HoldingId === x.Id && t.Info))
+  ? !!(x.DepositInfo || x.DepositFrom || validDate(x.MaturityDate) || State.data.Transfers.some(t => t.HoldingId === x.Id && t.Info))
   : !!(x.Info && Object.keys(x.Info).length);
 /** The ⓘ button – only for entries that have details from the bank import. */
 export function infoBtn(kind, x) {
-  return hasInfo(kind, x) ? `<button class="icon-btn c-info" data-info="${kind}:${x.Id}" title="${esc(T("Details from the bank statement"))}">ⓘ</button>` : "";
+  return hasInfo(kind, x) ? `<button class="icon-btn c-info" data-info="${kind}:${x.Id}" title="${esc(kind === "holding" ? T("Details") : T("Details from the bank statement"))}">ⓘ</button>` : "";
 }
 function infoRows(info, incoming = false) {
   // Card payments, BLIK and cash: the bank file has no account of the shop – say so instead of leaving it out
@@ -1341,6 +1347,9 @@ export function showInfo(kind, id) {
   if (!x) return;
   let body = "";
   if (kind === "holding") {
+    const mt = maturity(x);
+    if (mt) body += `<h3>🏁 ${esc(T("Term ends (maturity)"))}</h3>` + row(T("Date"), fmtDate(mt.end)) + row(T("Reminder"), esc(mt.before < 0 ? T("No reminder") : mt.before === 0 ? T("On that day") : mt.before === 1 ? T("1 day before") : T("{0} days before", mt.before))) +
+      hint(T("You entered this date. What is paid out, or whether the deposit is renewed automatically, is decided by your contract with the bank: check it there."));
     if (x.Deposit > 0) body += `<h3>🔁 ${esc(T("Regular deposit"))}</h3>` + row(T("Amount"), pln(x.Deposit)) + row(T("How often"), esc(freqLabel(x.DepositFrequency || "Monthly"))) +
       (x.DepositFrom ? row(T("From which account"), esc(x.DepositFrom)) : "") + (x.DepositInfo ? infoRows(x.DepositInfo) : "");
     const tr = d.Transfers.filter(t => t.HoldingId === x.Id).sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
@@ -1350,7 +1359,7 @@ export function showInfo(kind, id) {
     body = row(T("Date"), fmtDate(x.Date)) + row(T("Amount"), pln(x.Amount)) + infoRows(x.Info || {}, kind === "received");
   }
   const p = popup(`<div class="box-head"><span class="box-icon">ⓘ</span><h2>${esc(x.Description || x.Name || "–")}</h2></div>${body}
-    ${hint(T("From the imported bank file. It stays only in this browser."))}
+    ${kind === "holding" && !x.DepositInfo && !d.Transfers.some(t => t.HoldingId === x.Id) ? "" : hint(T("From the imported bank file. It stays only in this browser."))}
     <div class="box-buttons"><button class="btn main" data-close>${esc(T("OK"))}</button></div>`, { width: 520, cls: "box" });
   return p;
 }

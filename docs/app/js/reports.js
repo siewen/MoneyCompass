@@ -1,7 +1,7 @@
 // Reports tab: choose the period and what to include, see the key figures, export to Excel, PDF or Word.
 import {
   T, State, save, Calc, Advisor, ChartData, pln, rate, fmtDate, parseDate, monthName, monthStart, addMonths, addDays, today, isoDate,
-  ONE_TIME, RECEIVED, currentName, savingsRateText, goalSaved, moduleOn, license, categoryIcon, validDate,
+  ONE_TIME, RECEIVED, currentName, savingsRateText, goalSaved, moduleOn, license, categoryIcon, validDate, lang,
 } from "./core.js";
 import { esc, card, heading, hint, row, button, toast, alertBox, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
@@ -9,6 +9,7 @@ import { monthBars, donut, savingsChart } from "./charts.js";
 import { savingsData } from "./savings-check.js";
 import { ovTrend } from "./ov-charts.js";
 import { IC, goAttr } from "./page-head.js";
+import { xlsx, docx, XLSX_TYPE, DOCX_TYPE } from "./office.js";
 
 const D = () => State.data;
 // MC-RELEASE-01 (FR-03): an amount that is not known is never 0 and never a number: it is the word "unknown", on screen and in every file
@@ -73,7 +74,8 @@ export function reportSections(r = reportRange()) {
     [T("Balance"), flow(bal)],
     ...(f.unknown.length ? [[T("Amounts that are not known"), unknownNames(f).join("; ")]] : []),
     ...(f.upcoming.length ? [[T("Still planned until {0}: inflows (not included above)", fmtDate(f.until)), round(sum(f.upcoming, "in"))], [T("Still planned until {0}: outflows (not included above)", fmtDate(f.until)), round(sum(f.upcoming, "out"))]] : []),
-    [T("Complete months used for the averages"), n],
+    [T("Complete months used for the averages"), String(n)],   // a count: never shown as an amount of money
+   
     [T("Inflows per month (average)"), per("income")], [T("Outflows per month (average)"), per("expenses")],
     [T("Savings rate"), inflow > 0 && known(bal) ? savingsRateText(bal, inflow) : "–"],
     [T("Savings today"), round(p.total)], [T("Secure savings (bank, cash)"), round(p.safe)], [T("Investments at risk (crypto, securities)"), round(p.risky)],
@@ -201,49 +203,29 @@ function printReport() {
   setTimeout(() => { w.focus(); w.print(); }, 400);
   return true;
 }
+// MC-RELEASE-01 (FR-07): both files are written by office.js in this browser, also without a network
 async function exportExcel() {
-  if (!window.XLSX) await new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-    sc.onload = res; sc.onerror = () => rej(new Error("Excel library could not be loaded.")); document.head.appendChild(sc);
-  });
-  const X = window.XLSX, wb = X.utils.book_new(), used = new Set();
-  for (const [, title, rows] of chosen()) {
-    let name = title.replace(/[\\/?*[\]:]/g, "").slice(0, 31); while (used.has(name)) name = name.slice(0, 29) + "2"; used.add(name);
-    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), name);
-  }
-  X.writeFile(wb, `MoneyCompass-report-${stamp()}.xlsx`);
+  const file = await xlsx(chosen().map(([, title, rows]) => ({ name: title, rows })), { title: T("MoneyCompass report") });
+  download(`MoneyCompass-report-${stamp()}.xlsx`, file, XLSX_TYPE);
 }
 /** Word: a real .docx (Word, LibreOffice, Google Docs), tables and the diagrams as pictures. */
-const loadScript = src => new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error("Word library could not be loaded.")); document.head.appendChild(sc); });
 async function exportWord() {
-  if (!window.docx) await loadScript("https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js");
-  const X = window.docx, r = reportRange(), parts = chosen();
-  const charts = wantCharts() ? reportCharts(r) : [];
-  const text = (t, o = {}) => new X.TextRun({ text: String(t ?? ""), size: 18, ...o });
-  const cell = (t, head) => new X.TableCell({ children: [new X.Paragraph({ children: [text(t, head ? { bold: true, color: "FFFFFF" } : {})] })],
-    ...(head ? { shading: { type: X.ShadingType.CLEAR, color: "auto", fill: "0F766E" } } : {}), margins: { top: 40, bottom: 40, left: 80, right: 80 } });
-  const table = rows => new X.Table({ width: { size: 100, type: X.WidthType.PERCENTAGE },
-    rows: rows.map((row, n) => new X.TableRow({ tableHeader: n === 0, children: row.map(c => cell(typeof c === "number" ? pln(c) : c, n === 0)) })) });
-  const h = (t, level) => new X.Paragraph({ heading: level, spacing: { before: 240, after: 80 }, children: [new X.TextRun({ text: t, color: "0F766E", bold: true })] });
-  const chartBlock = {};
+  const r = reportRange(), parts = chosen(), charts = wantCharts() ? reportCharts(r) : [], pics = {};
   for (const c of charts) {
-      if (!parts.some(p => p[0] === c.part)) continue;
-      let png = null; try { png = await toPng(c); } catch { /* left out */ }
-      if (!png) continue;
-      const scale = Math.min(1, 600 / c.w);
-      (chartBlock[c.part] ||= []).push(h(c.title, X.HeadingLevel.HEADING_3),
-        new X.Paragraph({ children: [new X.ImageRun({ data: Uint8Array.from(atob(png), ch => ch.charCodeAt(0)), transformation: { width: Math.round(c.w * scale), height: Math.round(c.h * scale) } })] }),
-        new X.Paragraph({ children: c.legend.flatMap(([l, col], i) => [text((i ? "     " : "") + "■ ", { color: col.replace("#", ""), size: 16 }), text(l, { color: "374151", size: 16 })]) }));
+    if (!parts.some(p => p[0] === c.part)) continue;
+    let png = null; try { png = await toPng(c); } catch { /* left out */ }
+    if (!png) continue;
+    const scale = Math.min(1, 600 / c.w);
+    (pics[c.part] ||= []).push({ type: "h3", text: c.title },
+      { type: "image", png: Uint8Array.from(atob(png), ch => ch.charCodeAt(0)), width: Math.round(c.w * scale), height: Math.round(c.h * scale), alt: c.title + ": " + c.legend.map(x => x[0]).join(", ") },
+      { type: "p", runs: c.legend.flatMap(([l, col], i) => [{ text: (i ? "     " : "") + "■ ", color: col.replace("#", ""), size: 8 }, { text: l, color: "374151", size: 8 }]) });
   }
-  const body = [
-    new X.Paragraph({ heading: X.HeadingLevel.TITLE, children: [new X.TextRun({ text: T("MoneyCompass report"), color: "0F766E", bold: true })] }),
-    new X.Paragraph({ children: [text(`${T("Created on {0}", fmtDate(new Date()))} · ${currentName()} · ${fmtDate(r.from)} – ${fmtDate(r.to)}`, { color: "6B7280" })] }),
-  ];
-  for (const x of fileNotes(r)) body.push(new X.Paragraph({ spacing: { before: 120 }, children: [text(x, { bold: true, color: "6B7280" })] }));
-  for (const [k, title, rows] of parts) body.push(h(title, X.HeadingLevel.HEADING_2), table(rows), ...(chartBlock[k] || []));
-  body.push(new X.Paragraph({ spacing: { before: 240 }, children: [text(T("These suggestions are calculated from what you entered and are estimates. They are not financial, investment or tax advice."), { color: "6B7280", size: 16 })] }));
-  const doc = new X.Document({ creator: "MoneyCompass", title: T("MoneyCompass report"), styles: { default: { document: { run: { font: "Segoe UI" } } } }, sections: [{ children: body }] });
-  download(`MoneyCompass-report-${stamp()}.docx`, await X.Packer.toBlob(doc));
+  const p = (text, more = {}) => ({ type: "p", runs: [{ text, color: "6B7280", ...more }] });
+  const blocks = [{ type: "title", text: T("MoneyCompass report") }, p(`${T("Created on {0}", fmtDate(new Date()))} · ${currentName()} · ${fmtDate(r.from)} – ${fmtDate(r.to)}`),
+    ...fileNotes(r).map(x => p(x, { bold: true })),
+    ...parts.flatMap(([k, title, rows]) => [{ type: "h2", text: title }, { type: "table", rows: rows.map(row => row.map(c => typeof c === "number" ? pln(c) : c)) }, ...(pics[k] || [])]),
+    p(T("These suggestions are calculated from what you entered and are estimates. They are not financial, investment or tax advice."), { size: 8 })];
+  download(`MoneyCompass-report-${stamp()}.docx`, await docx(blocks, { title: T("MoneyCompass report"), lang: lang() === "pl" ? "pl-PL" : "en-GB" }), DOCX_TYPE);
 }
 export async function exportAs(f) {
   if (!(await requirePro(T("Reports")))) return;

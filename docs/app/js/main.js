@@ -1,9 +1,9 @@
 // MoneyCompass web: the window, the tabs and starting up.
 import "./glossary.js";
 import "./alive.js";
-import { store, T, State, startStorage, reloadCurrent, saveStatus, storageReady, hasUnsavedChanges, flush, license, moduleOn, MODULES, lang, currentName, save, lastSaveFailed, summary, fmtDate, changedSinceFile, LANGS, duePromos } from "./core.js";
+import { store, T, State, startStorage, reloadCurrent, saveStatus, storageReady, hasUnsavedChanges, flush, license, moduleOn, MODULES, lang, currentName, save, lastSaveFailed, summary, fmtDate, changedSinceFile, LANGS } from "./core.js";
 import { esc, popup, toast } from "./ui.js";
-import { Calc, pln, restoreFromBin, binLabel, categoryLabel, today, addDays, unreadableFields, isMoneyField } from "./core.js";
+import { Calc, pln, restoreFromBin, binLabel, categoryLabel, today, addDays, parseDate, unreadableFields, isMoneyField } from "./core.js";
 import { startLock, lock, hasPin } from "./lock.js";
 import { startBackup, drawBackupBar, backupProfileChanged, backupInfo } from "./backup.js";
 import { smartImport, openImportCenter } from "./import.js";
@@ -18,14 +18,15 @@ import { ico } from "./nw.js";
 import { openGuide, shouldShowGuide } from "./guide.js";
 import { openTour, shouldTour } from "./tour.js";
 import { hasNews, openNews } from "./news.js";
-import { Overview, Income, Expenses, Emergency, Portfolio, bindBin, setSearch, manageCategories } from "./pages-main.js";
+import { Overview, Income, Expenses, Emergency, Portfolio, bindBin, manageCategories } from "./pages-main.js";
 import { Savings, Goals, Loans, Budget, openOptimize, openBankImport } from "./pages-pro.js";
 import { Calendar } from "./calendar.js";
 import { Taxes } from "./taxes.js";
 import { OptCenter } from "./optcenter.js";
 import { NetWorth } from "./networth.js";
 import { Investments } from "./investments.js";
-import { promoReminder } from "./advice.js";
+import { remindAtStart, reminders, openReminder } from "./advice.js";
+import { openSearch } from "./search.js";
 import { advisorPanelHtml } from "./assessment.js";
 import { startDemo, leaveDemo, isDemo } from "./demo.js";
 import { uiMode, navModel, routeLabel, hubOf, hasModeChoice } from "./ux/modes.js";
@@ -130,7 +131,8 @@ function buildShell() {
       <nav class="tabs" id="tabs" aria-label="${esc(T("Main menu"))}">${navItems}<div class="side-card"><span class="sc-ic">${I('<rect x="5" y="11" width="14" height="10" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.300"/>')}</span><b>${esc(T("Your data stays on this device"))}</b></div><button class="tab tab-settings" data-act="options" style="--accent:#9AA9A4"><span class="ti">${I('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.100-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.500-1.100 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/>')}</span><span class="tl">${esc(T("Settings"))}</span></button></nav>
     </header>
     <div class="topbar">
-      <label class="tb-search">${I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}<input type="search" id="tb-search" placeholder="${esc(T("Search transactions, categories, goals…"))}" autocomplete="off"></label>
+      <label class="tb-search">${I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}<input type="search" id="tb-search" placeholder="${esc(T("Search expenses and transactions"))}" aria-label="${esc(T("Search expenses and transactions"))}" autocomplete="off"></label>
+      <button class="tb-btn tb-find" data-act="search" title="${esc(T("Search expenses and transactions"))}" aria-label="${esc(T("Search expenses and transactions"))}">${I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}</button>
       <button class="tb-btn" data-act="import" title="${esc(T("Import a bank statement (CSV) – current or savings account. You can also drop the file onto the app."))}">${I('<path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Import"))}${license.isPro ? "" : " 🔒"}</span></button>
       <button class="tb-btn" data-act="export" title="${esc(T("Export"))}">${I('<path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/>')}<span class="tb-l">${esc(T("Export"))}</span></button>
       <button class="tb-save" id="tb-save" data-act="savestate" role="status" aria-live="polite"></button>
@@ -158,11 +160,11 @@ function buildShell() {
     b.addEventListener("dragleave", () => b.classList.remove("drop-tab"));
     b.addEventListener("drop", e => { const r = e.dataTransfer.getData("text/mc-tab"); b.classList.remove("drop-tab"); if (r) { e.preventDefault(); e.stopPropagation(); moveTab(r, b.dataset.tab); } });
   });
-  const acts = { savestate: explainSaveState, import: () => openImportCenter(), options: () => openOptions(), add: addTransaction, bell: bellMenu, delete: openDelete, export: openExport, profile: openProfile, install, exit: closeApp, lang: () => openLanguage(), data: dataMenu, side: toggleSide, me: meMenu };
+  const acts = { savestate: explainSaveState, import: () => openImportCenter(), options: () => openOptions(), add: addTransaction, bell: bellMenu, search: () => openSearch(), delete: openDelete, export: openExport, profile: openProfile, install, exit: closeApp, lang: () => openLanguage(), data: dataMenu, side: toggleSide, me: meMenu };
   document.querySelectorAll("[data-act]:not(.help-fab)").forEach(b => b.onclick = ev => { ev.preventDefault(); acts[b.dataset.act](); });
   document.querySelectorAll("[data-nav]").forEach(b => b.onclick = () => App.go(b.dataset.nav));
   const sb = document.getElementById("tb-search");
-  if (sb) sb.onkeydown = e => { if (e.key !== "Enter" || !sb.value.trim()) return; setSearch(sb.value.trim()); if (current === "expenses") App.refresh(); else App.go("expenses"); sb.blur(); };
+  if (sb) sb.onkeydown = e => { if (e.key !== "Enter" || !sb.value.trim()) return; e.preventDefault(); openSearch(sb.value.trim()); sb.value = ""; };   // FR-05: the results at once, in every mode
   updateBell(); drawSaveState();
   setupHelpButton();
   // Another profile now? Read its backup state; otherwise only draw the bar again
@@ -187,7 +189,7 @@ function addTransaction() {
 const BIN_KIND = { expense: "Expenses", income: "Income", received: "Imported inflows", holding: "Savings", offer: "Compare offers", goal: "Savings goals", loan: "Loans & debts", budget: "Budget limit", recurring: "Regular payments" };
 function notices() {
   const out = [], d = State.data;
-  for (const x of duePromos(d)) out.push({ i: "⏰", t: x.p.ended ? T("The promotion at {0} ended on {1}", x.h.Name, fmtDate(x.p.end)) : T("The promotion at {0} ends in {1} days", x.h.Name, x.p.daysLeft), go: "portfolio" });
+  for (const r of reminders(d)) out.push({ i: r.icon, t: r.text, k: r.key, reminder: r });   // MC-RELEASE-01 (FR-06, FR-08): promotions and terms that end
   const b = backupInfo();
   if (State.conflict) out.push({ i: "⚠️", t: T("Two versions of this profile: choose which one to keep."), act: "conflict" });
   if (saveStatus() === "failed") out.push({ i: "⚠️", t: T("Your latest changes are not saved yet. MoneyCompass keeps trying."), act: "savestate" });
@@ -199,14 +201,14 @@ function notices() {
     else if (pc >= 80) out.push({ i: "🟠", t: T("{0} has used {1}% of its monthly limit", categoryLabel(bu.Category), pc), go: "budget" });
   }
   if (moduleOn("calendar")) for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && r.Amount > 0)) {
-    const n = Calc.nextPayment(r, today()); if (n && n <= addDays(today(), 7)) out.push({ i: "📅", t: T("{0}: {1} due on {2}", r.Name || categoryLabel(r.Category), pln(r.Amount), fmtDate(n)), go: "calendar" });
+    const n = Calc.nextPayment(r, today()); if (n && n <= addDays(today(), 7) && !(r.EndDate && n > parseDate(r.EndDate))) out.push({ i: "📅", t: T("{0}: {1} due on {2}", r.Name || categoryLabel(r.Category), pln(r.Amount), fmtDate(n)), go: "calendar" });
   }
   if (hasNews(false)) out.push({ i: "✨", t: T("New in MoneyCompass – tap to see what's new"), act: "news" });
   return out;
 }
 function bellMenu() {
   if (document.querySelector(".bell-menu")) { document.querySelectorAll(".bell-menu, .me-shield").forEach(x => x.remove()); return; }
-  const r = document.querySelector(".tb-bell").getBoundingClientRect(), list = notices(); try { localStorage.setItem("mc-bell-seen", JSON.stringify(list.map(x => x.t))); } catch {} try { localStorage.setItem("mc-bell-del", JSON.stringify((State.data.Deleted || []).map(x => x.Id))); } catch {} setTimeout(updateBell, 0); const del = (State.data.Deleted || []).slice(0, 5);
+  const r = document.querySelector(".tb-bell").getBoundingClientRect(), list = notices(); try { localStorage.setItem("mc-bell-seen", JSON.stringify(list.map(x => x.k || x.t))); } catch {} try { localStorage.setItem("mc-bell-del", JSON.stringify((State.data.Deleted || []).map(x => x.Id))); } catch {} setTimeout(updateBell, 0); const del = (State.data.Deleted || []).slice(0, 5);
   const shield = document.createElement("div"); shield.className = "help-shield me-shield";
   const menu = document.createElement("div"); menu.className = "tab-menu data-menu bell-menu";
   const when = x => { const m = Math.round((Date.now() - new Date(x.DeletedAt)) / 60000); return m < 1 ? T("just now") : m < 60 ? T("{0} min ago", m) : m < 1440 ? T("{0} h ago", Math.round(m / 60)) : fmtDate(x.DeletedAt.slice(0, 10)); };
@@ -218,14 +220,16 @@ function bellMenu() {
   updateBell();
   const close = () => { shield.remove(); menu.remove(); updateBell(); };
   shield.onclick = close;
+  document.addEventListener("keydown", function esc2(e) { if (!menu.isConnected) return document.removeEventListener("keydown", esc2); if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc2); document.querySelector(".tb-bell")?.focus(); } });
+  setTimeout(() => menu.querySelector("button")?.focus({ preventScroll: true }), 30);
   menu.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const n = b.dataset.n === "news" ? { act: "news" } : list[+b.dataset.n]; close();
-    if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "recovery") openRecovery(); else if (n.act === "conflict") openConflict(); else if (n.act === "savestate") explainSaveState(); else if (n.act === "news") openNews(true); });
+    if (n.reminder) openReminder(n.reminder); else if (n.go) App.go(n.go); else if (n.act === "options") openOptions(); else if (n.act === "recovery") openRecovery(); else if (n.act === "conflict") openConflict(); else if (n.act === "savestate") explainSaveState(); else if (n.act === "news") openNews(true); });
   menu.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => { const e = restoreFromBin(b.dataset.undo); if (e) { toast(T("Restored: {0}.", binLabel(e).name)); App.refresh(); } close(); updateBell(); });
 }
 const bellSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("mc-bell-seen") || "[]")); } catch { return new Set(); } };
 const delSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("mc-bell-del") || "[]")); } catch { return new Set(); } };
 setInterval(() => { try { updateBell(); } catch {} }, 1500);
-function updateBell() { const n = document.getElementById("bell-n"); if (!n) return; const seen = bellSeen(), ds = delSeen(), c = notices().filter(x => !seen.has(x.t)).length + (State.data?.Deleted || []).filter(x => !ds.has(x.Id)).length; n.hidden = !c; n.textContent = c; }
+function updateBell() { const n = document.getElementById("bell-n"); if (!n) return; const seen = bellSeen(), ds = delSeen(), c = notices().filter(x => !seen.has(x.k || x.t)).length + (State.data?.Deleted || []).filter(x => !ds.has(x.Id)).length; n.hidden = !c; n.textContent = c; }
 
 // ---------- The profile row: one small menu for profile, options, language, help and closing ----------
 function meMenu() {
@@ -750,6 +754,8 @@ function announceLoad() {
   }
   if (State.recovery) setTimeout(openRecovery, 400);
 }
+/** Runs something once no window is open (looked at every half second, for at most 15 minutes). */
+function whenQuiet(run, tries = 1800) { if (!document.querySelector(".popup-back.open")) return run(); if (tries > 0) setTimeout(() => whenQuiet(run, tries - 1), 500); }
 async function start() {
   await startStorage();
   await license.load();
@@ -764,7 +770,8 @@ async function start() {
   // Link from the website (app/?demo=1): an empty profile starts with the demo profile right away (after the terms)
   let wantDemo = false;
   try { wantDemo = isNew && new URLSearchParams(location.search).get("demo") === "1"; } catch { /* ignore */ }
-  // Order at start: Terms (once) → Welcome back (continue, load a profile or start fresh) → What's new → guide or promotion reminder
+  // Order at start: Terms (once) → Welcome back (continue, load a profile or start fresh) → What's new → tour → guide, then the reminders.
+  // MC-RELEASE-01 (FR-06): the reminders always come, whatever was shown before them; after another window only as a short note (the bell keeps them)
   const afterTerms = () => storageReady() && (firstStart && !wantDemo ? gettingStarted(r => {
       if (r.start === "skip") return welcomeChain();
       App.rebuild();
@@ -773,10 +780,9 @@ async function start() {
     }) : welcomeChain());
   const welcomeChain = () => welcome(() => {
     if (wantDemo) { wantDemo = false; startDemo().then(() => { history.replaceState(null, "", location.pathname + location.hash); App.rebuild(); }).catch(() => { /* ignore */ }); return; }
-    const guideOrPromo = () => { if (shouldShowGuide()) openGuide(); else promoReminder(); };
-    const afterNews = () => shouldTour() ? openTour(guideOrPromo) : guideOrPromo();
-    if (hasNews(isNew)) openNews(false, () => { if (shouldTour()) openTour(() => { if (shouldShowGuide()) openGuide(); }); else if (shouldShowGuide()) openGuide(); });
-    else afterNews();
+    const guide = busy => { if (shouldShowGuide()) { openGuide(); busy = true; } whenQuiet(() => remindAtStart(busy)); };
+    const afterNews = busy => shouldTour() ? openTour(() => guide(true)) : guide(busy);
+    if (hasNews(isNew)) openNews(false, () => afterNews(true)); else afterNews(false);
   });
   setRouteSource(() => tabs().filter(t => t.route !== "transactions").map(t => t.route));
   window.addEventListener("online", () => { const n = document.getElementById("tb-net"); if (n) n.hidden = true; });

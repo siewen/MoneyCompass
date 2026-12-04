@@ -2055,6 +2055,20 @@ export function duePromos(d) {
     .sort((a, b) => a.p.daysLeft - b.p.daysLeft);
 }
 
+/** MC-RELEASE-01 (FR-08): the end of a term (optional, entered by the user; never worked out or guessed). It says nothing about what the bank pays back.
+ *  MaturityRemind: how many days before it MoneyCompass reminds (7 when the entry has no own number, -1 = no reminder). */
+export const MATURITY_REMIND = 7, MATURITY_CHOICES = [0, 1, 3, 7, 14, 30, -1];
+export function maturity(h) {
+  if (!h || !validDate(h.MaturityDate)) return null;
+  const end = parseDate(h.MaturityDate), daysLeft = Math.round((end - today()) / 86400000), n = h.MaturityRemind;
+  return { end, daysLeft, ended: daysLeft < 0, before: Number.isInteger(n) && n >= -1 && n <= 365 ? n : MATURITY_REMIND };
+}
+/** Terms that end within the reminder period, or ended in the last 60 days (and were not dealt with). */
+export function dueMaturities(d) {
+  return d.Holdings.map(h => ({ h, p: maturity(h) })).filter(x => x.p && x.p.before >= 0 && x.p.daysLeft <= x.p.before && x.p.daysLeft >= -60 && x.h.MaturityDone !== x.h.MaturityDate)
+    .sort((a, b) => a.p.daysLeft - b.p.daysLeft);
+}
+
 // ---------------------------------------------------------------- loans: does it add up?
 
 /** Months needed to pay back what is left with this monthly payment (with interest), or Infinity. */
