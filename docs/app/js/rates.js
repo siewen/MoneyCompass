@@ -59,7 +59,7 @@ export const Rates = {
   get savings() { return this.eligible("savings"); },
   get deposits() { return this.eligible("deposit"); },
   /** Offers that are stored but may not be compared, with the reason (shown as a count and a reason, never as current). */
-  get excluded() { return this.assessed().filter(x => !x.e.ok).map(x => ({ Id: x.o.Id, Bank: x.o.Bank, Name: x.o.Product, Type: x.o.Type, Status: x.e.status, Reasons: x.e.reasons, Source: x.o.SourceClass })); },
+  get excluded() { return this.assessed().filter(x => !x.e.ok).map(x => ({ Id: x.o.Id, Bank: x.o.Bank, Name: x.o.Product, Type: x.o.Type, Status: x.e.status, Reasons: x.e.reasons, Source: x.o.SourceClass, Rate: x.o.Rate, Url: x.o.OfficialUrl || null })); },
   /** Most recent successful verification among the comparable offers (ISO) or null. */
   get checked() { const v = [...this.savings, ...this.deposits].map(o => o.VerifiedAt).sort(); return v.length ? v[v.length - 1] : null; },
   /** Oldest verification among the comparable offers (ISO) or null: "verified between {oldest} and {newest}". */

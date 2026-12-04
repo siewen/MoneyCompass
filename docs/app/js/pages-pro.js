@@ -14,7 +14,7 @@ import { debtAdvice, extraEffect, applyExtra } from "./debts.js";
 import { NEW_CAT } from "./ui.js";
 import { esc, card, heading, hint, row, field, textInput, numInput, dateInput, select, check, button, values, popup, confirmBox, alertBox, toast, pickFile, ICONS, headingTip } from "./ui.js";
 import { App, requirePro } from "./app.js";
-import { moves, offerKind, verifiedText, missingText, offerFacts, offerStatus } from "./advice.js";
+import { moves, offerKind, verifiedText, missingText, offerFacts, offerStatus, notCompared } from "./advice.js";
 import { Rates, BOND_CODES, BONDS_WEBSITE, SAVINGS_RANKING, DEPOSITS_RANKING } from "./rates.js";
 import { budgetBars, offerSalary, binCard, bindBin } from "./pages-main.js";
 import * as Csv from "./csv.js";
@@ -73,7 +73,7 @@ export const Savings = {
     const avgNet = bankRows.length ? bankRows.reduce((a, x) => a + x.r.net, 0) / bankRows.length : 0, avgRate = bankRows.length ? bankRows.reduce((a, x) => a + x.o.Rate, 0) / bankRows.length : 0;
     const bestNet = bestBank ? bestBank.r.net : 0, extra = Math.max(0, bestNet - avgNet);
     const topHead = pageHead({ icon: "scale", title: T("Compare Offers"), sub: T("Compare savings accounts, deposits and promotional offers to maximize your returns."),
-        kpis: [{ l: T("Highest Verified Return"), v: bestBank ? pln(bestNet) : "–", icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(bankRows.length), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
+        kpis: [{ l: T("Highest Verified Return"), v: bestBank ? pln(bestNet) : "–", icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(new Set(bankRows.map(x => x.o.Bank)).size), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
       (bestBank ? `<div class="rec-band"><div class="rec-l"><div class="rec-t">${si(IC.star, 30)}<span>${esc(T("Highest Verified Offer"))}</span></div>
         <div class="rec-b"><span class="rec-logo">${esc((bestBank.o.Bank || "?").trim().charAt(0).toUpperCase())}</span><div><b class="rec-name">${esc(bestBank.o.Bank)}</b><small>${esc(bestBank.o.Name || "")}</small><small>${esc(verifiedText(bestBank.o))}</small></div></div></div>
         <div class="rec-f"><small>${esc(T("Deposit Amount"))}</small><b>${esc(pln(A))}</b></div>
@@ -111,7 +111,12 @@ export const Savings = {
       <p class="hint">${esc(statusText)}</p><table><thead><tr><th>${esc(T("Bank"))}</th><th>${esc(T("Promotional Rate"))}</th><th>${esc(T("Effective Annual Yield"))}</th><th>${esc(T("Expected Profit"))}</th><th>${esc(T("Risk Rating"))}</th><th></th></tr></thead><tbody>${bankRows.map((x, i) => `<tr><td class="ct-bank">${i === 0 && bestBank ? '<span class="ct-tr">🏆</span>' : `<span class="ct-dot">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</span>`}<span>${esc(x.o.Bank)}${x.o.Name ? `<small class="ct-sub">${esc(x.o.Name)} · ${esc(x.kind)}</small>` : ""}<small class="ct-sub${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}</small></span></td><td>${esc(rate(x.o.Rate))}</td><td>${esc(rate(x.r.effective))}</td><td><b>${esc(pln(x.r.net))}</b></td><td><span class="ct-risk" title="${esc(T("Covered by the deposit guarantee scheme"))}">A</span></td><td class="ct-act"><button class="nw-pill ct-details" data-offer-detail="${i}">${esc(T("Details"))} →</button> <button class="nw-pill" data-bank="${i}">＋ ${esc(T("Compare"))}</button></td></tr>`).join("")}</tbody></table></div>`;
     const bestCard = `<div class="nw-card cmp-best"><div class="nw-ch"><span class="rp-si">${si(IC.trend, 24)}</span><h3>${esc(T("Best Opportunity Summary"))}</h3></div><div class="cb-body"><div><small>${esc(T("Current Selection"))}:</small><b>${esc(bestBank ? bestBank.o.Bank : "–")}</b>
       <p><span>${esc(T("Expected Profit"))}:</span><em>${esc(pln(bestNet))}</em></p><p><span>${esc(T("Average Competitor"))}:</span><b>${esc(pln(avgNet))}</b></p></div><div class="cb-box"><small>${esc(T("Additional Earnings"))}:</small><b>${esc(pln(extra))}</b></div></div></div>`;
-    el.innerHTML = topHead + `<div class="cmp-saved">${savedCard}</div><div class="cmp-grid">${rankCard}${insCard}<div class="cmp-calc">${formCard}${resultCard}</div>${tableCard}${bestCard}</div>
+    // Owner request 2026-12-04: every stored offer that is NOT compared, by bank, with the plain reason (the rule itself is unchanged)
+    const nc = notCompared(), ncN = nc.reduce((a, g) => a + g.offers.length, 0);
+    const exclCard = ncN ? `<div class="nw-card cmp-excl" id="not-compared"><div class="nw-ch"><span class="rp-si i-table">${si(IC.bank, 24)}</span><h3>${esc(T("Not compared: {0} offers from {1} banks", ncN, nc.length))}</h3></div>
+      <p class="hint">${esc(T("These offers are stored but left out of the comparison and the ranking above, because something that changes the result is not confirmed on the bank's own website. MoneyCompass does not guess missing facts. Check the bank's own page."))}</p>
+      <div class="ce-list">${nc.map(g => `<div class="ce-bank"><b>${esc(g.bank)}</b><ul>${g.offers.map(o => `<li><span class="ce-o">${esc(o.Name || "")} · ${esc(T(o.Type === "deposit" ? "Deposit" : "Savings account"))} · ${rate(o.Rate)}${String(o.Url || "").startsWith("https://") ? ` · <a href="${esc(o.Url)}" target="_blank" rel="noopener">${esc(T("Bank's page"))} ↗</a>` : ""}</span><small>${esc(T("Not compared: {0}.", o.why))}</small></li>`).join("")}</ul></div>`).join("")}</div></div>` : "";
+    el.innerHTML = topHead + `<div class="cmp-saved">${savedCard}</div><div class="cmp-grid">${rankCard}${insCard}<div class="cmp-calc">${formCard}${resultCard}</div>${tableCard}${bestCard}${exclCard}</div>
     <div class="grid">
       ${binCard(["offer"])}
     </div>` + bottomBand;

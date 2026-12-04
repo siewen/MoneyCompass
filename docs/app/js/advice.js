@@ -69,6 +69,49 @@ export function offerStatus() {
   return out.join(" ");
 }
 
+/* Owner request 2026-12-04: the savings and deposit offers that are stored but NOT compared, named one by one with the plain reason
+ * (the MC-RATES eligibility rule is unchanged; this only shows its result). */
+export const STATUS_WHY = {
+  unverified: "found only on comparison sites, not confirmed on the bank's own website",
+  stale: "not checked on the bank's website in the last 72 hours",
+  expired: "the offer has ended",
+  "not-yet-active": "the offer has not started yet",
+  conflicting: "the bank's website and other sources disagree",
+  invalid: "the stored record is incomplete or invalid",
+};
+export const GAP_WHAT = {
+  "rate type": "whether the rate is fixed, variable or promotional",
+  term: "the deposit term",
+  "promotion length": "how long the promotional rate lasts",
+  "maximum amount": "the maximum amount",
+  conditions: "the conditions",
+  "official link": "a link to the bank's own page",
+  "complete conditions of the promotional rate": "the full conditions of the promotional rate",
+  "complete conditions of the promotion": "the full conditions of the promotion",
+  "standard rate after the promotion": "the rate after the promotion",
+  "new-customer requirement": "whether it is only for new customers",
+  "new-funds requirement": "whether it is only for new money",
+  "account requirement": "whether a current account is required",
+  "eligibility (who may open it)": "who may open it",
+};
+/** One left-out offer's reason in plain words. */
+export function excludedReason(x) {
+  const gaps = (x.Reasons || []).filter(r => r.startsWith("missing ")).map(r => r.slice(8));
+  const other = (x.Reasons || []).filter(r => !r.startsWith("missing "));
+  const parts = other.map(r => T(STATUS_WHY[r] || r));
+  if (gaps.length) parts.push(T("the bank's page does not state: {0}", gaps.map(g => T(GAP_WHAT[g] || g)).join(", ")));
+  return parts.join("; ");
+}
+/** Left-out savings accounts and deposits, grouped by bank (banks A–Z, offers by rate). */
+export function notCompared() {
+  const by = new Map();
+  for (const x of Rates.excluded.filter(x => x.Type === "savings" || x.Type === "deposit").sort((a, b) => (b.Rate || 0) - (a.Rate || 0) || (a.Id < b.Id ? -1 : 1))) {
+    if (!by.has(x.Bank)) by.set(x.Bank, []);
+    by.get(x.Bank).push({ ...x, why: excludedReason(x) });
+  }
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0], "pl")).map(([bank, offers]) => ({ bank, offers }));
+}
+
 /** The badge in the My savings list: "🎁 6% until 23.02.2027 · 12 days left". */
 export function promoBadge(h) {
   const p = promo(h);

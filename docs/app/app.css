@@ -1436,6 +1436,9 @@ details { border-radius: 8px; background: rgba(255,255,255,.04); margin-bottom: 
 .cmp-calc { grid-column: 3; grid-row: 1 / 3; } .cmp-table { grid-column: 1 / 3; grid-row: 2; } .cmp-best { grid-column: 1 / 4; grid-row: 3; }
 .cmp-calc .hint { display: none; } .cmp-calc .field > span { font-size: 13px; }
 @media (max-width: 1000px) { .cmp-calc, .cmp-table, .cmp-best { grid-column: 1; grid-row: auto; } }
+/* Owner request 2026-12-04: offers that are stored but not compared, with the reason */
+.cmp-excl { grid-column: 1 / -1; grid-row: 4; } .ce-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px 22px; margin-top: 8px; } .ce-bank ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 7px; } .ce-bank li { font-size: 14px; min-width: 0; overflow-wrap: anywhere; } .ce-bank small { display: block; color: #A5B8B1; font-size: 12.5px; margin-top: 1px; }
+@media (max-width: 1000px) { .cmp-excl { grid-column: 1; grid-row: auto; } .ce-list { grid-template-columns: 1fr; } }
 /* Financial Calendar layout like the mockup */
 .cal-top { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin: 14px 0; } .cal-mid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin: 14px 0; }
 .cal-top > div, .cal-mid > div { min-width: 0; } .cal-main .card, .cal-reg .card { height: 100%; margin: 0; }
