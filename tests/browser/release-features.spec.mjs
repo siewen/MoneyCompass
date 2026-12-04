@@ -124,13 +124,15 @@ test("TC-BRW-225 FR-13 windows and the keyboard: the focus starts inside, Tab an
   }
 });
 
-test("TC-BRW-226 FR-14 the first backup asks once about a password: cancelled nothing is written, 'without' is remembered, with a password the file is encrypted and no password is stored", async ({ browser, server }) => {
+test("TC-BRW-226 FR-14 the first backup asks once about a password: cancelled nothing is written, 'without' is remembered, with a password the file is encrypted (also when saved at once) and no password is stored", async ({ browser, server }) => {
   const a = await open(browser, server, "classic"), { page } = a; const dls = []; page.on("download", d => dls.push(d.suggestedFilename()));
   await page.locator(".tab-settings").click(); const make = page.locator('[data-action="make-backup"]'); await make.click(); await expect(page.locator(".bkc-box")).toContainText("Protect your backup with a password?"); await page.locator(".bkc-box [data-close]").click(); await page.waitForTimeout(500);
   expect(dls).toEqual([]); const s0 = (await saved(page)).Settings; expect(s0.LastProfileSaved ?? null, "not marked as saved").toBeNull(); expect(s0.PlainBackupChosen ?? false).toBe(false);
   const [d1] = await Promise.all([page.waitForEvent("download"), make.click().then(() => plainBackup(page))]); expect(readFileSync(await d1.path(), "utf8")).toContain("SYNTH market"); expect((await saved(page)).Settings.PlainBackupChosen).toBe(true);
   await Promise.all([page.waitForEvent("download"), make.click()]); await expect(page.locator(".bkc-box"), "not asked again").toHaveCount(0);
-  await page.locator('[data-action="protect-backups"]').click(); await top(page).locator('[name="pw"]').fill("synthetic-pass-226"); await top(page).locator('[name="pw2"]').fill("synthetic-pass-226"); await page.keyboard.press("Enter"); await expect(page.locator("#toast")).toContainText("protected", { timeout: 15000 });
+  // the key derivation is made slow, so that the backup is always started before it has ended (found in the final gate: the file was then unprotected)
+  await page.evaluate(() => { const s = crypto.subtle, real = s.deriveKey.bind(s); s.deriveKey = async (...x) => { await new Promise(r => setTimeout(r, 1500)); return real(...x); }; });
+  await page.locator('[data-action="protect-backups"]').click(); await top(page).locator('[name="pw"]').fill("synthetic-pass-226"); await top(page).locator('[name="pw2"]').fill("synthetic-pass-226"); await page.keyboard.press("Enter");
   const [d3] = await Promise.all([page.waitForEvent("download"), make.click()]); expect(d3.suggestedFilename()).toContain("protected"); const t = readFileSync(await d3.path(), "utf8"); expect(t).not.toMatch(/SYNTH|Expenses/);
   const everything = await page.evaluate(async () => { const db = await import("/app/js/db.js"), all = { ...localStorage }; for (const s of ["profiles", "meta", "recovery"]) { const r = await db.getEntries(s).catch(() => null); if (r?.ok) all[s] = r.value; } return JSON.stringify(all); });
   expect(everything).not.toContain("synthetic-pass-226"); expect(t).not.toContain("synthetic-pass-226"); expect(a.errors).toEqual([]); await a.context.close();

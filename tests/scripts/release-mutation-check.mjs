@@ -66,6 +66,8 @@ const MUTANTS = [
     "TC-BRW-227", T.FEAT, "save() reports success without writing anything"],
   ["RMUT-27", "unknown propagation", "docs/app/js/engine/collect.js", [['p.rateAfter !== "" ? +p.rateAfter || 0 : null } : null };', 'p.rateAfter !== "" ? +p.rateAfter || 0 : 0 } : null };']],
     "TC-REL-035", T.EMG, "a rate after the promotion that was not entered is called 0 % again (FR-03)"],
+  ["RMUT-28", "backup choice", "docs/app/js/dialogs.js", [["  if ((await passwordBeingSet()) === false) return false;", "  "]],
+    "TC-BRW-226", T.FEAT, "a backup started right after entering a password is written without it (FR-14)"],
 ];
 const PW = P("node_modules/@playwright/test/cli.js");
 const run = (file, id) => {

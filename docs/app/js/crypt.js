@@ -68,7 +68,15 @@ async function storeProtection(id, password, salt, rounds) {
   return { key, salt: b64(salt), rounds };
 }
 /** Protect the files of the current profile with a password. True only when the check record was stored (a failed write is never reported as "protected"). */
-export async function setFilePassword(password) {
+export function setFilePassword(password) {
+  const now = storeNewPassword(password).catch(() => false).finally(() => { if (setting === now) setting = null; });
+  return setting = now;
+}
+let setting = null;
+/** MC-RELEASE-01 (FR-14): the key derivation takes a moment. A backup started right after a password was entered waits for it: true or false as from
+ *  setFilePassword(), null when no password is being set. */
+export const passwordBeingSet = async () => setting;
+async function storeNewPassword(password) {
   const id = State.id;                                  // the profile the user was looking at, not whichever is current when the (slow) key derivation ends
   const s = await storeProtection(id, password, crypto.getRandomValues(new Uint8Array(16)), ROUNDS);
   if (!s) return false;

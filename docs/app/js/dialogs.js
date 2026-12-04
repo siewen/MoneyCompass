@@ -8,7 +8,7 @@ import {
 import { esc, card, heading, hint, row, field, textInput, numInput, select, check, button, values, popup, confirmBox, alertBox, promptBox, toast, pickFile, download, stamp } from "./ui.js";
 import { App, requirePro } from "./app.js";
 import { hasPin, lock, pinDialog, bioAvailable, bioOn, enableBio, removeBio } from "./lock.js";
-import { fileProtected, setFilePassword, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword, fileProtectionProblem, legacyKeyStored } from "./crypt.js";
+import { fileProtected, setFilePassword, passwordBeingSet, removeFilePassword, profileFileText, backupFileText, readBackupText, unlockFilePassword, needsFilePassword, fileProtectionProblem, legacyKeyStored } from "./crypt.js";
 import { Rates } from "./rates.js";
 import { autoSupported, folderSupported, backupInfo, backupLine, chooseBackup, chooseBackupFile, chooseBackupFolder, setKeep, KEEP_MIN, KEEP_MAX, stopBackup, forgetBackup, drawBackupBar } from "./backup.js";
 import { openBankImport } from "./pages-pro.js";
@@ -166,6 +166,7 @@ export async function protectFiles() {
 /** Before the first backup without a password: the choice, once per profile. True = go on (protected or not), false = cancelled.
  *  A password that was set or removed on purpose in Settings is not asked about again. Only the answer "without" is remembered, never a password. */
 export async function backupChoice() {
+  if ((await passwordBeingSet()) === false) return false;   // a password entered a moment ago counts for this file; when it could not be stored, nothing is written unprotected instead
   const s = D().Settings;
   if (fileProtected() || s.PlainBackupChosen || D().Settings.IsDemo) return true;
   const answer = await new Promise(resolve => {
