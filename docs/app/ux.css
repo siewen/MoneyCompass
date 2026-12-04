@@ -128,7 +128,10 @@
 :root[data-ui="simple"] .ux-kpi { border-radius: 16px; padding: 16px 18px; }
 :root[data-ui="simple"] .ux-card-h h3 { font-size: 18px; }
 :root[data-ui="simple"] .ux-more-simple > summary { font-size: 16px; }
-:root[data-ui="simple"] .side-card, :root[data-ui="workspace"] .side-card { display: none; }
+/* Settings sits at the bottom of the menu in every mode, as in Classic (owner, 2026-12-04). Simple keeps Classic's "Your data stays on
+   this device" card above it; Workspace's longer grouped menu leaves that card out, so Settings itself is pushed to the bottom. */
+:root[data-ui="workspace"] .side-card { display: none; }
+:root[data-ui="workspace"] .tab-settings { margin-top: auto; }
 @media (min-width: 700px) {
   :root[data-ui="simple"][data-design] .tab { padding: 13px 16px; font-size: 16px; margin-bottom: 4px; }
   :root[data-ui="simple"][data-design] .page-head h1 { font-size: 32px; font-weight: 600; }

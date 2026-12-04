@@ -329,3 +329,19 @@ test("TC-BRW-212 Settings in the new modes: categories, one shown at a time, eve
     expect(a.errors).toEqual([]); await a.context.close();
   }
 });
+
+test("TC-BRW-215 Settings is the last entry at the bottom of the menu in every mode, as in Classic (owner, 2026-12-04)", async ({ browser, server }) => {
+  test.setTimeout(240000);
+  for (const m of MODES) for (const vp of [{ width: 1366, height: 860 }, { width: 1920, height: 1080 }]) {
+    const a = await existing(browser, server, m, { viewport: vp }), { page } = a;
+    const g = await page.evaluate(() => {
+      const nav = document.getElementById("tabs").getBoundingClientRect(), s = document.querySelector("#tabs .tab-settings").getBoundingClientRect();
+      const tabs = [...document.querySelectorAll("#tabs [data-tab]")].map(e => e.getBoundingClientRect()).filter(r => r.height > 0);
+      return { navBottom: nav.bottom, sTop: s.top, sBottom: s.bottom, lastTab: Math.max(...tabs.map(r => r.bottom)), h: innerHeight };
+    });
+    expect(g.sTop, `${m} ${vp.width}: Settings comes after every page entry`).toBeGreaterThan(g.lastTab);
+    expect(g.navBottom - g.sBottom, `${m} ${vp.width}: Settings sits at the bottom of the menu (${JSON.stringify(g)})`).toBeLessThanOrEqual(24);
+    expect(g.sBottom, `${m} ${vp.width}: Settings is in the lower part of the window`).toBeGreaterThan(g.h * 0.75);
+    expect(a.errors).toEqual([]); await a.context.close();
+  }
+});
