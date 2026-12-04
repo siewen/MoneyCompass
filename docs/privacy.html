@@ -12,56 +12,90 @@
 <main class="wrap">
 <article lang="en" id="en">
   <h1>Privacy policy</h1>
-  <p class="date">Last updated: 31 October 2026</p>
+  <p class="date">Last updated: 5 December 2026</p>
   <h2>In short</h2>
-  <p>MoneyCompass does not collect, send or sell your personal data. Everything you enter stays on your own computer.</p>
+  <p>You use MoneyCompass without an account. Your entries are stored in your browser on your device; we do not receive them and do not sell them. The app makes a few requests to the internet, and some functions pass information on when you use them. Both are described here.</p>
   <h2>What is stored, and where</h2>
-  <p>Your income, expenses, savings, profiles, profile picture, reports and license key are saved only in the MoneyCompass folder on your computer. There is no account, no sign-in and no cloud. Uninstalling or updating the app does not delete this data; you can delete it yourself in the app (Delete data) or in that folder.</p>
-  <h2>In the browser</h2>
-  <p>The browser version (siewen.github.io/MoneyCompass/app) saves your entries only in your browser on your device (local storage). They are never sent to a server. Clearing your browser data deletes them – save your profile file as a backup.</p>
-  <h2>What the app downloads</h2>
+  <p>The app stores your entries (income, expenses, savings, loans, investments, plans) and your profiles in a database of your browser (IndexedDB), under the address of this website. Some settings, the profile picture, your license key, the last downloaded rates and prices, and technical check values are kept in the browser’s local storage. The program files are kept in the browser’s cache, so that the app also starts without the internet.</p>
+  <p>This data is <b>not encrypted inside the browser</b>. Anyone who can use your device and your browser profile could read it. A PIN, fingerprint or face unlock only locks the screen of the app. Browser extensions that you allow to read websites may also be able to read it.</p>
+  <p>Before something is replaced, the app keeps recovery copies in the same browser. <b>A profile that you delete also stays there as a recovery copy</b> until you delete that copy (click your name → Profile &amp; Security → Recovery copies). After an update from an older version, the older copy of your data in the local storage is kept as well. Deleting the data of this website in your browser settings removes everything.</p>
+  <h2>When data can be lost</h2>
+  <p>The browser manages this storage, not we. Your entries are gone if you delete the browser’s data for this website, use a private window, remove the browser or its profile, or lose the device. A browser can also delete stored data by itself, for example when the disk is nearly full or the website was not used for a long time. The app asks the browser to keep the data, but the browser may refuse.</p>
+  <p>We have no copy and cannot restore anything. Only a backup file that you keep somewhere else can bring your data back. Recovery copies do not help, because they are in the same browser.</p>
+  <h2>Backups and encryption</h2>
+  <p>A backup is a file with your complete profile. You save it yourself, or you let the app update it automatically in a file or folder of your choice (Edge or Chrome on a computer).</p>
   <ul>
-    <li>Public exchange and interest rates from the National Bank of Poland (NBP).</li>
-    <li>Public treasury bond rates and bank offers for savings accounts and deposits.</li>
-    <li>Information about the newest version from GitHub, and the update itself when you click Update.</li>
+    <li><b>With a file password</b> the content is encrypted (AES-256; the key is derived from your password). The password is not stored and cannot be recovered: without it, nobody can open the file, including you.</li>
+    <li><b>Without a file password</b> the file is readable for anyone who can open it. The app asks you about this before the first backup and marks such files as not encrypted.</li>
+    <li>If the file or folder is synchronized with a cloud service, for example OneDrive, the file is also transferred to that service.</li>
+    <li>Excel, Word, PDF, CSV and calendar files that you export are never encrypted by MoneyCompass.</li>
   </ul>
-  <p>These requests contain no personal data. As with any internet request, the server you connect to sees your IP address.</p>
-  <h2>Bank statement import</h2>
-  <p>A CSV file you import is read on your computer only. It is never uploaded.</p>
+  <h2>Requests to the internet</h2>
+  <p>The app contacts these addresses:</p>
+  <ul>
+    <li><b>This website (GitHub Pages):</b> the program files, updates, and one file with public interest rates and bank offers. The app itself does not contact banks.</li>
+    <li><b>National Bank of Poland (api.nbp.pl):</b> the exchange rates of the dollar and the euro.</li>
+    <li><b>CoinGecko (api.coingecko.com):</b> prices of crypto assets. This happens only when you have entered crypto assets and open the Investments page or save such an entry, or when you import a Nexo file. The request contains <b>the names of these coins</b> and the currency PLN. It contains no amounts, no purchase prices and no name. CoinGecko can therefore see which coins were asked for from your internet address.</li>
+  </ul>
+  <p>As with any internet request, the provider sees your IP address and technical information about your browser, and processes it under its own terms. You can switch off the download of rates and bank offers under Settings → Financial Data Sources. This switch does not stop the crypto prices: for that, remove the coins from the Investments page.</p>
   <h2>Other calendars</h2>
-  <p>You can save planned payments as a calendar file and import it in a calendar of your choice. The file is made on your device. Only if you press “Open Google Calendar”, the details shown to you are sent to Google to fill in its form. Names and amounts are left out unless you switch them on. What you put in another calendar is processed by its provider under its own terms.</p>
+  <p>You can save planned payments as a calendar file. The file is made on your device and nothing is sent by it. If you import it in Google Calendar, Outlook or another calendar, its provider receives the content.</p>
+  <p>If you press “Open Google Calendar”, the details shown to you before (date and title and, only if you switched them on, names, categories, accounts and amounts) are sent to Google in the web address, to fill in its form. Names and amounts are off each time you open the window. MoneyCompass has no access to your calendar and does not update or delete events there. What you put in another calendar is processed by its provider under its own terms, and everybody who can see that calendar can see it.</p>
+  <h2>Bank statement import</h2>
+  <p>A statement that you import is read in your browser. The file is not uploaded. The imported entries are stored like your other entries.</p>
+  <h2>Links to other websites</h2>
+  <p>When you open a link, for example to a bank or an authority, that website receives your visit. MoneyCompass does not pass on your entries with it.</p>
   <h2>License</h2>
-  <p>When you buy Pro, we use your name and e-mail address only to create your license key and send it to you. The key contains your name, e-mail address and the validity date; it is checked on your computer without contacting a server.</p>
+  <p>If you buy Pro, we use your name and e-mail address to create your license key and to send it to you. The key contains your name, your e-mail address and the validity date. It is stored in your browser and checked there, without contacting a server. Anyone who has the key can read these details, so do not publish it.</p>
   <h2>This website</h2>
-  <p>This website is hosted by GitHub Pages. It uses no cookies and no tracking. It only remembers your chosen language in your own browser. GitHub may log technical data such as IP addresses; see GitHub's privacy statement.</p>
+  <p>This website is hosted by GitHub Pages (GitHub, Inc.). We use no cookies, no advertising and no analytics. The website remembers your chosen language in your browser. GitHub may log technical data such as IP addresses; see GitHub’s privacy statement.</p>
+  <h2>Changes</h2>
+  <p>We change this page when the app changes. The date above shows the last revision.</p>
   <h2>Contact</h2>
   <p class="contact"></p>
 </article>
 
 <article lang="pl" id="pl">
   <h1>Polityka prywatności</h1>
-  <p class="date">Ostatnia aktualizacja: 31 października 2026</p>
+  <p class="date">Ostatnia aktualizacja: 5 grudnia 2026</p>
   <h2>W skrócie</h2>
-  <p>MoneyCompass nie zbiera, nie wysyła i nie sprzedaje Twoich danych osobowych. Wszystko, co wpiszesz, zostaje na Twoim komputerze.</p>
+  <p>Z MoneyCompass korzystasz bez konta. Twoje wpisy są zapisywane w Twojej przeglądarce na Twoim urządzeniu; nie otrzymujemy ich i ich nie sprzedajemy. Aplikacja wysyła kilka zapytań do internetu, a niektóre funkcje przekazują informacje, gdy z nich korzystasz. Jedno i drugie opisujemy tutaj.</p>
   <h2>Co jest zapisywane i gdzie</h2>
-  <p>Twoje dochody, wydatki, oszczędności, profile, zdjęcie profilowe, raporty i klucz licencyjny są zapisywane wyłącznie w folderze MoneyCompass na Twoim komputerze. Nie ma konta, logowania ani chmury. Odinstalowanie lub aktualizacja aplikacji nie usuwa tych danych; możesz je usunąć sam w aplikacji (Usuń dane) lub w tym folderze.</p>
-  <h2>W przeglądarce</h2>
-  <p>Wersja w przeglądarce (siewen.github.io/MoneyCompass/app) zapisuje Twoje wpisy tylko w Twojej przeglądarce na Twoim urządzeniu (pamięć lokalna). Nigdy nie są wysyłane na serwer. Wyczyszczenie danych przeglądarki je usuwa – zapisz plik profilu jako kopię zapasową.</p>
-  <h2>Co aplikacja pobiera</h2>
+  <p>Aplikacja zapisuje Twoje wpisy (dochody, wydatki, oszczędności, kredyty, inwestycje, plany) i profile w bazie danych przeglądarki (IndexedDB), pod adresem tej strony. Część ustawień, zdjęcie profilowe, klucz licencyjny, ostatnio pobrane stopy i ceny oraz techniczne wartości kontrolne są w pamięci lokalnej przeglądarki (local storage). Pliki programu są w pamięci podręcznej przeglądarki, dzięki czemu aplikacja uruchamia się także bez internetu.</p>
+  <p>Te dane <b>nie są szyfrowane w przeglądarce</b>. Każdy, kto może korzystać z Twojego urządzenia i profilu przeglądarki, mógłby je odczytać. PIN, odcisk palca lub rozpoznawanie twarzy blokują tylko ekran aplikacji. Odczytać je mogą też rozszerzenia przeglądarki, którym pozwalasz odczytywać strony.</p>
+  <p>Zanim coś zostanie zastąpione, aplikacja zachowuje kopie ratunkowe w tej samej przeglądarce. <b>Usunięty profil również pozostaje tam jako kopia ratunkowa</b>, dopóki jej nie usuniesz (kliknij swoje imię → Profil i bezpieczeństwo → Kopie ratunkowe). Po aktualizacji ze starszej wersji zachowywana jest też starsza kopia danych w pamięci lokalnej. Usunięcie danych tej strony w ustawieniach przeglądarki usuwa wszystko.</p>
+  <h2>Kiedy można stracić dane</h2>
+  <p>Tą pamięcią zarządza przeglądarka, nie my. Wpisy znikną, jeśli usuniesz dane przeglądarki dla tej strony, użyjesz okna prywatnego, usuniesz przeglądarkę lub jej profil albo stracisz urządzenie. Przeglądarka może też sama usunąć zapisane dane, na przykład gdy dysk jest prawie pełny lub strona długo nie była używana. Aplikacja prosi przeglądarkę o zachowanie danych, ale przeglądarka może odmówić.</p>
+  <p>Nie mamy żadnej kopii i niczego nie możemy przywrócić. Dane może przywrócić tylko plik kopii zapasowej, który trzymasz w innym miejscu. Kopie ratunkowe nie pomogą, bo są w tej samej przeglądarce.</p>
+  <h2>Kopie zapasowe i szyfrowanie</h2>
+  <p>Kopia zapasowa to plik z całym Twoim profilem. Zapisujesz go samodzielnie albo pozwalasz aplikacji aktualizować go automatycznie w wybranym pliku lub folderze (Edge lub Chrome na komputerze).</p>
   <ul>
-    <li>Publiczne kursy walut i stopy procentowe Narodowego Banku Polskiego (NBP).</li>
-    <li>Publiczne oprocentowanie obligacji skarbowych oraz oferty banków dla kont oszczędnościowych i lokat.</li>
-    <li>Informację o najnowszej wersji z GitHuba oraz samą aktualizację, gdy klikniesz Aktualizuj.</li>
+    <li><b>Z hasłem do plików</b> zawartość jest szyfrowana (AES-256; klucz powstaje z Twojego hasła). Hasło nie jest zapisywane i nie można go odzyskać: bez niego nikt nie otworzy pliku, także Ty.</li>
+    <li><b>Bez hasła do plików</b> plik może odczytać każdy, kto może go otworzyć. Aplikacja pyta o to przed pierwszą kopią i oznacza takie pliki jako nieszyfrowane.</li>
+    <li>Jeśli plik lub folder jest synchronizowany z usługą w chmurze, na przykład OneDrive, plik trafia także do tej usługi.</li>
+    <li>Pliki Excel, Word, PDF, CSV i pliki kalendarza, które eksportujesz, nie są szyfrowane przez MoneyCompass.</li>
   </ul>
-  <p>Te zapytania nie zawierają danych osobowych. Jak przy każdym połączeniu z internetem, serwer widzi Twój adres IP.</p>
-  <h2>Import wyciągu z banku</h2>
-  <p>Importowany plik CSV jest odczytywany tylko na Twoim komputerze. Nigdy nie jest wysyłany.</p>
+  <h2>Zapytania do internetu</h2>
+  <p>Aplikacja łączy się z tymi adresami:</p>
+  <ul>
+    <li><b>Ta strona (GitHub Pages):</b> pliki programu, aktualizacje i jeden plik z publicznymi stopami procentowymi i ofertami banków. Sama aplikacja nie łączy się z bankami.</li>
+    <li><b>Narodowy Bank Polski (api.nbp.pl):</b> kursy dolara i euro.</li>
+    <li><b>CoinGecko (api.coingecko.com):</b> ceny kryptoaktywów. Dzieje się to tylko wtedy, gdy masz wpisane kryptoaktywa i otworzysz stronę Inwestycje lub zapiszesz taki wpis, albo gdy importujesz plik z Nexo. Zapytanie zawiera <b>nazwy tych monet</b> i walutę PLN. Nie zawiera ilości, cen zakupu ani imienia i nazwiska. CoinGecko może więc zobaczyć, o jakie monety zapytano z Twojego adresu internetowego.</li>
+  </ul>
+  <p>Jak przy każdym połączeniu z internetem, dostawca widzi Twój adres IP i informacje techniczne o przeglądarce i przetwarza je na swoich zasadach. Pobieranie stóp i ofert banków możesz wyłączyć w Ustawieniach → Źródła danych finansowych. Ten przełącznik nie wyłącza cen kryptoaktywów: w tym celu usuń monety ze strony Inwestycje.</p>
   <h2>Inne kalendarze</h2>
-  <p>Zaplanowane płatności możesz zapisać jako plik kalendarza i zaimportować do wybranego kalendarza. Plik powstaje na Twoim urządzeniu. Tylko gdy naciśniesz „Otwórz Kalendarz Google”, pokazane Ci szczegóły są wysyłane do Google, aby wypełnić formularz. Nazwy i kwoty są pomijane, chyba że je włączysz. To, co umieścisz w innym kalendarzu, jest przetwarzane przez jego dostawcę na jego zasadach.</p>
+  <p>Zaplanowane płatności możesz zapisać jako plik kalendarza. Plik powstaje na Twoim urządzeniu i sam niczego nie wysyła. Jeśli zaimportujesz go do Kalendarza Google, Outlooka lub innego kalendarza, jego dostawca otrzyma zawartość.</p>
+  <p>Jeśli naciśniesz „Otwórz Kalendarz Google”, pokazane Ci wcześniej szczegóły (data i tytuł oraz, tylko jeśli je włączysz, nazwy, kategorie, konta i kwoty) są wysyłane do Google w adresie strony, aby wypełnić formularz. Nazwy i kwoty są wyłączone przy każdym otwarciu okna. MoneyCompass nie ma dostępu do Twojego kalendarza i nie aktualizuje ani nie usuwa w nim wydarzeń. To, co umieścisz w innym kalendarzu, jest przetwarzane przez jego dostawcę na jego zasadach i widzi to każdy, kto widzi ten kalendarz.</p>
+  <h2>Import wyciągu z banku</h2>
+  <p>Importowany wyciąg jest odczytywany w Twojej przeglądarce. Plik nie jest nigdzie przesyłany. Zaimportowane wpisy są zapisywane tak jak pozostałe.</p>
+  <h2>Linki do innych stron</h2>
+  <p>Gdy otwierasz link, na przykład do banku lub urzędu, ta strona odnotowuje Twoją wizytę. MoneyCompass nie przekazuje przy tym Twoich wpisów.</p>
   <h2>Licencja</h2>
-  <p>Gdy kupujesz Pro, używamy Twojego imienia i adresu e-mail wyłącznie do utworzenia klucza licencyjnego i wysłania go do Ciebie. Klucz zawiera imię, adres e-mail i datę ważności; jest sprawdzany na Twoim komputerze bez łączenia się z serwerem.</p>
+  <p>Jeśli kupisz Pro, używamy Twojego imienia i nazwiska oraz adresu e-mail do utworzenia klucza licencyjnego i wysłania go do Ciebie. Klucz zawiera imię i nazwisko, adres e-mail i datę ważności. Jest zapisywany w Twojej przeglądarce i tam sprawdzany, bez łączenia się z serwerem. Każdy, kto ma klucz, może odczytać te dane, dlatego go nie publikuj.</p>
   <h2>Ta strona</h2>
-  <p>Strona jest hostowana przez GitHub Pages. Nie używa plików cookie ani śledzenia. Zapamiętuje tylko wybrany język w Twojej przeglądarce. GitHub może rejestrować dane techniczne, np. adresy IP; zobacz oświadczenie o prywatności GitHuba.</p>
+  <p>Strona jest hostowana przez GitHub Pages (GitHub, Inc.). Nie używamy plików cookie, reklam ani narzędzi analitycznych. Strona zapamiętuje wybrany język w Twojej przeglądarce. GitHub może rejestrować dane techniczne, np. adresy IP; zobacz oświadczenie o prywatności GitHuba.</p>
+  <h2>Zmiany</h2>
+  <p>Zmieniamy tę stronę, gdy zmienia się aplikacja. Data powyżej pokazuje ostatnią zmianę.</p>
   <h2>Kontakt</h2>
   <p class="contact"></p>
 </article>

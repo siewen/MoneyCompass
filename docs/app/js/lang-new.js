@@ -730,7 +730,7 @@ export const NEW = {
 "NBP reference rate": "Stopa referencyjna NBP",
 "Treasury bond rates": "Oprocentowanie obligacji skarbowych",
 "Market reference data": "Dane referencyjne rynku",
-"Only public numbers are downloaded – your own data never leaves this device.": "Pobierane są tylko dane publiczne – Twoje własne dane nigdy nie opuszczają tego urządzenia.",
+"Public numbers are downloaded; your entries are not sent. Only for crypto assets you entered, the names of the coins are sent to CoinGecko to get their prices.": "Pobierane są dane publiczne; Twoje wpisy nie są wysyłane. Tylko w przypadku wpisanych kryptoaktywów nazwy monet są wysyłane do CoinGecko, aby pobrać ich ceny.",
 "System Status": "Stan systemu",
 "MoneyCompass is configured correctly and all protection features are active.": "MoneyCompass jest poprawnie skonfigurowany, a wszystkie zabezpieczenia są aktywne.",
 "Set a PIN to protect your data.": "Ustaw PIN, aby chronić swoje dane.",
@@ -1808,7 +1808,7 @@ export const NEW = {
 "Tax results are estimates. Some parts are known to be incomplete and have not been checked by a tax specialist; the page names them. They do not replace a tax adviser or your tax return.": "Wyniki podatkowe to szacunki. Niektóre części są niepełne i nie zostały sprawdzone przez specjalistę podatkowego; strona je wymienia. Nie zastępują doradcy podatkowego ani zeznania.",
 "How the figures are made": "Jak powstają liczby",
 "Calendar and report files": "Pliki kalendarza i raportów",
-"Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet unless you do it yourself, for example with “Open Google Calendar”.": "Wszystko, co wpiszesz, jest zapisywane automatycznie, tylko w tej przeglądarce na tym urządzeniu. Nic nie jest wysyłane do internetu, chyba że zrobisz to samodzielnie, np. przyciskiem „Otwórz Kalendarz Google”.",
+"Everything you enter is saved automatically, only in this browser on this device. Your entries are not sent to us. The app asks the internet for public rates and, if you entered crypto assets, for the prices of these coins (by name, without amounts). Google receives a payment only when you press “Open Google Calendar”.": "Wszystko, co wpiszesz, jest zapisywane automatycznie, tylko w tej przeglądarce na tym urządzeniu. Twoje wpisy nie są do nas wysyłane. Aplikacja pyta w internecie o publiczne stopy i, jeśli wpiszesz kryptoaktywa, o ceny tych monet (po nazwie, bez kwot). Google otrzymuje płatność tylko wtedy, gdy naciśniesz „Otwórz Kalendarz Google”.",
 // MC-RELEASE-01: a promotion whose later rate is not known
 "{0} pays {1} for only {2} more days. You have not entered the rate after that.": "{0} płaci {1} jeszcze tylko {2} dni. Nie podano oprocentowania po tym czasie.",
 "After a promotion most banks pay much less. Enter the rate after the promotion to see the difference.": "Po promocji większość banków płaci dużo mniej. Podaj oprocentowanie po promocji, aby zobaczyć różnicę."
