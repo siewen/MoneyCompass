@@ -398,7 +398,7 @@ function barContent(saveFile) {
   if (b.status === "error" && b.failure === "meta") return { text: "⚠️ " + failureText(b.failure, lastGood(b)), btn: folderSupported() ? T("Choose a backup folder") : T("Choose the file again"), act: chooseBackup };
   if (b.status === "error") return { text: "⚠️ " + failureText(b.failure, lastGood(b)), btn: T("Try again"), act: resumeBackup, alt: { btn: b.mode === "folder" ? T("Choose the folder again") : T("Choose the file again"), act: chooseAgain } };
   if (b.status === "on" || later() || entries() < 10) return null;
-  if (autoSupported()) return { text: "🛡️ " + T("Protect your data: keep an automatic backup on this computer."), btn: T("Choose where to keep it"), act: chooseBackup };
+  if (autoSupported()) return { text: "🛡️ " + T("Protect your data: keep an automatic backup on this computer."), btn: T("Choose where to keep it"), act: async () => (await App.backupChoice?.()) !== false && chooseBackup(), ...(fileProtected() ? {} : { alt: { btn: T("Protect backups with a password"), act: async () => { await App.protectFiles?.(); return false; } } }) };
   const last = State.data.Settings.LastProfileSaved, d = daysSince(last);
   if (d < 14) return null;
   return { text: "🛡️ " + (last ? T("Last backup: {0} days ago.", d) : T("No backup yet: clearing the browser data would delete your entries.")), btn: T("Save now"), act: saveFile };

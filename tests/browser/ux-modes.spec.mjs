@@ -1,5 +1,5 @@
 // MC-UX-01 in a real Chromium page: the four interface modes over one application (synthetic data, disposable contexts, no licence used or bypassed).
-import { test, expect, openApp, startFresh, clearDialogs, goTab, tabIds, stored, profileKey, mainText, BAD_TEXT } from "./support.mjs";
+import { test, expect, openApp, startFresh, clearDialogs, goTab, tabIds, pickCategory, stored, profileKey, mainText, BAD_TEXT } from "./support.mjs";
 
 const MODES = ["classic", "modern", "workspace", "simple"];
 const uiOf = page => page.evaluate(() => document.documentElement.dataset.ui);
@@ -148,7 +148,7 @@ test("TC-BRW-205 everyday workflows in the new modes use the existing dialogs: a
     await page.locator('[data-ux-act="add-expense"]').first().click();
     const pop = page.locator(".popup-back.open").last();
     await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 });
-    await pop.locator('[name="amount"]').fill("123,45"); await pop.locator('[name="description"]').fill("SYNTH " + m + " expense");
+    await pop.locator('[name="amount"]').fill("123,45"); await pop.locator('[name="description"]').fill("SYNTH " + m + " expense"); await pickCategory(pop);
     await pop.getByRole("button", { name: /Add expense/ }).click(); await page.waitForTimeout(500);
     const d = JSON.parse(await profileText(page));
     expect(d.Expenses.find(e => e.Description === "SYNTH " + m + " expense")?.Amount, m).toBe(123.45);

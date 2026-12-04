@@ -641,7 +641,7 @@ export const EXTRA = {
 "Repeating expenses appear automatically in the Calendar, also in the next months.": "Powtarzające się wydatki pojawiają się automatycznie w kalendarzu, także w kolejnych miesiącach.",
 "{0} repeats: {1} – see the Calendar.": "{0} powtarza się: {1} – zobacz kalendarz.",
 "\"Savings – every month\" also adds it as a regular deposit to Savings, so it appears in the Calendar.": "„Oszczędności – co miesiąc” dodaje to także jako regularną wpłatę w Oszczędnościach, więc pojawi się w kalendarzu.",
-"First payment (optional)": "Pierwsza wypłata (opcjonalnie)",
+"First payment (optional)": "Pierwsza płatność (opcjonalnie)",
 "For example a new job: enter the first payday and nothing is counted before it. A job or contract that ends: enter the last one. Leave both empty for income you have had for a long time.": "Na przykład nowa praca: wpisz pierwszą wypłatę, a nic nie będzie liczone wcześniej. Praca lub umowa, która się kończy: wpisz ostatnią. Zostaw oba puste dla dochodu, który masz od dawna.",
 "ended": "zakończony",
 "since {0}": "od {0}",

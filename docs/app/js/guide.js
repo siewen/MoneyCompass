@@ -32,10 +32,11 @@ const STEPS = [
     text: "Outflows: import your current account statement (CSV) – one Import button, or drop the file on the page – or write down what you spend. Then sort what landed in \"Other\" by shop in one go.",
     done: d => d.Expenses.length > 0,
     form: () => `<div class="three">${field(T("What"), textInput("desc", "", T("e.g. Rent")))}${field(T("Amount"), numInput("amount", "", "2400"))}${field(T("Category"),
-      select("cat", categories().map(c => [c.Name, categoryLabel(c.Name)]), "Housing / rent"))}</div>`,
+      select("cat", [["", T("Choose a category")], ...categories().map(c => [c.Name, categoryLabel(c.Name)])], ""))}</div>`,
     save: v => {
       const amt = num(v.amount);
       if (!(amt > 0)) return { err: T("Please enter an amount bigger than 0.") };
+      if (!v.cat) return { err: T("Please choose a category.") };   // FR-16
       const c = categories().find(x => x.Name === v.cat);
       D().Expenses.push({ Id: uuid(), Date: isoDate(today()), Description: (v.desc || "").trim() || T(v.cat || OTHER), Category: v.cat || OTHER, Amount: amt, Essential: !!c?.Essential, Repeat: "" });
       return T("Added: {0}.", `${(v.desc || "").trim() || T(v.cat)} · ${pln(amt)}`);

@@ -10,8 +10,8 @@
 //    app page in its place (SW-001). A server error, a missing answer or an answer of the wrong type never replaces a cached copy (SW-008).
 //  * Only the files listed below and rates.json are ever stored. rates.json is fetched from the network first and cached under ONE key; an answer
 //    from the cache carries X-MC-Offline, so the app never presents it as new (SW-004, SW-010).
-const CACHE = "moneycompass-v407";
-const BUILD = "sha256:2604f134d860d20f8e1b98e2adaa7a54304f835b246281488e92de0938abbea0";
+const CACHE = "moneycompass-v410";
+const BUILD = "sha256:addb6da8363762aa7fc329bdd3de4184e5125cf64942253352a47867fb734609";
 const FILES = ["./", "index.html", "app.css", "hell.css", "manifest.webmanifest", "js/main.js", "js/tax-rates.js", "js/score-info.js", "js/glossary.js", "js/lang-new.js", "js/card-links.js", "js/page-hints.js", "js/tour.js", "js/lang-advisors.js", "js/version.js", "js/core.js", "js/db.js", "js/app.js", "js/ui.js", "js/charts.js",
   "js/csv.js", "js/rates.js", "js/offers.js", "js/pages-main.js", "js/pages-pro.js", "js/dialogs.js", "js/guide.js", "js/news.js", "js/calendar.js", "js/search.js", "js/office.js", "js/ics.js", "js/calendar-export.js", "js/lang-table.js", "js/lang-extra.js",
   "js/advice.js", "js/assessment.js", "js/engine/index.js", "js/engine/state.js", "js/engine/snapshot.js", "js/engine/registry.js", "js/engine/advisors.js", "js/engine/tax-advisor.js", "js/engine/collect.js", "js/engine/wealth-math.js", "js/engine/wealth-advisor.js", "js/engine/invest-advisor.js", "js/engine/goal-advisor.js", "js/networth.js", "js/demo.js", "js/optcenter.js", "js/debts.js", "js/lock.js", "js/crypt.js", "js/savings-check.js", "js/backup.js", "js/import.js", "js/reports.js", "js/investments.js", "js/invest-import.js",

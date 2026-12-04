@@ -4,7 +4,7 @@
 // system (class A/B evidence, see the physical-verification document).
 // MC-DATA-01 adaptation: the profiles and the recovery copies are stored in IndexedDB. stored(page, "mc-p:<id>") reads the profile record, damage is written
 // into it with setStoredText(), recoveryRecords() lists the recovery copies, the core API is asynchronous (awaited). What each test asserts is unchanged.
-import { test, expect, startFresh, clearDialogs, addExpenseUi, profileKey, stored, setStoredText, recoveryRecords, currentId } from "./support.mjs";
+import { test, expect, startFresh, clearDialogs, addExpenseUi, plainBackup, profileKey, stored, setStoredText, recoveryRecords, currentId } from "./support.mjs";
 import { mkdirSync, readFileSync } from "node:fs";
 
 const SHOTS = "tests/.artifacts/hf-evidence"; mkdirSync(SHOTS, { recursive: true });
@@ -28,7 +28,7 @@ const decryptText = (page, text) => /* MC-TECH-01 adaptation (DATA-003): read wi
 test("TC-BRW-040 DATA-005 a free user can save a recoverable backup file from Settings (no Pro prompt) and the file holds the current data", async ({ browser, server }) => {
   const a = await withExpense(browser, server), { page } = a; await openSettings(page);
   const dl = page.waitForEvent("download", { timeout: 8000 });
-  await page.locator('[data-action="make-backup"]').click(); const d = await dl;
+  await page.locator('[data-action="make-backup"]').click(); await plainBackup(page); const d = await dl;
   const text = readFileSync(await d.path(), "utf8"); const data = await decryptText(page, text);
   expect(data.Expenses.map(e => e.Description)).toContain("SYNTH-PRECIOUS");
   expect(await proPrompt(page).count(), "a Pro prompt was shown").toBe(0);
@@ -77,7 +77,7 @@ test("TC-BRW-043 DATA-005 a free user turns on the automatic backup in Settings 
   const a = await withExpense(browser, server), { page } = a;
   // MC-TECH-01 adaptation (DATA-009): in Chromium the button sets up a backup FOLDER (generations); the stub hands out a folder of the private file system
   await page.evaluate(async () => { const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle("free-dir", { create: true }); window.showDirectoryPicker = async () => dir; });
-  await openSettings(page); await page.locator('[data-action="bk-on"]').click();
+  await openSettings(page); await page.locator('[data-action="bk-on"]').click(); await plainBackup(page);
   await expect.poll(() => page.evaluate(async () => (await import("/app/js/backup.js")).backupInfo().status)).toBe("on");
   await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "l1", Date: "2026-11-02T00:00:00", Amount: 5, Category: "Food", Description: "SYNTH-LATER", Essential: false }); await c.save(); });   // a normal save (MC-DATA-01 adaptation: awaited), as the app does after every edit
   const ok = await page.evaluate(async () => { const crypt = await import("/app/js/crypt.js"), dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("free-dir"); const end = Date.now() + 20000;

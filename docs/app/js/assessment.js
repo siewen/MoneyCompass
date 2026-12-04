@@ -87,6 +87,7 @@ export function assess(c) {
   if (!s.has) risk = T("Without numbers, risks stay invisible.");
   else if (s.neg) risk = T("Your savings shrink every month while spending is above income.");
   else if (s.dti > 0.2) risk = T("High loan payments leave little room if your income drops.");
+  else if (!s.fullEF && !(s.target > 0) && s.safe > 0) risk = T("Without an emergency fund target it is not known whether your savings would last.");
   else if (!s.fullEF) risk = T("An unexpected bill or a lost job would go straight onto a loan or card.");
   else risk = T("No major risk visible. Keep the emergency fund full.");
   const doNothing = !s.has ? T("Nothing changes, and you stay without a clear picture.") : bad ? bad.doNothing : opp ? opp.doNothing : T("Nothing bad. Your situation stays as it is.");

@@ -60,6 +60,10 @@ export const storedText = (page, id) => stored(page, "mc-p:" + id);
 export const recoveryRecords = page => page.evaluate(async () => { const db = await import("/app/js/db.js"), r = await db.getEntries("recovery"); return r.ok ? r.value.map(([, v]) => v) : []; });
 export const mainText = page => page.innerText("main");
 export const BAD_TEXT = /\b(NaN|undefined|Infinity|\[object Object\])\b/;
+/** MC-RELEASE-01 (FR-15): a new expense starts without a category, and is only stored once the user has chosen one. */
+export const pickCategory = async (pop, name = "Food & groceries") => { await expect(pop.locator('[name="category"]')).toHaveValue(""); await pop.locator('[name="category"]').selectOption(name); };
+/** MC-RELEASE-01 (FR-14): the first backup without a password asks once; this is the answer "without". The download starts only after it. */
+export const plainBackup = async page => { const q = page.locator(".bkc-box"); await expect(q).toBeVisible(); await q.locator('[data-bkc="plain"]').click(); };
 /** Record an expense through the Expenses page UI. */
 export async function addExpenseUi(page, { amount, description }) {
   await goTab(page, "expenses");
@@ -68,6 +72,7 @@ export async function addExpenseUi(page, { amount, description }) {
   // the dialog moves the focus to the amount 80 ms after it opens (pages-main.js); typing before that could land in the wrong field under load
   await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 });
   await pop.locator('[name="amount"]').fill(amount); await pop.locator('[name="description"]').fill(description);
+  await pickCategory(pop);
   await pop.getByRole("button", { name: /Add expense/ }).click(); await page.waitForTimeout(500);
 }
 export async function addIncomeUi(page, { name, amount }) {

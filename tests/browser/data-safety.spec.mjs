@@ -2,7 +2,7 @@
 // the baseline defects are registered in tests/known-failures.json.
 // MC-DATA-01 adaptation: the profiles are stored in IndexedDB. stored(page, "mc-p:<id>") reads the authoritative record (support.mjs); damage is
 // written into that record with setStoredText(); the recovery copies are IndexedDB records. What each test asserts is unchanged.
-import { test, expect, startFresh, openApp, clearDialogs, goTab, stored, profileKey, mainText, addExpenseUi, BAD_TEXT, setStoredText, recoveryRecords } from "./support.mjs";
+import { test, expect, startFresh, openApp, clearDialogs, goTab, stored, profileKey, mainText, addExpenseUi, plainBackup, BAD_TEXT, setStoredText, recoveryRecords } from "./support.mjs";
 
 async function withExpense(browser, server) {
   const a = await startFresh(browser, server); await addExpenseUi(a.page, { amount: "77", description: "SYNTH-PRECIOUS" });
@@ -47,7 +47,7 @@ test("TC-BRW-014 DATA-005 a free user can save an external profile file (essenti
   await page.click("[data-act=me]"); await page.waitForTimeout(400);
   await page.getByText(/^My Profile$/).first().click(); await page.waitForTimeout(700);
   const dl = page.waitForEvent("download", { timeout: 4000 }).catch(() => null);
-  await page.locator('[data-action="save-file"]').click(); const d = await dl;
+  await page.locator('[data-action="save-file"]').click(); await plainBackup(page); const d = await dl;
   expect(d !== null, "DATA-005: no profile file was produced for a free user (a Pro prompt was shown instead)").toBe(true);
   await a.context.close();
 });

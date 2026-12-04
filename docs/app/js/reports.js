@@ -277,8 +277,8 @@ export const Reports = {
         <div class="buttons">${btnA("fix", T("Correct amounts…"), "main")}</div></div>` : "";
     const facts = [T("{0} of {1} months have entries", months.filter(m => m.recorded).length, months.length),
       f.since && f.since > f.from && !r.future ? T("No entries before {0}", fmtDate(f.since)) : null].filter(Boolean);
-    const split = state === "ok" || state === "incomplete" ? `<div class="nw-card rp-split"><div class="nw-ch"><h3>${esc(T("Recorded and planned"))}</h3></div><table class="rate-table"><thead><tr><th></th><th>${esc(T("Recorded"))}</th><th>${esc(T("Planned, no entry yet"))}</th><th>${esc(T("Total"))}</th></tr></thead><tbody>
-        <tr><td>${esc(T("Inflows"))}</td><td>${pln(f.recordedIn)}</td><td>${pln(f.plannedIn)}</td><td><b>${pln(inflow)}</b></td></tr><tr><td>${esc(T("Outflows"))}</td><td>${pln(f.recordedOut)}</td><td>${pln(f.plannedOut)}</td><td><b>${pln(outflow)}</b></td></tr></tbody></table>
+    const split = state === "ok" || state === "incomplete" ? `<div class="nw-card rp-split"><div class="nw-ch"><h3>${esc(T("Recorded and planned"))}</h3></div><div class="rp-scroll"><table class="rate-table"><thead><tr><th></th><th>${esc(T("Recorded"))}</th><th>${esc(T("Planned, no entry yet"))}</th><th>${esc(T("Total"))}</th></tr></thead><tbody>
+        <tr><td>${esc(T("Inflows"))}</td><td>${pln(f.recordedIn)}</td><td>${pln(f.plannedIn)}</td><td><b>${pln(inflow)}</b></td></tr><tr><td>${esc(T("Outflows"))}</td><td>${pln(f.recordedOut)}</td><td>${pln(f.plannedOut)}</td><td><b>${pln(outflow)}</b></td></tr></tbody></table></div>
         <p class="hint">${esc(T("Planned: regular income, regular payments and loan instalments that were due in this period, up to today, and have no entry of their own."))}</p></div>` : "";
     const ahead = f.upcoming.length ? `<p class="hint rp-ahead" data-report-upcoming>📅 ${esc(T("Still planned until {0}, not included: inflows {1}, outflows {2}.", fmtDate(f.until), pln(sumUp("in")), pln(sumUp("out"))))}</p>` : "";
     const si = (d, n = 28) => `<svg class="nwi" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -313,7 +313,7 @@ export const Reports = {
           <p class="hint">${esc(T("Each export is a new file with date and time, so older reports are kept."))}</p></div></div>
       <div class="grid">
       ${card(`<div class="nw-ch"><span class="rp-si i-table">${si(IC.table, 24)}</span><h3>${esc(T("Monthly Overview"))}</h3></div>` + (() => { const m = all.find(x => x[0] === "monthly")[2];
-        return m.length > 1 ? `<table class="rate-table"><thead><tr>${m[0].map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${m.slice(1).reverse().map(x => `<tr><td>${esc(x[0])}</td>${x.slice(1, 5).map(c => `<td>${esc(typeof c === "number" ? pln(c) : c)}</td>`).join("")}<td class="${x[5] < 0 ? "bad" : "good"}">${esc(typeof x[5] === "number" ? pln(x[5]) : x[5])}</td></tr>`).join("")}</tbody></table>` : hint(T("No data in this period."));
+        return m.length > 1 ? `<div class="rp-scroll"><table class="rate-table"><thead><tr>${m[0].map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${m.slice(1).reverse().map(x => `<tr><td>${esc(x[0])}</td>${x.slice(1, 5).map(c => `<td>${esc(typeof c === "number" ? pln(c) : c)}</td>`).join("")}<td class="${x[5] < 0 ? "bad" : "good"}">${esc(typeof x[5] === "number" ? pln(x[5]) : x[5])}</td></tr>`).join("")}</tbody></table></div>` : hint(T("No data in this period."));
       })(), "wide")}
     </div>`;
     el.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { o.period = b.dataset.period; save(); App.refresh(); });

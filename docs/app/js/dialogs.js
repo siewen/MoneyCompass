@@ -58,7 +58,7 @@ export function openProfile() {
       <div class="nw-g3 q">
         <div class="nw-card"><div class="nw-ch">${ico("user")}<h3>${esc(T("Profiles"))}</h3></div>
           <div class="nw-pl">${list.map(x => `<div class="nw-pr${x.current ? " current" : ""}" data-switch="${x.id}"><span class="nw-mini">${esc(initials(x.name))}</span><div><b>${esc(x.name)}</b><small>${x.current ? esc(T("in use")) : ""}</small></div>${x.current ? `<span class="nw-tag">${esc(T("Active Profile"))}</span>` : `<button class="icon-btn danger" data-del-profile="${x.id}">🗑</button>`}</div>`).join("")}</div>
-          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile")), "save-file", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}${State.copyCount || State.recovery ? button(ico("shield") + esc(T("Recovery copies")), "recovery", "nw-sm") : ""}</div></div>
+          <div class="nw-bt">${button(ico("plus") + esc(T("New profile")), "new-profile", "nw-sm")}${button(ico("save") + esc(T("Save profile")), "save-file", "nw-sm")}${fileProtected() ? "" : button(ico("lock") + esc(T("Protect backups with a password")), "protect-backups", "nw-sm")}${button(ico("folder") + esc(T("Load a profile…")), "load-file", "nw-sm")}${State.copyCount || State.recovery ? button(ico("shield") + esc(T("Recovery copies")), "recovery", "nw-sm") : ""}</div></div>
         <div class="nw-card"><div class="nw-ch">${ico("cloud", "cy")}<h3>${esc(T("Automatic Backup"))}</h3></div>
           <p class="hint">${esc(backupLine())}</p>
           <p class="nw-sr s">${ico("check")}<span>${esc(T("Automatic Backup"))}</span><em>${esc(T(bkWord()))}</em></p>
@@ -132,6 +132,7 @@ export function openProfile() {
     });
     on('[data-action="to-settings"]', () => { p.close(); openOptions(); });
     on('[data-action="save-file"]', saveProfileFile);
+    if (p.el.querySelector('[data-action="protect-backups"]')) on('[data-action="protect-backups"]', async () => { if (await protectFiles()) draw(); });
     on('[data-action="load-file"]', async () => { if (await loadProfileFile()) p.close(); });
     on('[data-action="recovery"]', () => { p.close(); openRecovery(); });
   };
@@ -151,9 +152,40 @@ function shrinkPicture(file) {
   });
 }
 
+/** MC-RELEASE-01 (FR-14): set the file password, from Settings, the profile window, the backup question or the backup bar. True when the files are protected. */
+export async function protectFiles() {
+  if (fileProtected()) return true;
+  // MC-TECH-01 Rev2 (R02, owner decision): password protection of profile files and backups is essential data protection, free for everyone
+  const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it.") + " " + T("The password is never saved and can't be recovered."), true);
+  if (!pw) return false;
+  if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return false; }
+  toast("🔒 " + T("Profile files are now protected."), "good");
+  if (legacyKeyStored()) toast("⚠️ " + T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."), "bad");
+  return true;
+}
+/** Before the first backup without a password: the choice, once per profile. True = go on (protected or not), false = cancelled.
+ *  A password that was set or removed on purpose in Settings is not asked about again. Only the answer "without" is remembered, never a password. */
+export async function backupChoice() {
+  const s = D().Settings;
+  if (fileProtected() || s.PlainBackupChosen || D().Settings.IsDemo) return true;
+  const answer = await new Promise(resolve => {
+    const p = popup(`<div class="box-head"><span class="box-icon">🔒</span><h2>${esc(T("Protect your backup with a password?"))}</h2></div>
+      <p class="popup-text">${esc(T("A backup holds your whole profile: income, expenses, savings and loans."))}</p>
+      <ul class="bk-choice"><li><b>${esc(T("With a password"))}</b>: ${esc(T("the file is encrypted. If you forget the password, nobody can open it, not even you."))}</li>
+        <li><b>${esc(T("Without a password"))}</b>: ${esc(T("anyone who can open the file can read your data, for example on a shared computer, a USB stick or in a cloud folder."))}</li></ul>
+      <p class="hint">${esc(T("You can change this at any time in Settings → Backup & Restore."))}</p>
+      <div class="box-buttons"><button type="button" class="btn main" data-bkc="protect">🔒 ${esc(T("Protect backups with a password"))}</button><button type="button" class="btn second" data-bkc="plain">${esc(T("Continue without a password"))}</button><button type="button" class="btn second" data-close>${esc(T("Cancel"))}</button></div>`,
+      { width: 520, cls: "box bkc-box", onClose: resolve });
+    p.el.querySelectorAll("[data-bkc]").forEach(b => b.onclick = () => p.close(b.dataset.bkc));
+  });
+  if (answer === "protect") return protectFiles();
+  if (answer !== "plain") return false;
+  s.PlainBackupChosen = true; save(); return true;
+}
 export async function saveProfileFile() {
   // Saving a profile file is essential data protection and is free for everyone; so is the file password (MC-TECH-01 Rev2, owner decision R02)
   if (State.recovery || !storageReady()) { await alertBox(T("Profile not saved"), T("The data of this profile could not be read, so there is nothing reliable to save. Use \"Recover…\" to restore your data first.")); return false; }
+  if (!(await backupChoice())) return false;   // FR-14: nothing is written and nothing is marked as saved when the question is cancelled
   const locked = fileProtected();
   if (locked && needsFilePassword() && !(await askFilePassword())) return false;   // asked BEFORE anything is marked as saved (cancelled: nothing is written, nothing recorded)
   const now = new Date(); D().Settings.LastProfileSaved = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);  // local time
@@ -176,7 +208,7 @@ export async function askFilePassword() {
     if (await unlockFilePassword(pw)) { if (legacyKeyStored()) toast("⚠️ " + T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."), "bad"); return true; }
   }
 }
-App.askFilePassword = askFilePassword;
+App.askFilePassword = askFilePassword; App.protectFiles = protectFiles; App.backupChoice = backupChoice;
 /** The backup text of data; asks for the file password first when this session does not have it yet. null when cancelled. */
 async function protectedText(data, kind = "single") {
   let text = await backupFileText(data, undefined, { kind });
@@ -189,7 +221,7 @@ function passwordBox(title, text, twice = false) {
     let result = null;
     const p = popup(`<div class="box-head"><span class="box-icon">🔒</span><h2>${esc(title)}</h2></div><p class="hint">${esc(text)}</p>
       <form class="pin-form"><label class="field"><span>${esc(T("Password"))}</span><input type="password" name="pw" autocomplete="new-password"></label>
-      ${twice ? `<label class="field"><span>${esc(T("Repeat the password"))}</span><input type="password" name="pw2" autocomplete="new-password"></label>` : ""}</form>
+      ${twice ? `<label class="field"><span>${esc(T("Repeat the password"))}</span><input type="password" name="pw2" autocomplete="new-password"></label>` : ""}<button type="submit" hidden></button></form>
       <div class="box-buttons"><button class="btn main" data-ok>${esc(T("OK"))}</button><button class="btn second" data-close>${esc(T("Cancel"))}</button></div>`,
       { width: 440, cls: "box", onClose: () => resolve(result) });
     const f = p.el.querySelector("form"), ok = () => {
@@ -378,7 +410,8 @@ export function openOptions(cat) {
         ${rowI("cloud", T("Automatic Backup"), bkW, bkOn)}
         ${rowI("clock", T("Last Backup"), lastBk, false)}
         ${rowI("folder", T("Backup Location"), backupInfo().file || "–", false)}
-        <div class="st-btns"><button class="btn main" data-action="make-backup">${ico("download")} ${esc(T("Create Backup"))}</button><button class="btn second" data-action="restore-backup">${ico("up")} ${esc(T("Restore Backup"))}</button></div></div>
+        <div class="st-btns"><button class="btn main" data-action="make-backup">${ico("download")} ${esc(T("Create Backup"))}</button><button class="btn second" data-action="restore-backup">${ico("up")} ${esc(T("Restore Backup"))}</button></div>
+        ${fileProtected() ? `<p class="hint">🔒 ${esc(T("Backups are protected with your password."))}</p>` : `<button class="btn second st-wide" data-action="protect-backups">${ico("lock")} ${esc(T("Protect backups with a password"))}</button><p class="hint">${esc(T("Without a password, anyone who can open a backup file can read your data."))}</p>`}</div>
     </div>
     <div class="nw-card st-c st-mods">${hd("cube", T("Modules"))}<div class="st-mg">${MODULES.map(m => `<div class="st-mod"><span class="st-mi">${ico(modI[m.code] || "cube", "big")}</span><span class="st-mt"><b>${esc(T(m.name))}</b><small>${esc(T(m.description))}</small><em class="${s.Modules.includes(m.code) ? "good" : ""}">${esc(T("Status"))}: ${s.Modules.includes(m.code) ? T("Enabled") : T("Off")}</em></span><input type="checkbox" name="mod-${m.code}"${s.Modules.includes(m.code) ? " checked" : ""}${license.isPro ? "" : " disabled"}></div>`).join("")}</div>${license.isPro ? "" : `<p class="hint">${esc(T("Modules are part of MoneyCompass Pro. Enter your license key in your profile (click your name) to use them."))}</p>`}</div>
     <div class="nw-g3 st-g st-b">
@@ -429,6 +462,7 @@ export function openOptions(cat) {
     <div class="nw-foot"><div></div><button class="btn second" data-close>✕ ${esc(T("Close"))}</button></div>`, { width: 1100, cls: "wide-popup nw-win nw-set", onClose: () => App.rebuild() });
   p.el.querySelector('[data-action="manage-sec"]').onclick = () => { p.close(); openProfile(); };
   p.el.querySelector('[data-action="make-backup"]').onclick = () => saveProfileFile();
+  p.el.querySelector('[data-action="protect-backups"]')?.addEventListener("click", async () => { if (await protectFiles()) { p.close(); openOptions(cat); } });
   p.el.querySelector('[data-action="restore-backup"]').onclick = async () => { if (await loadProfileFile()) p.close(); };
   p.el.querySelector('[data-action="adv-open"]').onclick = () => { const d = p.el.querySelector("#st-adv"); d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const el = p.el;
@@ -452,8 +486,8 @@ export function openOptions(cat) {
   el.querySelector('[data-action="reset-hints"]').onclick = () => { resetHints(); const c = el.querySelector('input[name="showhints"]'); if (c) c.checked = true; };
   el.querySelector('input[name="showguide"]').onchange = e => { s.GuideHidden = !e.target.checked; save(); };
   el.querySelector('[data-action="file-pw"]').onclick = async () => {
-    // MC-TECH-01 Rev2 (R02, owner decision): password protection of profile files and backups is essential data protection, free for everyone
-    const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it."), true);
+    if (!fileProtected()) { if (await protectFiles()) { p.close(); openOptions(); } return; }
+    const pw = await passwordBox(T("Password for profile files"), T("At least 8 characters. Every profile file you save from now on is encrypted with it."), true);   // change it
     if (!pw) return;
     if (!(await setFilePassword(pw))) { toast(T("The browser could not store the password, so your profile files are NOT protected. Free some space and try again."), "bad"); return; }
     toast("🔒 " + T("Profile files are now protected."), "good"); if (legacyKeyStored()) toast("⚠️ " + T("An older MoneyCompass key for your protected files could not be removed from this browser. Anyone who can use this browser profile could still open files protected with it. Try again later; clearing this site's data removes it too (save your profile to a file first)."), "bad"); p.close(); openOptions();
@@ -465,6 +499,7 @@ export function openOptions(cat) {
     p.close(); openOptions();
   });
   el.querySelector('[data-action="bk-on"]')?.addEventListener("click", async () => {
+    if (!(await backupChoice())) return;
     const b = backupInfo(), choose = b.status === "off" ? chooseBackup : b.mode === "folder" ? chooseBackupFolder : chooseBackupFile;
     if (await choose()) { toast(T("Automatic backup is on: {0}", backupInfo().file), "good"); p.close(); openOptions(); }
   });
@@ -562,13 +597,30 @@ export function openHelp(guide = false) {
     ["Screen lock", "PIN, fingerprint/face unlock and automatic lock. (Backups and the file password that encrypts them are free for everyone.)"], ["Menu order", "Put the tabs in your own order."],
     ["Modules", "Loans & Debts, Budget Plan and Calendar: switch them on in Settings → Modules. Each adds its own tab; savings goals are in the Budget Plan."],
     ["Reports", "Reports as Excel, PDF or Word."], ["Profiles", "Separate data for each person or household."]];
-  const navs = [["start", "check", "Getting started"], ["tabs", "book", "The tabs"], ["pro", "star", "MoneyCompass Pro"], ["data", "shield", "Your data & backup"], ["note", "info", "Please note"]];
+  // MC-RELEASE-01: how the figures are made, calendars and files, and what is not covered
+  const figures = [["Averages per month","They come from your last 1 to 3 complete calendar months: their total divided by their number. The running month and a first month that began part-way are left out, and so is a month without any entry. As long as there is no complete month, you see what you recorded so far or an estimate, and the page says so."],
+    ["Recorded, planned and forecast","Recorded means entered or imported. Planned means a regular payment or income that was due but has no entry of its own. The forecast in the Calendar adds your usual spending, as an estimate, to the payments that are scheduled; without one complete month it shows scheduled payments only and says that it is incomplete."],
+    ["The period of a report","A report contains exactly the dates you choose, up to today. Planned payments after today are named separately and are not in the totals. If there are no entries, the report says so instead of showing zeros."],
+    ["Unknown amounts","An amount that cannot be read, or a currency without an exchange rate, is shown as “–” or “unknown”. Totals that depend on it are unknown too, never 0. Correct the entry to complete the figures."],
+    ["First payment of a regular payment","Calendar → edit the payment → First payment. Nothing is counted before that date. Without it the payment is also counted in earlier months."],
+    ["End of a savings term","My Savings → edit the deposit → More options → Term ends on. The date appears in the Calendar (Pro) and MoneyCompass reminds you on the day you choose, when it is open."]];
+  const files = [["Add payments to another calendar (Pro)","Calendar → Add to calendar, or the calendar button next to a payment. Choose one date, a whole series or a period. MoneyCompass makes a calendar file (.ics) on this device; it works without the internet."],
+    ["Google Calendar","One single date can be opened in Google's form: you see what is sent, and the event exists only after you save it there. For several dates import the file on a computer: calendar.google.com → Settings → Import & export."],
+    ["Outlook","Import the file. Outlook.com and the new Outlook: Calendar → Add calendar → Upload from file. Classic Outlook: File → Open & Export → Import/Export → Import an iCalendar (.ics) file."],
+    ["What your calendar sees","Names and amounts are left out unless you switch them on. Everyone who can see your calendar, and its provider, sees what you export. Nothing is sent just because you open the Calendar page."],
+    ["No automatic update","The other calendar does not follow later changes in MoneyCompass. After a change delete the old events and export again, otherwise they can appear twice."],
+    ["Reports without the internet","Excel, Word and PDF reports are made on this device, also offline. No report is uploaded."]];
+  const limits = [["Bank offers","The list does not contain every bank and every offer, and an offer can change before MoneyCompass checks it again. Each offer shows when it was verified. Always check the bank's own page before you decide."],
+    ["Taxes","Tax results are estimates. Some parts are known to be incomplete and have not been checked by a tax specialist; the page names them. They do not replace a tax adviser or your tax return."]];
+  const navs = [["start", "check", "Getting started"], ["tabs", "book", "The tabs"], ["figures", "bars", "How the figures are made"], ["files", "cal", "Calendar and report files"], ["pro", "star", "MoneyCompass Pro"], ["data", "shield", "Your data & backup"], ["note", "info", "Please note"]];
+  const tiles = a => `<div class="hp-g2">${a.map(t => `<div class="hp-tile"><b>${esc(T(t[0]))}</b><span>${esc(T(t[1]))}</span></div>`).join("")}</div>`;
   const panels = {
     start: `<div class="hp-g2">${steps.map((x, i) => `<div class="hp-step"><b>${i + 1}</b><p>${esc(T(x))}</p></div>`).join("")}</div>` + hint(T("Numbers can be typed with a dot or a comma: 1234.50 or 1234,50.")),
     tabs: `<div class="hp-g3">${tabs.map(t => `<div class="hp-tile"><b>${esc(T(t[0]))}</b><span>${esc(T(t[1]))}</span></div>`).join("")}</div>` + hint(T("Loans & Debts, Budget Plan (with savings goals) and Calendar are modules: switch them on in Settings → Modules.")),
+    figures: tiles(figures), files: tiles(files),
     pro: `<p class="hp-p">${esc(T("The free version has all the basics. A license key unlocks:"))}</p><div class="hp-g3">${pro.map(x => `<div class="hp-tile"><b>${esc(T(x[0]))}</b><span>${esc(T(x[1]))}</span></div>`).join("")}</div>` + hint(T("To unlock: click your name → Profile & license, paste your key under Activation and press Activate.")),
-    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet."))}</span><small>${esc(T("Clearing your browser data deletes your entries. Turn on the automatic backup (Settings) or save your profile (click your name → Profile). Set a file password (Settings) so that these files are encrypted; without one they are readable by anyone who opens them. All of this, and loading a profile, is free."))}</small></div></div>`,
-    note: `<div class="hp-tile big"><b>${esc(T("Please note"))}</b><span>${esc(T("MoneyCompass helps you keep an overview. All results are estimates based on what you enter. They are not financial, investment or tax advice. Interest rates and offers change - always check the bank's own terms."))}</span><small>${esc(T("© {0} MoneyCompass. All rights reserved.", new Date().getFullYear()))}</small><span><a href="../privacy.html#${lang()}" target="_blank">${esc(T("Privacy policy"))}</a> · <a href="../terms.html#${lang()}" target="_blank">${esc(T("Terms of use"))}</a></span></div>`
+    data: `<div class="hp-g1"><div class="hp-tile big"><b>${esc(T("Your data & backup"))}</b><span>${esc(T("Everything you enter is saved automatically, only in this browser on this device. Nothing is sent to the internet unless you do it yourself, for example with “Open Google Calendar”."))}</span><small>${esc(T("Clearing your browser data deletes your entries. Turn on the automatic backup (Settings) or save your profile (click your name → Profile). Set a file password (Settings) so that these files are encrypted; without one they are readable by anyone who opens them. All of this, and loading a profile, is free."))}</small></div></div>`,
+    note: tiles(limits) + `<div class="hp-tile big" style="margin-top:10px"><b>${esc(T("Please note"))}</b><span>${esc(T("MoneyCompass helps you keep an overview. All results are estimates based on what you enter. They are not financial, investment or tax advice. Interest rates and offers change - always check the bank's own terms."))}</span><small>${esc(T("© {0} MoneyCompass. All rights reserved.", new Date().getFullYear()))}</small><span><a href="../privacy.html#${lang()}" target="_blank">${esc(T("Privacy policy"))}</a> · <a href="../terms.html#${lang()}" target="_blank">${esc(T("Terms of use"))}</a></span></div>`
   };
   const p = popup(`<div class="nw-hd"><span class="nw-hi">${ico("book")}</span><div><h2>${esc(T("Help"))}</h2><p class="nw-sub">${esc(T("Everything you need to get started and get the most from MoneyCompass."))}</p></div><button class="nw-x" data-close aria-label="Close">✕</button></div>
     <div class="hp-body"><nav class="hp-nav">${navs.map(([k, i, n], j) => `<button type="button" class="hp-n${j === 0 ? " on" : ""}" data-hp="${k}"><span>${ico(i)}</span>${esc(T(n))}</button>`).join("")}</nav>

@@ -32,7 +32,8 @@ test("TC-ENT-001 R02 entitlement: the only Pro gate removed is the one on the fi
   }
   const removed = before.filter(g => !now.includes(g)), added = now.filter(g => !before.includes(g));
   assert.deepEqual(removed, ['docs/app/js/dialogs.js requirePro(T("Password for profile files"))'], "exactly one gate removed");
-  assert.deepEqual(added, [], "no new Pro gate");
+  // MC-RELEASE-01 (FR-10): the calendar export is new and belongs to the calendar, which is Pro already; it is the only gate that was added
+  assert.deepEqual(added, ['docs/app/js/calendar-export.js requirePro(T("Calendar"))'], "no new Pro gate on anything that was free");
   // the unrelated Pro features named in the brief keep their gates
   for (const g of ["PIN", "Unlock with fingerprint or face", "More profiles", "Automatic lock", "Menu order", "Export report", "Import bank statement", "Reports", "Optimize my finances"])
     assert.ok(now.some(x => x.endsWith(`requirePro(T("${g}"))`)), g + " stays Pro");

@@ -112,7 +112,7 @@
   :root[data-ui="workspace"][data-design] .tab { padding: 7px 12px; font-size: 14px; }
   :root[data-ui="workspace"][data-design] .page-head h1 { font-size: 26px; font-weight: 600; }
   :root[data-ui="workspace"][data-design] .page-head { padding-top: 18px; }
-  :root[data-ui="workspace"] .tabs { overflow-y: auto !important; }
+  @media (max-height: 900px) { :root[data-ui="workspace"][data-design] .tab { padding: 3px 12px; } :root[data-ui="workspace"] .nav-group { gap: 0; margin-bottom: 2px; } :root[data-ui="workspace"] .nav-gl { padding: 6px 14px 2px; } }   /* FR-21: every entry fits on a laptop */
   :root[data-ui="workspace"][data-side="auto"] .top:not(.open) .nav-gl { visibility: hidden; height: 6px; padding: 0; }
 }
 @media (max-width: 699px) {

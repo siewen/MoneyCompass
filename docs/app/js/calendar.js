@@ -251,7 +251,7 @@ export const Calendar = {
     }
 
     const r = editId ? d.Recurring.find(x => x.Id === editId) : null;
-    const f = r || { Name: "", Kind: "expense", Category: "Housing / rent", Amount: "", Frequency: "Monthly", Date: isoDate(today()), Active: true };
+    const f = r || { Name: "", Kind: "expense", Category: "", Amount: "", Frequency: "Monthly", Date: isoDate(today()), Active: true };
     const sugg = suggestions(d);
     const reps = repeatingExpenses(d), recs = repeatingReceived(d);
     const deps = d.Holdings.filter(h => h.Deposit > 0 && h.DepositDate);
@@ -292,7 +292,7 @@ export const Calendar = {
         ${hint(T("Rent, bills, subscriptions, insurance or a standing order to savings – anything that recurs. Payments added here are included in your expenses, budget and forecasts, unless the same payment is already in your expenses. Income is managed in the Inflows tab."))}
         ${field(T("Name"), textInput("name", f.Name, T("e.g. {0}", "Netflix, czynsz, PZU")))}
         <div class="two">${field(T("Type"), select("kind", KINDS.map(k => [k[0], T(k[1])]), f.Kind))}${field(T("Amount (zł)"), numInput("amount", plain(f.Amount)))}</div>
-        <div class="two">${field(T("Category"), select("category", [...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], f.Category))}${field(T("How often"), select("frequency", FREQUENCIES.map(x => [x[0], T(x[0])]), f.Frequency))}</div>
+        <div class="two">${field(T("Category"), select("category", [...(r && f.Kind !== "saving" ? [] : [["", T("Choose a category")]]), ...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], f.Category))}${field(T("How often"), select("frequency", FREQUENCIES.map(x => [x[0], T(x[0])]), f.Frequency))}</div>
         ${field(T("Date of a payment (past or upcoming)"), dateInput("date", inputDate(parseDate(f.Date))))}
         <div class="two">${field(T("First payment (optional)"), `<input type="date" name="start" value="${f.StartDate ? inputDate(parseDate(f.StartDate)) : ""}">`)}
         ${field(T("Final payment (optional)"), `<input type="date" name="end" value="${f.EndDate ? inputDate(parseDate(f.EndDate)) : ""}">`)}</div>
@@ -341,6 +341,7 @@ export const Calendar = {
     el.querySelector('[data-action="save-rec"]').onclick = () => {
       const v = values(fm), amt = num(v.amount);
       if (!v.name.trim() || !(amt > 0)) { toast(T("Please enter a name and an amount."), "bad"); return; }
+      if (v.kind !== "saving" && (!v.category || v.category === "__new__")) { toast(T("Please choose a category."), "bad"); fm.category.setAttribute("aria-invalid", "true"); fm.category.focus(); return; }
       const item = { Name: v.name.trim(), Kind: v.kind, Category: v.kind === "saving" ? "" : v.category, Amount: amt, Frequency: v.frequency, Date: isoDate(parseDate(v.date)),
         StartDate: v.start ? isoDate(parseDate(v.start)) : null, EndDate: v.end ? isoDate(parseDate(v.end)) : null, Active: r ? r.Active !== false : true };
       const wrong = paymentDatesProblem(item); if (wrong) { toast(wrong, "bad"); return; }

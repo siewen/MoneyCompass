@@ -53,8 +53,12 @@ function safety(s) {
   const none = s.target <= 0 || s.safe <= 0, cost = s.essential || 0;
   const btn = { icon: "🛡️", title: T("Build your emergency fund"), desc: s.target > 0 ? T("Still missing {0}.", pln(Math.max(0, s.target - s.safe))) : T("Aim for 3 to 6 months of essential costs."), btn: T("Open Emergency Fund"), go: "emergency" };
   const dn = cost > 0 ? T("An unexpected bill or a lost month of income ({0}) would go straight onto a loan or a card.", pln(cost)) : T("An unexpected bill or a lost job would go straight onto a loan or a card.");
+  // MC-RELEASE-01 (O-11): safe savings without a target are neither "no emergency fund" nor a completed one: what is missing is the target
+  if (s.target <= 0 && s.safe > 0) return [{ id: "ef-no-target", sources: S(s, "own"), advisorType: "safety", kind: "risk", severity: 2, title: T("No Emergency Fund Target"),
+    text: T("You have {0} of safe savings, but no emergency fund target, so it is not known how long they should last.", pln(s.safe)), confidence: s.confidence, difficulty: "easy", minutes: 5,
+    doNothing: T("You do not know whether your savings are enough for an emergency."), actions: [{ icon: "🛡️", title: T("Set an emergency fund target"), desc: T("Aim for 3 to 6 months of essential costs."), btn: T("Open Emergency Fund"), go: "emergency" }] }, ...extra];
   if (none) return [{ id: "missing-ef", sources: S(s, "own"), advisorType: "safety", kind: "problem", severity: 4, title: T("Missing Emergency Fund"),
-    text: s.target > 0 ? T("Your emergency fund is only {0} complete.", pc(Math.min(1, s.emF || 0))) : T("You have no emergency fund yet."), confidence: s.confidence, difficulty: "hard", minutes: 60, doNothing: dn, actions: [btn] }, ...extra];
+    text: s.target > 0 ? T("Your emergency fund is only {0} complete.", pc(Math.min(1, s.emF || 0))) : T("No safe savings and no emergency fund target are recorded."), confidence: s.confidence, difficulty: "hard", minutes: 60, doNothing: dn, actions: [btn] }, ...extra];
   const low = s.emF < 0.5;
   return [{ id: low ? "low-ef" : "partial-ef", sources: S(s, "own"), advisorType: "safety", kind: low ? "problem" : "risk", severity: s.emF < 0.25 ? 4 : low ? 3 : 2,
     title: low ? T("Low Emergency Fund") : T("Emergency Fund Incomplete"),

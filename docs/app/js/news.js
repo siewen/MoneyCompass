@@ -6,6 +6,34 @@ import { esc, popup } from "./ui.js";
 import { WEB_BUILD } from "./version.js";
 
 export const NEWS = [
+  { build: 315, date: "2026-12-04", items: {
+    en: [
+      "✨ Averages per month now come from complete calendar months only. Amounts per month, and everything calculated from them, can therefore differ from before.",
+      "✨ Reports contain exactly the period you choose, show recorded and planned payments separately, and say so when there are no entries or an amount is not known.",
+      "✨ The Calendar forecast includes your usual spending as an estimate. Regular payments can have a first payment, deposits an end of term with a reminder.",
+      "✨ Add to calendar (Pro): a calendar file for Google Calendar, Outlook and others. Names and amounts stay out unless you switch them on.",
+      "✨ Excel and Word reports work without the internet.",
+      "✨ The search at the top finds your recorded entries in every interface. Reminders no longer wait for the guide.",
+      "✨ Before the first backup you choose whether to protect it with a password.",
+      "✨ A new expense asks for its category. Empty pages show the first steps in the page instead of a window.",
+      "✨ Without an emergency fund target no progress or rating is shown.",
+      "✨ Better on tablets and small laptops, and with the keyboard.",
+      "Known limits: the list of bank offers is not complete, and tax results are estimates that are not validated. See ? → User Guide."
+    ],
+    pl: [
+      "✨ Średnie miesięczne pochodzą teraz tylko z pełnych miesięcy kalendarzowych. Kwoty miesięczne i wszystko, co z nich wynika, mogą więc różnić się od poprzednich.",
+      "✨ Raporty obejmują dokładnie wybrany okres, osobno pokazują płatności zapisane i zaplanowane oraz informują, gdy nie ma wpisów lub kwota jest nieznana.",
+      "✨ Prognoza w Kalendarzu uwzględnia Twoje zwykłe wydatki jako szacunek. Regularne płatności mogą mieć datę pierwszej płatności, a lokaty – koniec okresu z przypomnieniem.",
+      "✨ Dodaj do kalendarza (Pro): plik kalendarza dla Kalendarza Google, Outlooka i innych. Nazwy i kwoty są pomijane, chyba że je włączysz.",
+      "✨ Raporty Excel i Word działają bez internetu.",
+      "✨ Wyszukiwarka u góry znajduje Twoje wpisy w każdym interfejsie. Przypomnienia nie czekają już na przewodnik.",
+      "✨ Przed pierwszą kopią zapasową wybierasz, czy zabezpieczyć ją hasłem.",
+      "✨ Nowy wydatek wymaga wybrania kategorii. Puste strony pokazują pierwsze kroki na stronie zamiast w oknie.",
+      "✨ Bez ustalonego celu poduszki finansowej nie są pokazywane postęp ani ocena.",
+      "✨ Lepsza obsługa na tabletach i małych laptopach oraz z klawiatury.",
+      "Znane ograniczenia: lista ofert banków nie jest pełna, a wyniki podatkowe to niezweryfikowane szacunki. Zobacz ? → Podręcznik."
+    ],
+  } },
   { build: 100, date: "2026-11-08", items: {
     en: ["✨ The Import window is a little bigger again."],
     pl: ["✨ Okno importu jest nieco większe."],

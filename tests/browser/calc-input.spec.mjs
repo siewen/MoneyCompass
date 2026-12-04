@@ -1,13 +1,13 @@
 // MC-CALC-01: typed numbers in the real app (free tier, synthetic profile, loopback server). An unreadable or ambiguous number is marked
 // on the field with an explanation, and nothing is saved from it; a readable one is saved with the value the screen language means.
-import { test, expect, startFresh, goTab, BAD_TEXT, mainText } from "./support.mjs";
+import { test, expect, startFresh, goTab, BAD_TEXT, mainText, pickCategory } from "./support.mjs";
 
 async function expenseDialog(page) {
   await goTab(page, "expenses");
-  // a new profile opens the "Set up your expenses" choice first: its first button adds an expense (EN / PL)
-  await page.locator(".popup-back.open").last().getByRole("button", { name: /^(Add an expense|Dodaj wydatek)/ }).first().click();
+  // an empty page starts with the "Set up your expenses" choice (a panel in the page since MC-RELEASE-01, FR-16): its first button adds an expense (EN / PL)
+  await page.locator('[data-setup="expenses"]').getByRole("button", { name: /^(Add an expense|Dodaj wydatek)/ }).first().click();
   const pop = page.locator(".popup-back.open").last();
-  await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 });
+  await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 }); await pickCategory(pop);   // so that only the number decides in these tests
   return pop;
 }
 const expenses = page => page.evaluate(async () => (await import("/app/js/core.js")).State.data.Expenses.map(e => e.Amount));

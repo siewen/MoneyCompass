@@ -174,13 +174,13 @@ export function pinDialog(done = () => {}) {
     <form class="pin-form">
       ${had ? `<label class="field"><span>${esc(T("Current PIN"))}</span><input type="password" inputmode="numeric" name="old" maxlength="8" autocomplete="off"></label>` : ""}
       <label class="field"><span>${esc(had ? T("New PIN") : T("PIN"))}</span><input type="password" inputmode="numeric" name="pin" maxlength="8" autocomplete="off"></label>
-      <label class="field"><span>${esc(T("Repeat the PIN"))}</span><input type="password" inputmode="numeric" name="pin2" maxlength="8" autocomplete="off"></label>
+      <label class="field"><span>${esc(T("Repeat the PIN"))}</span><input type="password" inputmode="numeric" name="pin2" maxlength="8" autocomplete="off"></label><button type="submit" hidden></button>
     </form>
     <p class="hint">${esc(T("Write it down somewhere safe: a forgotten PIN can't be reset. The PIN keeps others on this device out of the app; it does not encrypt your data."))}</p>
     <div class="box-buttons"><button class="btn main" data-p="save">${esc(had ? T("Save new PIN") : T("Set PIN"))}</button>
       ${had ? `<button class="btn danger" data-p="remove">${esc(T("Remove PIN"))}</button>` : ""}<button class="btn second" data-close>${esc(T("Cancel"))}</button></div>`, { width: 440, cls: "box" });
   const f = p.el.querySelector("form"), v = n => (f.elements[n]?.value || "").trim();
-  f.onsubmit = e => e.preventDefault();
+  f.onsubmit = e => { e.preventDefault(); p.el.querySelector('[data-p="save"]').click(); };
   const oldOk = async () => { if (!had) return true; if (await checkPin(v("old"))) return true; toast(T("The current PIN is wrong."), "bad"); return false; };
   p.el.querySelector('[data-p="save"]').onclick = async () => {
     if (!(await oldOk())) return;

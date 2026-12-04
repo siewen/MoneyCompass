@@ -663,7 +663,7 @@ export const changedSinceFile = () => fileBase !== "" && fileBase !== fingerprin
 // ---------- the list of profiles ----------
 export const profileExists = id => !!id && State.list.some(p => p.id === id);
 export function profiles() {
-  return State.list.map(p => ({ id: p.id, name: p.id === State.id ? currentName() : (p.name || (p.broken ? T("Profile that needs recovery") : T("Demo User"))), current: p.id === State.id, broken: p.broken }))
+  return State.list.map(p => ({ id: p.id, name: p.id === State.id ? currentName() : (p.name || (p.broken ? T("Profile that needs recovery") : T("My profile"))), current: p.id === State.id, broken: p.broken }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 /** Before the open profile is left: everything is committed, or the user has decided to leave unsaved changes (they are kept as a recovery copy). */
@@ -845,7 +845,7 @@ export const setPicture = url => url ? store.set("mc-pic:" + State.id, url) : st
 export function currentName() {
   const n = (State.data.Settings.ProfileName || "").trim();
   if (n) return n;
-  return license.current?.name || T("Demo User");
+  return license.current?.name || T("My profile");   // MC-RELEASE-01 (FR-15): was "Demo User"; the demo profile has its own name
 }
 export function initials(name) {
   const w = name.split(" ").filter(Boolean);
@@ -1283,6 +1283,17 @@ export const Calc = {
     const monthly = (s.MonthlyEssentials ?? 0) + (s.YearlyCosts ?? 0) / 12;
     const buffer = 1 + (s.BufferPercent ?? 0) / 100;
     return { monthly, three: monthly * 3 * buffer, six: monthly * 6 * buffer, target: monthly * (s.EmergencyMonths ?? 0) * buffer };
+  },
+  /** MC-RELEASE-01 (O-11): what is known about the emergency fund, in words. MoneyCompass knows a target (from the costs the user entered) and which savings
+   *  are marked "safe money". It does not know which savings are really kept for emergencies, so savings alone are never called an emergency fund. */
+  emergencyState(d) {
+    const p = this.portfolio(d), target = this.emergency(d.Settings).target;
+    if (target > 0) return { key: "target", target, safe: p.safe, title: "", text: T("Counted are all savings you marked as safe money ({0}). MoneyCompass does not know which of them you really keep for emergencies.", pln(p.safe)) };
+    const title = T("No emergency fund target set");
+    if (Number.isNaN(p.safe)) return { key: "unknown", target: 0, safe: NaN, title, text: T("The amount of your safe savings is not known.") };
+    if (p.safe > 0) return { key: "savings", target: 0, safe: p.safe, title, text: T("You have recorded {0} of safe savings. Whether that is your emergency fund depends on how much you want to keep for emergencies: set a target to see how far it reaches.", pln(p.safe)) };
+    if (d.Holdings.some(h => h.Amount > 0)) return { key: "unsafe", target: 0, safe: p.safe, title, text: T("You have recorded savings, but none of them is marked as safe money.") };
+    return { key: "none", target: 0, safe: 0, title, text: T("No savings are recorded yet.") };
   },
   groupMonths(expenses) {
     const map = new Map();
@@ -1768,6 +1779,14 @@ export const Advisor = {
     return [...map.entries()].map(([category, perMonth]) => ({ category, perMonth }));
   },
   topNonEssential(d) { return this.perCategory(d, e => !e.Essential).sort((a, b) => b.perMonth - a.perMonth).slice(0, 3); },
+  /** The essential part of Calc.spending, per category: what is marked as essential (not what a category usually is), loan instalments and essential regular payments. */
+  essentialByCategory(d) {
+    const map = new Map(), put = (k, v) => map.set(k, (map.get(k) || 0) + v);
+    for (const c of this.perCategory(d, e => e.Essential)) put(c.category, c.perMonth);
+    const loans = Calc.loanPayments(d); if (loans > 0) put(LOAN_CATEGORY, loans);
+    for (const [category, perMonth] of Calc.recurringPerMonth(d).byCategory) if (findCategory(category)?.Essential) put(category, perMonth);
+    return [...map.entries()].map(([category, perMonth]) => ({ category, perMonth })).sort((a, b) => b.perMonth - a.perMonth);
+  },
   spendingByCategory(d) {
     const list = this.perCategory(d);
     const loans = Calc.loanPayments(d);

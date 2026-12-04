@@ -81,12 +81,12 @@ export const Overview = {
       emState = f >= 1 ? "good" : f >= 0.5 ? "warn" : "bad";
       const color = f >= 1 ? COLORS.leftOver : f >= 0.5 ? "#F59E0B" : "#DC2626";
       emergency = progress(f, color) + `<p class="${emState}"><b>${esc(T("{0} of {1} ({2}%)", pln(Math.min(p.safe, target)), pln(target), Math.round(Math.min(100, f * 100))))}</b></p>` +
-        hint(f >= 1 ? T("Well done – your safe money covers your emergency fund.") : T("Covers {0} of {1} months of essential costs. Still missing {2}.", fmtNum(covered), d.Settings.EmergencyMonths || 0, pln(target - p.safe)));
+        hint(f >= 1 ? T("Your safe savings cover the target.") : T("Covers {0} of {1} months of essential costs. Still missing {2}.", fmtNum(covered), d.Settings.EmergencyMonths || 0, pln(target - p.safe))) + hint(Calc.emergencyState(d).text);
     } else {
-      emState = "bad";
+      const es = Calc.emergencyState(d); emState = es.key === "none" ? "bad" : "warn";
       const lo = essentialMonth * 3, hi = essentialMonth * 6;
-      emergency = `<div class="alert bad"><b>⚠ ${esc(T("No emergency fund yet"))}</b>
-        <p>${esc(T("Without one, an unexpected bill or losing your job goes straight onto a loan or credit card. Keep 3–6 months of essential costs aside, in safe money."))}</p>
+      emergency = `<div class="alert ${emState}" data-em-state="${es.key}"><b>${es.key === "none" ? "⚠ " : ""}${esc(es.title)}</b><p>${esc(es.text)}</p>
+        ${es.key === "savings" ? "" : `<p>${esc(T("Without an emergency fund, an unexpected bill or losing your job goes straight onto a loan or credit card. Keep 3–6 months of essential costs aside, in safe money."))}</p>`}
         ${essentialMonth > 0 ? `<p>${esc(T("With your essential costs ({0} per month) that is about {1} – {2}. Your safe money now covers {3} months.", pln(essentialMonth), pln(lo), pln(hi), fmtNum(covered)))}</p>` : ""}
         <span class="alert-link">${esc(T("Set it up in the Emergency fund tab"))} →</span></div>`;
     }
@@ -117,7 +117,7 @@ export const Overview = {
     const dIn = have2 ? deltaTag(last.income, prevM.income) : "", dOut = have2 ? deltaTag(last.expenses, prevM.expenses, false, false, left >= 0 && income > 0 && left / income >= .2) : "";
     const dLeft = have2 ? deltaTag(last.income - last.expenses, prevM.income - prevM.expenses) : "";
     const dRate = have2 && last.income > 0 && prevM.income > 0 ? deltaTag((last.income - last.expenses) / last.income * 100, (prevM.income - prevM.expenses) / prevM.income * 100, true, true, left >= 0 && income > 0 && left / income >= .2) : "";
-    const hr = new Date().getHours(), nm0 = (currentName() || "").trim(), first = nm0 === T("Demo User") ? nm0 : nm0.split(/\s+/)[0] || "";
+    const hr = new Date().getHours(), nm0 = (currentName() || "").trim(), first = nm0 === T("My profile") ? "" : nm0.split(/\s+/)[0] || "";
     const hello = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
     const hero = `<div class="ov-hero"><div class="ov-hi"><h2>${esc(T(hello))}${first ? ", " + esc(first) : ""}!</h2><p>${esc(T("Here's your financial overview for {0}", monthName(today())))}</p></div>
       <div class="ov-quote">${esc(T("“Discipline today."))}<br>${esc(T("Freedom tomorrow.”"))}</div>
@@ -233,13 +233,13 @@ export const Overview = {
     const health = `<div class="nw-card ovh"><div class="ni-fh"><span class="rp-si i-res">${si(IC.bars, 26)}</span><h3>${esc(T("Financial Health Overview"))}</h3></div>
       <div class="ovh-row"><div class="clk" data-go="portfolio"><small>${esc(T("Net Worth"))}</small><b class="ovh-big" style="font-size:${Math.min(26, Math.floor(230 / (pln(netWorth).length * 0.66)))}px;white-space:nowrap">${esc(pln0(netWorth))}</b>${chTag(nwCh)}<small>${esc(T("vs. last month"))}</small></div>
         <div class="dv clk" data-go="portfolio"><small>${esc(T("Total Savings"))}</small><b class="ovh-big">${esc(pln0(p.total))}</b>${svCh === null ? "" : chTag(svCh)}<small>${esc(T("Growth (YTD)"))}</small></div>
-        <div class="dv ovh-em clk" data-go="emergency"><small>${esc(T("Emergency Fund"))}</small><div class="ovh-emr">${ring(emF * 100, Math.round(Math.min(100, emF * 100)) + "%", "", 76)}<span><b>${esc(pln0(p.safe))}</b><small>${esc(target > 0 ? T("Target: {0}", pln0(target)) : T("No target set"))}</small></span></div></div>
+        <div class="dv ovh-em clk" data-go="emergency"><small>${esc(T("Emergency Fund"))}</small><div class="ovh-emr">${target > 0 ? ring(emF * 100, Math.round(Math.min(100, emF * 100)) + "%", "", 76) : ring(0, "–", "", 76)}<span><b>${esc(pln0(p.safe))}</b><small>${esc(target > 0 ? T("Target: {0}", pln0(target)) : T("safe savings, no target set"))}</small></span></div></div>
         <div class="dv clk" data-go="loans"><small>${esc(T("Debt Position"))}</small><b class="ovh-big">${esc(pln0(debt))}</b><small>${esc(debt > 0 ? T("{0} loan(s)", loansAll.length) : T("Debt-free"))}</small></div></div>
       <div class="ovh-ch"><small>${esc(T("Net Worth"))}</small>${nwChart}</div></div>`;
     const ovN = ovRange, mN = months.slice(-ovN);
     const incExp = `<div class="nw-card dz ovc" data-go="income"><div class="ni-fh"><span class="rp-si i-res">${si(IC.bank, 24)}</span><h3>${esc(T("Income vs Expenses"))}</h3><select class="ni-sel" data-ovr>${[3, 6, 12].map(n => `<option value="${n}"${n === ovN ? " selected" : ""}>${n} ${esc(T("Months"))}</option>`).join("")}</select></div>${legendKeys([{ color: C_IN, label: T("Income") }, { color: C_OUT, label: T("Expenses") }])}${showTrend ? ovBars(mN) : hint(T("Add income and expenses to see this chart."))}</div>`;
     const catCard = `<div class="nw-card dz ovc" data-go="expenses">${`<div class="ni-fh"><span class="rp-si i-res">${si(IC.pie, 24)}</span><h3>${esc(T("Expense Categories"))}</h3></div>`}${cats.slices.length ? donutList(cats.slices.slice(0, 6), pln(cats.total), T("/ month"), v => ChartData.share(v, cats.total)) : hint(T("Add expenses to see where your money goes."))}</div>`;
-    const efCard = `<div class="nw-card dz ovc ovs" data-go="emergency"><div class="ni-fh"><span class="rp-si i-res">${si(IC.shield, 24)}</span><h3>${esc(T("Emergency Fund"))}</h3></div>${target > 0 ? `<b class="ovh-huge">${esc(fmtNum(covered))} <small>${esc(T("Months"))}</small></b>${progress(Math.min(1, emF), "#2EDC9A")}<small>${esc(emF >= 1 ? T("Goal reached") : emF >= .5 ? T("On track to meet your goal") : T("Still building up"))}</small>` : `<p class="hint">${esc(T("Set your emergency fund target in the Emergency Fund tab."))}</p>`}</div>`;
+    const efCard = `<div class="nw-card dz ovc ovs" data-go="emergency"><div class="ni-fh"><span class="rp-si i-res">${si(IC.shield, 24)}</span><h3>${esc(T("Emergency Fund"))}</h3></div>${target > 0 ? `<b class="ovh-huge">${esc(fmtNum(covered))} <small>${esc(T("Months"))}</small></b>${progress(Math.min(1, emF), "#2EDC9A")}<small>${esc(emF >= 1 ? T("Goal reached") : emF >= .5 ? T("On track to meet your goal") : T("Still building up"))}</small>` : (es => `<p class="hint" data-em-state="${es.key}"><b>${esc(es.title)}.</b> ${esc(es.text)}</p>`)(Calc.emergencyState(d))}</div>`;
     const loanPay = loansAll.reduce((x, y) => x + (+y.MonthlyPayment || 0), 0);
     const lnCard = `<div class="nw-card dz ovc ovs"><div class="ni-fh"><span class="rp-si i-res">${si(IC.wallet, 24)}</span><h3>${esc(T("Loans & Debts"))}</h3></div><b class="ovh-huge">${esc(pln(loanPay))}</b><small>${esc(T("per month"))}</small><button class="sv-btn ghost" data-go="loans">${esc(T("View Details"))} →</button></div>`;
     const mv = moves(d)[0], potY = asm.potential.total, bestOpp = asm.potential.counted[0], gainM = potY / 12;
@@ -498,7 +498,7 @@ export const Income = {
     const alloc = [[T("Essential costs"), avg.essential, "#2EDC9A"], [T("Not essential"), avg.nonEssential, "#3B9BFF"], [T("Savings"), Math.max(0, left), "#F5A623"]].filter(x => x[1] > 0);
     const allocTot = alloc.reduce((x, y) => x + y[1], 0);
     const allocDash = dcard("pie", "res", T("Income Allocation"), `<div class="sv-ar">${donut(alloc.map(x => ({ label: x[0], value: x[1], color: x[2] })), "", "", 120)}<ul class="sv-al">${alloc.map(x => `<li><i style="background:${x[2]}"></i><span>${esc(x[0])}</span><b>${Math.round(x[1] / allocTot * 100)}%</b></li>`).join("") || `<li class="hint">${esc(T("Add expenses in the Outflows tab to see how your income is used."))}</li>`}</ul></div>`, { klass: "ni-alloc" });
-    const addDash = `<div class="nw-card dz ni-add"><div class="nw-ch"><span class="rp-si i-res">${si(IC.plus, 24)}</span><h3>${esc(T("Add Income Source"))}</h3></div><div class="two">${field(T("Income Name"), textInput("qname", "", T("e.g. {0}", T("Salary, side job"))))}${field(T("Type"), select("qtype", [["Monthly", T("Recurring")], [ONE_TIME, T("One-time")]], "Monthly"))}</div><button class="sv-btn ni-addb" data-action="inc-add">＋ ${esc(T("Add Income Source"))}</button></div>`;
+    const addDash = `<div class="nw-card dz ni-add"><div class="nw-ch"><span class="rp-si i-res">${si(IC.plus, 24)}</span><h3>${esc(T("Add Income Source"))}</h3></div><p class="hint">${esc(T("Salary, pension, side job, rent: anything you receive, once or regularly."))}</p><button class="sv-btn ni-addb" data-action="inc-add">＋ ${esc(T("Add Income Source"))}</button></div>`;
     const botBand = `<div class="nw-card rp-sum ni-bot"><div class="sv-b1"><span class="rp-si i-res">${si(IC.heart, 38)}</span><div><small>${esc(T("Income Health Score"))}${scoreInfoBtn(T("Income Health Score"), stab + " / 100", [
     { label: T("Base"), points: 50, max: 50, detail: T("Every income source you entered starts here.") },
     { label: T("Spread across sources"), points: 30 * (1 - maxShare), max: 30, detail: T("Your biggest source is {0}% of your income. The more evenly spread, the more points.", Math.round(maxShare * 100)) },
@@ -521,7 +521,7 @@ export const Income = {
     };
     el.querySelector('[data-action="inc-src"]')?.addEventListener("click", () => openInc("src", T("Income Sources"), "bank", 760));
     el.querySelector('[data-action="inc-imp"]')?.addEventListener("click", () => openInc("imp", T("Imported Statements"), "docs", 900));
-    el.querySelector('[data-action="inc-add"]')?.addEventListener("click", () => { incDraft = { Name: el.querySelector('[name="qname"]').value.trim(), Frequency: el.querySelector('[name="qtype"]').value }; editIncome = null; App.refresh(); openInc("add", T("Add Income"), "plus", 1000); });
+    el.querySelector('[data-action="inc-add"]')?.addEventListener("click", () => { incDraft = null; editIncome = null; App.refresh(); openInc("add", T("Add Income"), "plus", 1000); });
     const bindEdit = id => { incWin?.close(); editIncome = id; App.refresh(); openInc("add", T("Edit income"), "plus", 1000); };
     Income.editEntry = bindEdit;   // MC-UX-01: the management tables of the other interface modes open this same editor
     const bindAdd = el => {
@@ -662,7 +662,6 @@ export const Expenses = {
     const d = D();
     const avg = Calc.spending(d);
     const cats = ChartData.categories(d);
-    const cat0 = categories()[0];
     const months = [];
     const filtering = !!(flt.cat || flt.text.trim() || flt.ess || flt.rep || flt.min || flt.max || flt.days);
     const minA = num(flt.min), maxA = num(flt.max), since = flt.days ? addDays(today(), -(+flt.days)) : null;
@@ -703,14 +702,6 @@ export const Expenses = {
             const all = cats.all.map((c, n) => ({ key: c.category, color: COLORS.cats[n % COLORS.cats.length], label: categoryLabel(c.category), value: c.perMonth, text: pln(c.perMonth), share: ChartData.share(c.perMonth, cats.total) }));
             return `<div class="chart-row">${donut(all, pln(cats.total), T("per month"))}${legend(all)}</div>`; })() + hint(T("Click to see these expenses"))
         : hint(T("Add expenses to see where your money goes."))));
-    const formCard = card(`<form id="expense-form"><div class="nw-ch"><span class="rp-si i-res">${si(IC.plus, 24)}</span><h3>${esc(T("Add Expense"))}</h3></div>
-        <div class="two">${field(T("Date"), dateInput("date", inputDate(today())))}${field(T("Amount (zł)"), numInput("amount", "", T("e.g. {0}", "120,50")))}</div>
-        <div class="cat-row">${field(T("Category"), select("category", [...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], cat0.Name))}
-          ${button(T("Edit categories…"), "categories", "second small")}</div>
-        ${field(T("Description (optional)"), textInput("description", "", T("e.g. {0}", "Biedronka")))}
-        <div class="two">${field(T("Repeats"), select("repeat", REPEAT_OPTIONS(), ""))}<div class="hint">${esc(T("Repeating expenses appear automatically in the Calendar, also in the next months."))}</div></div>
-        ${check("essential", T("Essential (must pay even in a crisis)"), cat0.Essential)}
-        <div class="buttons">${button(T("Add expense"), "add-expense", "main")}</div></form>`);
     const histCard = card(hint(T("Click an expense to switch it between essential and not essential. The pen changes date, category, amount and more.")) + filterBar +
         (months.length ? visible.map((m, i) => {
           // Folded by month: the newest month open, older ones closed (all open while you search or filter)
@@ -764,13 +755,13 @@ export const Expenses = {
     el.innerHTML = `<div class="ei-page">` + expHead2 + optBand + `<div class="ei-r1">${breakCard}${trendC}${fcC}</div><div class="ei-r2">${insC}${anaC}${billC}</div><div class="ei-r3">${recC}${quickC}${healthC}</div>${msg}</div>`;
     lastEx = { hist: histCard + binCard(["expense"]), side: avgCard + movedCard(d) };
     const openAdd = (cat, date) => {
-      const cat1 = findCategory(cat) || cat0;
+      const cat1 = findCategory(cat) || { Name: "", Essential: false };   // MC-RELEASE-01 (FR-16): a new expense has no category until the user chooses one
       const pp = popup("", { width: 980, cls: "nw-win pm-win ee-win" });
       const sec = (n, t, sub, body) => `<section class="ee-s"><div class="ee-sh"><span class="ee-n">${n}</span><div><b>${esc(t)}</b><small>${esc(sub)}</small></div></div>${body}</section>`;
       const repOpts = REPEAT_OPTIONS();
       pp.el.innerHTML = `<div class="ee-hd"><span class="ee-hi">${si(IC.plus, 30)}</span><div><h2>${esc(T("Add Expense"))}</h2><p>${esc(T("Enter the details of a new expense and how important it is."))}</p></div><button class="pm-x" data-close aria-label="${esc(T("Close"))}">✕</button></div>
         <form id="expense-form" class="ee-form">
-          ${sec(1, T("Transaction Information"), T("Basic details about this transaction."), `<div class="ee-r3">${field(T("Date"), dateInput("date", date || inputDate(today())))}${field(T("Amount (zł)"), numInput("amount", "", T("e.g. {0}", "120,50")))}<div class="cat-row">${field(T("Category"), select("category", [...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], cat1.Name))}${button(T("Edit categories…"), "categories", "second small")}</div></div>`)}
+          ${sec(1, T("Transaction Information"), T("Basic details about this transaction."), `<div class="ee-r3">${field(T("Date"), dateInput("date", date || inputDate(today())))}${field(T("Amount (zł)"), numInput("amount", "", T("e.g. {0}", "120,50")))}<div class="cat-row">${field(T("Category"), select("category", [["", T("Choose a category")], ...categories().map(c => [c.Name, categoryLabel(c.Name)]), NEW_CAT()], cat1.Name))}${button(T("Edit categories…"), "categories", "second small")}</div></div>`)}
           ${sec(2, T("Classification"), T("Add a description and set the importance of this expense."), `<div class="ee-r2">${field(T("Description (optional)"), textInput("description", "", T("e.g. {0}", "Biedronka")))}<div class="ee-imp"><label>${esc(T("Expense importance"))}</label><div class="ee-chips" data-ee-imp>${IMPORTANCE.map(([v, l, c]) => `<button type="button" data-v="${v}" style="--c:${c}">${esc(T(l))}</button>`).join("")}</div><small data-ee-impnote></small></div></div><input type="hidden" name="importance" value="${cat1.Essential ? "essential" : "flexible"}"><label class="ee-hid">${check("essential", "", !!cat1.Essential)}</label>`)}
           ${sec(3, T("Recurrence"), T("How often does this expense occur? Repeating expenses appear automatically in the Calendar."), `<div class="ee-chips ee-rec" data-ee-rec>${repOpts.map(([v, l]) => `<button type="button" data-v="${esc(v)}">${esc(String(l).replace("🔁 ", ""))}</button>`).join("")}</div><div class="ee-hid">${select("repeat", repOpts, "")}</div>`)}
           ${sec(4, T("Financial Impact Preview"), T("See how this expense affects your financial plan."), `<div class="ee-prev" data-ee-prev></div>`)}
@@ -783,7 +774,7 @@ export const Expenses = {
         root.querySelectorAll("[data-ee-rec] button").forEach(b => b.classList.toggle("on", b.dataset.v === rep.value));
         const amt = num(f.amount.value) || 0, mon = rep.value ? Calc.monthlyPln({ Amount: amt, Currency: "PLN", Frequency: rep.value }, d.Settings) : 0;
         const cell = (ic2, l, v, sub) => `<div><span>${si(ic2, 26)}</span><span><small>${esc(l)}</small><b>${esc(v)}</b><em>${esc(sub)}</em></span></div>`;
-        root.querySelector("[data-ee-prev]").innerHTML = cell(IC.house, T("Budget Category"), categoryLabel(f.category.value).replace(/^\S+\s/, "") || categoryLabel(f.category.value), ess.checked ? T("Part of your essential expenses") : T("Part of your not essential expenses")) +
+        root.querySelector("[data-ee-prev]").innerHTML = cell(IC.house, T("Budget Category"), f.category.value ? categoryLabel(f.category.value).replace(/^\S+\s/, "") || categoryLabel(f.category.value) : "–", !f.category.value ? T("Choose a category") : ess.checked ? T("Part of your essential expenses") : T("Part of your not essential expenses")) +
           cell(IC.bars, T("Monthly Impact"), rep.value ? pln(mon) : T("One-time"), rep.value ? T("On your monthly budget") : pln(amt)) +
           cell(IC.calx, T("Annual Impact"), rep.value ? pln(mon * 12) : pln(amt), rep.value ? T("Total per year") : T("This year only")) +
           cell(IC.trend, T("Forecast Classification"), ess.checked ? (rep.value ? T("Essential Recurring Expense") : T("Essential Expense")) : T("Flexible Expense"), ess.checked ? T("Included in Emergency Fund calculations") : T("Not part of the Emergency Fund"));
@@ -791,12 +782,13 @@ export const Expenses = {
       root.querySelectorAll("[data-ee-imp] button").forEach(b => b.onclick = () => { imp.value = b.dataset.v; ess.checked = imp.value === "essential"; paint(); });
       root.querySelectorAll("[data-ee-rec] button").forEach(b => b.onclick = () => { rep.value = b.dataset.v; paint(); });
       f.addEventListener("input", paint); f.addEventListener("change", paint);
-      f.category.addEventListener("change", () => { ess.checked = !!findCategory(f.category.value)?.Essential; imp.value = ess.checked ? "essential" : "flexible"; paint(); });
+      f.category.addEventListener("change", () => { f.category.removeAttribute("aria-invalid"); ess.checked = !!findCategory(f.category.value)?.Essential; imp.value = ess.checked ? "essential" : "flexible"; paint(); });
       paint();
       pp.el.querySelector('[data-action="categories"]').onclick = () => { pp.close(); manageCategories(); };
       pp.el.querySelector('[data-action="add-expense"]').onclick = () => {
         const v = values(f), amt = num(v.amount);
-        if (!(amt > 0)) { toast(T("Please enter an amount bigger than 0."), "bad"); return; }
+        if (!(amt > 0)) { toast(T("Please enter an amount bigger than 0."), "bad"); f.amount.focus(); return; }
+        if (!v.category || v.category === "__new__") { toast(T("Please choose a category."), "bad"); f.category.setAttribute("aria-invalid", "true"); f.category.focus(); return; }
         d.Expenses.push({ Id: uuid(), Date: isoDate(v.date ? parseDate(v.date) : today()), Description: v.description.trim(), Category: v.category, Amount: amt, Essential: v.essential, Importance: v.importance, Repeat: v.repeat || "" });
         save(); toast(T("Added: {0}, {1}.", T(v.category), pln(amt))); pp.close(); App.refresh();
       };
@@ -1097,15 +1089,16 @@ export const Emergency = {
     else status = progress(safe / r.target, safe / r.target >= 0.5 ? "#F59E0B" : "#DC2626") + `<p class="warn">${esc(T("Your safe money ({0}) covers {1}% of this target. Still missing: {2}.", pln(safe), Math.round(safe / r.target * 100), pln(r.target - safe)))}</p>`;
     const ed = emergencyDash(d);
     const eHead = pageHead({ icon: "shield", title: T("Emergency Fund"), sub: T("Build financial security and protect yourself against unexpected events."),
-      kpis: [{ l: T("Emergency Fund Balance"), v: pln(safe), icon: "coins", cls: "in" }, { l: T("Fund Completion"), v: ed.kpis.pct + "%", icon: "check", cls: "in" }, { l: T("Months Covered"), v: ed.kpis.covered.toFixed(1), icon: "calx", cls: "next" }, { l: T("Target Date"), v: ed.kpis.est ? ed.kpis.est.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : ed.kpis.done ? T("Reached") : "–", icon: "flag", cls: "in" }],
+      kpis: [{ l: T("Safe Savings"), v: pln(safe), icon: "coins", cls: "in" }, { l: T("Fund Completion"), v: ed.kpis.target > 0 ? ed.kpis.pct + "%" : "–", icon: "check", cls: "in" }, { l: T("Months Covered"), v: ed.kpis.target > 0 ? ed.kpis.covered.toFixed(1) : "–", icon: "calx", cls: "next" }, { l: T("Target Date"), v: ed.kpis.est ? ed.kpis.est.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : ed.kpis.done ? T("Reached") : "–", icon: "flag", cls: "in" }],
       btn: `<button class="btn main rp-gen" data-go="portfolio">＋ ${esc(T("Add Contribution"))}</button>` });
-    el.innerHTML = eHead + ed.html;
+    const es = Calc.emergencyState(d);
+    el.innerHTML = eHead + `<div class="nw-card em-state" data-em-state="${es.key}">${es.title ? `<b>${esc(es.title)}.</b> ` : ""}${esc(es.text)}${es.key === "target" ? "" : ` <button class="btn second small" data-action="em-manage">${esc(T("Set a target"))}</button>`}</div>` + ed.html;
     const manageHtml = () => {
       const tgt = r.target, covered = tgt > 0 && safe >= tgt, pc = tgt > 0 ? Math.min(100, Math.round(safe / tgt * 100)) : 0;
       const okI = `<span class="nw-ok">✓</span>`, rowI = (ic, l, v) => `<div class="em-rr"><span class="rp-si i-res">${si(IC[ic], 22)}</span><span>${esc(l)}</span><b>${esc(v)}</b></div>`;
       const safeH = d.Holdings.filter(h => h.Safe).map(h => ({ n: h.Name, v: Calc.toPln(h.Amount, h.Currency, s) })).filter(x => x.v > 0), sTot = safeH.reduce((a, x) => a + x.v, 0);
       const pal = ["#3B9BFF", "#F5A623", "#8B5CF6", "#2EDC9A", "#C98FA0"];
-      const ins = [covered ? T("Emergency fund target fully covered") : T("Your safe money covers {0}% of the target", pc), covered ? T("Safe savings exceed required reserve") : T("Still missing: {0}", pln(Math.max(0, tgt - safe))), covered ? T("No additional contributions required") : T("Keep contributing every month"), T("Liquidity remains excellent")];
+      const ins = [...(tgt > 0 ? [covered ? T("Emergency fund target fully covered") : T("Your safe money covers {0}% of the target", pc), covered ? T("Safe savings exceed required reserve") : T("Still missing: {0}", pln(Math.max(0, tgt - safe))), covered ? T("No additional contributions required") : T("Keep contributing every month")] : [T("Enter your costs to see your target.")]), T("Liquidity remains excellent")];
       const kp = [["calx", T("Monthly Essential Costs"), pln(r.monthly)], ["flag", T("Recommended Target"), pln(tgt)], ["shield", T("Protected Months"), String(s.EmergencyMonths)], ["percent", T("Safety Buffer"), (s.BufferPercent || 0) + "%"]];
       return `<button class="pm-x pm-x-abs" data-close aria-label="${esc(T("Close"))}">✕</button>
       <div class="pg-title"><span class="pg-ic">${si(IC.shield, 38)}</span><div><h2>${esc(T("Emergency Fund Target"))}</h2><p>${esc(T("Calculate how much financial protection you need and track your readiness."))}</p></div></div>

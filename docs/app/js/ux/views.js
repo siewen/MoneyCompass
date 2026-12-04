@@ -193,6 +193,7 @@ function emergencyPanel(f) {
   return section(T("Emergency fund"), `<div class="ux-kpis">${kpi(T("Safe money recorded"), money(f.safe), T("savings marked as safe"))}${kpi(T("Target"), has ? money(f.target) : esc(T("Not configured")), has ? "" : T("no target set yet"))}
       ${kpi(T("Essential costs"), f.essential > 0 ? money(f.essential) : esc(T("Not known yet")), T("per month"))}${kpi(T("Months covered"), months === null ? NA : fmtNum(months), months === null ? T("needs essential costs") : T("of essential costs"))}</div>
     ${has ? progress(Math.min(1, f.safe / f.target), "var(--good)", T("Progress")) + `<p class="ux-period">${esc(T("{0} % of your target", Math.round(Math.min(100, f.safe / f.target * 100))))}</p>` : `<p class="ux-period">${esc(T("No target is configured, so no progress is shown. Choose a target (for example 3–6 months of essential costs) to track it."))}</p>`}
+    <p class="ux-period" data-em-state="${Calc.emergencyState(D()).key}">${esc(Calc.emergencyState(D()).text)}</p>
     <div class="ux-actions">${btn(esc(has ? T("Change target") : T("Set a target")), "em-target", "main")}</div>`);
 }
 function savingsPanel(f) {
@@ -237,7 +238,6 @@ export function decorate(el, route) {
     if (route === "overview") modernOverview(el, f);
     else if (route === "income") prepend(el, `<div class="ux-actions">${btn("＋ " + esc(T("Add income")), "add-income", "main")}${btn(esc(T("Income sources")), "income-sources")}${btn(esc(T("Imported income")), "imported-income")}</div>`);
     else if (route === "expenses") prepend(el, `<div class="ux-actions">${btn("＋ " + esc(T("Add expense")), "add-expense", "main")}${btn("⬆ " + esc(T("Import bank statement")) + (license.isPro ? "" : " 🔒"), "import")}</div>`);
-    else if (route === "emergency" && !(f.target > 0)) prepend(el, `<p class="ux-note">${esc(T("Emergency fund target: Not configured."))} ${btn(esc(T("Set a target")), "em-target", "small")}</p>`);
     return;
   }
   const simple = mode === "simple";
@@ -283,7 +283,7 @@ function overviewWorkspace(f) {
     ${section(T("This period"), summaryRow(f))}
     <div class="ux-grid2">${section(T("Recent transactions"), recent.length ? `<ul class="ux-list">${recent.map(r => `<li><span class="ux-d">${esc(fmtDate(r.t))}</span><span class="ux-n">${esc(r.name)}<small>${esc(r.catText)}</small></span><b class="${r.kind === "expense" ? "bad" : r.kind === "received" && r.counted ? "good" : ""}">${r.kind === "expense" ? "−" : r.kind === "received" ? "+" : ""}${esc(money(r.amount))}</b></li>`).join("")}</ul>` : empty(T("No transactions recorded yet.")), "", `<button type="button" class="ux-link" data-ux-go="transactions">${esc(T("View all"))}</button>`)}
       ${section(T("Upcoming payments (next 30 days)"), upcoming())}</div>
-    <div class="ux-grid2">${section(T("Cash flow"), chart)}${section(T("Emergency fund"), f.target > 0 ? progress(Math.min(1, f.safe / f.target), "var(--good)") + `<p>${esc(T("{0} of {1}", money(f.safe), money(f.target)))}</p>` : `<p>${esc(T("Target: Not configured"))}</p><p class="ux-period">${esc(T("Safe money recorded: {0}", money(f.safe)))}</p>`, "", `<button type="button" class="ux-link" data-ux-go="emergency">${esc(T("Open"))}</button>`)}</div>
+    <div class="ux-grid2">${section(T("Cash flow"), chart)}${section(T("Emergency fund"), f.target > 0 ? progress(Math.min(1, f.safe / f.target), "var(--good)") + `<p>${esc(T("{0} of {1}", money(f.safe), money(f.target)))}</p>` : `<p>${esc(T("Target: Not configured"))}</p><p class="ux-period" data-em-state="${Calc.emergencyState(D()).key}">${esc(Calc.emergencyState(D()).text)}</p>`, "", `<button type="button" class="ux-link" data-ux-go="emergency">${esc(T("Open"))}</button>`)}</div>
     ${section(T("Financial position"), positionRow(f))}`;
 }
 function homeSimple(f) {
@@ -292,7 +292,7 @@ function homeSimple(f) {
     <div class="ux-actions ux-quick">${btn("＋ " + esc(T("Add income")), "add-income", "main big")}${btn("＋ " + esc(T("Add expense")), "add-expense", "main big")}</div></div>
     <div class="ux-grid2">${section(T("Upcoming payments"), upcoming(30, 5))}
       ${section(T("Recent activity"), recent.length ? `<ul class="ux-list">${recent.map(r => `<li><span class="ux-d">${esc(fmtDate(r.t))}</span><span class="ux-n">${esc(r.name)}</span><b class="${r.kind === "expense" ? "bad" : r.kind === "received" && r.counted ? "good" : ""}">${r.kind === "expense" ? "−" : r.kind === "received" ? "+" : ""}${esc(money(r.amount))}</b></li>`).join("")}</ul>` : empty(T("Nothing recorded yet. Start by adding your income and a few expenses.")), "", `<button type="button" class="ux-link" data-ux-go="transactions">${esc(T("View all"))}</button>`)}</div>
-    ${section(T("Savings & goals"), `<div class="ux-kpis">${kpi(T("Recorded savings"), money(f.savings), "", "", "portfolio")}${kpi(T("Emergency fund"), f.target > 0 ? esc(T("{0} %", Math.round(Math.min(100, f.safe / f.target * 100)))) : esc(T("Not configured")), f.target > 0 ? T("of your target") : T("no target set yet"), "", "emergency")}</div>`)}`;
+    ${section(T("Savings & goals"), `<div class="ux-kpis">${kpi(T("Recorded savings"), money(f.savings), "", "", "portfolio")}${kpi(T("Emergency fund"), f.target > 0 ? esc(T("{0} %", Math.round(Math.min(100, f.safe / f.target * 100)))) : esc(T("Not configured")), f.target > 0 ? T("of your target") : f.safe > 0 ? T("{0} of safe savings, no target set", money(f.safe)) : T("no target set yet"), "", "emergency")}</div>`)}`;
 }
 
 /** Simple: the pages of the current hub as tabs above the page. */
