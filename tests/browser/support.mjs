@@ -60,7 +60,7 @@ export const storedText = (page, id) => stored(page, "mc-p:" + id);
 export const recoveryRecords = page => page.evaluate(async () => { const db = await import("/app/js/db.js"), r = await db.getEntries("recovery"); return r.ok ? r.value.map(([, v]) => v) : []; });
 export const mainText = page => page.innerText("main");
 export const BAD_TEXT = /\b(NaN|undefined|Infinity|\[object Object\])\b/;
-/** MC-RELEASE-01 (FR-15): a new expense starts without a category, and is only stored once the user has chosen one. */
+/** MC-RELEASE-01 (FR-16): a new expense starts without a category, and is only stored once the user has chosen one. */
 export const pickCategory = async (pop, name = "Food & groceries") => { await expect(pop.locator('[name="category"]')).toHaveValue(""); await pop.locator('[name="category"]').selectOption(name); };
 /** MC-RELEASE-01 (FR-14): the first backup without a password asks once; this is the answer "without". The download starts only after it. */
 export const plainBackup = async page => { const q = page.locator(".bkc-box"); await expect(q).toBeVisible(); await q.locator('[data-bkc="plain"]').click(); };

@@ -136,7 +136,7 @@ test("TC-BRW-226 FR-14 the first backup asks once about a password: cancelled no
   expect(everything).not.toContain("synthetic-pass-226"); expect(t).not.toContain("synthetic-pass-226"); expect(a.errors).toEqual([]); await a.context.close();
 });
 
-test("TC-BRW-227 FR-15 a new expense starts without a category: it is not stored, the field is marked and focused; after a choice it is stored", async ({ browser, server }) => {
+test("TC-BRW-227 FR-16 a new expense starts without a category: it is not stored, the field is marked and focused; after a choice it is stored", async ({ browser, server }) => {
   for (const m of ["classic", "modern"]) {
     const a = await open(browser, server, m, { data: false }), { page } = a; await go(page, "expenses"); await page.locator('[data-setup="expenses"] .ph-act').first().click(); const f = top(page), cat = f.locator('[name="category"]');
     await expect(f.locator('[name="amount"]')).toBeFocused({ timeout: 5000 }); await expect(cat).toHaveValue(""); await f.locator('[name="amount"]').fill("12,50"); await f.locator('[data-action="add-expense"]').click(); await expect(page.locator("#toast")).toContainText("choose a category");
@@ -145,7 +145,7 @@ test("TC-BRW-227 FR-15 a new expense starts without a category: it is not stored
   }
 });
 
-test("TC-BRW-228 FR-16 C-6 empty pages show their first steps in the page: no window opens by itself, the step opens the form at once, the panel can be hidden for that page", async ({ browser, server }) => {
+test("TC-BRW-228 FR-18 C-6 empty pages show their first steps in the page: no window opens by itself, the step opens the form at once, the panel can be hidden for that page", async ({ browser, server }) => {
   test.setTimeout(180000);
   for (const m of MODES) {
     const a = await open(browser, server, m, { data: false }), { page } = a;
@@ -157,7 +157,7 @@ test("TC-BRW-228 FR-16 C-6 empty pages show their first steps in the page: no wi
   }
 });
 
-test("TC-BRW-229 FR-18 a profile without a name is 'My profile', never a demo user; a name that was entered is used", async ({ browser, server }) => {
+test("TC-BRW-229 FR-15 a profile without a name is 'My profile', never a demo user; a name that was entered is used", async ({ browser, server }) => {
   for (const [lang, name] of [["en", "My profile"], ["pl", "Mój profil"]]) {
     const a = await open(browser, server, "classic", { data: false, lang }), { page } = a; await expect(page.locator(".me-text")).toContainText(name); expect(await page.locator("body").innerText()).not.toMatch(/Demo User/i);
     await page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Settings.ProfileName = "SYNTH Anna"; await c.save(); }); await rebuild(page); await expect(page.locator(".me-text")).toContainText("SYNTH Anna"); expect(a.errors).toEqual([]); await a.context.close();

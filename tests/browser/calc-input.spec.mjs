@@ -4,7 +4,7 @@ import { test, expect, startFresh, goTab, BAD_TEXT, mainText, pickCategory } fro
 
 async function expenseDialog(page) {
   await goTab(page, "expenses");
-  // an empty page starts with the "Set up your expenses" choice (a panel in the page since MC-RELEASE-01, FR-16): its first button adds an expense (EN / PL)
+  // an empty page starts with the "Set up your expenses" choice (a panel in the page since MC-RELEASE-01, FR-18): its first button adds an expense (EN / PL)
   await page.locator('[data-setup="expenses"]').getByRole("button", { name: /^(Add an expense|Dodaj wydatek)/ }).first().click();
   const pop = page.locator(".popup-back.open").last();
   await expect(pop.locator('[name="amount"]')).toBeFocused({ timeout: 5000 }); await pickCategory(pop);   // so that only the number decides in these tests
