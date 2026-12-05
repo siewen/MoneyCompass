@@ -16,6 +16,7 @@ import { ico } from "./nw.js";
 import { MODES, MODE_INFO, uiMode } from "./ux/modes.js";
 import { switchMode, openModePicker } from "./ux/picker.js";
 import { settingsCategories, profileLinks } from "./ux/settings.js";
+import { privacyCard, bindPrivacyCard, deleteProfileFlow } from "./privacy.js";
 /** MC-UX-01 (§41): the automatic backup in words – "Enabled" only when it really runs; paused and failed are named as such. */
 const bkWord = () => ({ on: "Enabled", paused: "Paused", error: "Failed" })[backupInfo().status] || "Off";
 
@@ -42,7 +43,7 @@ export function openProfile() {
       <div class="nw-ph"><div class="nw-av">${avatar(96)}</div><div class="nw-pn"><h2>${esc(currentName())}</h2>${l?.email ? `<div class="hint">${esc(l.email)}</div>` : ""}
         ${pro ? `<div class="nw-ver">${ok} ${esc(T("Pro licence active"))}</div>` : ""}
         <div class="nw-pa"><a href="#" class="nw-pill" data-a="pic">${ico("cam")}${esc(T("Change picture"))}</a><a href="#" class="nw-pill" data-a="rename">${ico("pen")}${esc(T("Change name"))}</a>${picture() ? `<a href="#" class="nw-pill" data-a="nopic">${esc(T("Remove picture"))}</a>` : ""}</div></div>
-        <div class="nw-tiles">${tile(pro ? "gem" : "user", T("Plan"), pro ? "MoneyCompass Pro" : T("Free version"))}${tile("shield", T("Security"), hasPin() ? T("Protected") : T("No PIN"))}${tile("user", T("Profiles"), T("{0} Active", list.length))}${tile("cloud", T("Backup"), T(bkWord()))}</div></div>
+        <div class="nw-tiles">${tile(pro ? "gem" : "user", T("Plan"), pro ? "MoneyCompass Pro" : T("Free version"))}${tile("shield", T("Security"), hasPin() ? T("Screen lock on") : T("No PIN"))}${tile("user", T("Profiles"), T("{0} Active", list.length))}${tile("cloud", T("Backup"), T(bkWord()))}</div></div>
       <div class="nw-g2 p">
         <div class="nw-card"><div class="nw-ch">${ico("crown", "gold")}<h3>MoneyCompass ${pro ? "Pro" : ""}</h3></div>
           ${pro ? `<div class="nw-pro">${ico("gem", "gem")}<div><p><span>${esc(T("Status"))}</span><em class="nw-tag">${esc(T("Active"))}</em></p><p><span>${esc(T("Licensed to"))}</span><b>${esc(l?.name || currentName())}</b></p><p>${ok} ${esc(T("Thank you! All features are unlocked."))}</p></div></div>
@@ -70,7 +71,7 @@ export function openProfile() {
             [bkOn, bkOn ? "Automatic backups enabled" : bk.status === "paused" ? "Automatic backup is paused" : bk.status === "error" ? "The last automatic backup failed" : "Automatic backup is off"], [true, "No personal data shared"]].map(([good, x]) => `<li>${good ? ok : `<span class="nw-ok">–</span>`}<span>${esc(T(x))}</span></li>`).join("")}</ul></div>
       </div>
       <div class="nw-foot">${ico("shield", "big")}<div><b>${esc(T("Account Health"))}</b><small>${esc(T("Your MoneyCompass data stays only on this device."))}</small></div>
-        <div class="nw-fs"><small>${esc(T("Security"))}</small><b>${esc(hasPin() ? T("Protected") : T("No PIN"))}</b></div><div class="nw-fs"><small>${esc(T("Backup"))}</small><b>${esc(T(bkWord()))}</b></div>
+        <div class="nw-fs"><small>${esc(T("Security"))}</small><b>${esc(hasPin() ? T("Screen lock on") : T("No PIN"))}</b></div><div class="nw-fs"><small>${esc(T("Backup"))}</small><b>${esc(T(bkWord()))}</b></div>
         <button class="btn main" data-close>${esc(T("Close"))}</button></div>`;
     bind();
     profileLinks(p.el, openOptions, () => p.close());   // MC-UX-01: new modes only
@@ -121,7 +122,7 @@ export function openProfile() {
     });
     p.el.querySelectorAll("[data-del-profile]").forEach(b => b.onclick = async () => {
       const x = profiles().find(y => y.id === b.dataset.delProfile);
-      if (await confirmBox(T("Delete profile?"), T("All entries of \"{0}\" are deleted from this browser.", x.name), T("Delete"), T("Cancel"), true)) { if (!(await deleteProfile(x.id))) { toast(T("The profile could not be deleted. Nothing was changed."), "bad"); return; } forgetBackup(x.id); App.rebuild(); draw(); }
+      if (await deleteProfileFlow(x.id)) { App.rebuild(); draw(); }   // MC-PRIVACY-01: the scope, including the recovery copy, is shown
     });
     on('[data-action="new-profile"]', async () => {
       if (!license.isPro && profiles().length >= 1) { await requirePro(T("More profiles")); return; }
@@ -393,7 +394,7 @@ export function openOptions(cat) {
   const modI = { loans: "bank", budget: "pie", calendar: "cal", taxes: "coins" };
   const tabs = App.tabList();
   const p = popup(`<div class="nw-hd"><span class="nw-hi">${ico("gear")}</span><h2>${esc(T("Settings & Preferences"))}</h2><button class="nw-x" data-close aria-label="Close">✕</button></div>
-    <div class="nw-g4 nw-sum">${tl("globe", T("Language"), (LANGS.find(x => x[0] === lang()) || [0, lang()])[1])}${tl("coins", T("Currency"), s.Currency || "PLN")}${tl("shield", T("Security"), pinOn ? T("Protected") : T("No PIN"))}${tl("cloud", T("Backup"), bkW)}</div>
+    <div class="nw-g4 nw-sum">${tl("globe", T("Language"), (LANGS.find(x => x[0] === lang()) || [0, lang()])[1])}${tl("coins", T("Currency"), s.Currency || "PLN")}${tl("shield", T("Security"), pinOn ? T("Screen lock on") : T("No PIN"))}${tl("cloud", T("Backup"), bkW)}</div>
     <div class="nw-g2 st-g">
       <div class="nw-card st-c">${hd("globe", T("Language"))}${select("language", LANGS, lang())}<p class="hint">${esc(T("Your data stays the same; only the texts change."))}</p></div>
       <div class="nw-card st-c">${hd("star", T("Appearance"))}<div class="lang-chips">${[["dark", T("Dark")], ["hell", T("Light")], ["auto", T("Auto (light by day, dark in the evening)")]].map(([c, n]) => `<button class="chip${(["hell", "auto"].includes(store.get("mc-theme")) ? store.get("mc-theme") : "dark") === c ? " on" : ""}" data-theme-pick="${c}">${esc(n)}</button>`).join("")}</div><p class="hint">${esc(T("Choose a light or dark look, like in Windows. It is saved on this device."))}</p></div>
@@ -405,7 +406,7 @@ export function openOptions(cat) {
         <div class="st-row">${ico("lock")}<span class="st-l">${esc(T("Automatic lock"))}</span>${select("autolock", [[0, T("Off")], ...[1, 5, 10, 15, 30, 60].map(m => [m, T("After {0} minutes", m)])], lockMin)}</div>
         ${rowI("shield", T("PIN Protection"), pinOn ? T("Enabled") : T("Not set"), pinOn)}
         ${rowI("finger", T("Biometric unlock"), bioNow ? T("Enabled") : bioAvailable() ? T("Available (not set up)") : T("Not available"), bioNow)}
-        ${rowI("shield", T("Security Status"), pinOn ? T("Protected") : T("No PIN"), pinOn)}
+        ${rowI("shield", T("Security Status"), pinOn ? T("Screen lock on") : T("No PIN"), pinOn)}
         <button class="btn second st-wide" data-action="manage-sec">${ico("shield")} ${esc(T("Manage Security"))}</button></div>
       <div class="nw-card st-c">${hd("cloud", T("Backup & Restore"))}
         ${rowI("cloud", T("Automatic Backup"), bkW, bkOn)}
@@ -414,18 +415,19 @@ export function openOptions(cat) {
         <div class="st-btns"><button class="btn main" data-action="make-backup">${ico("download")} ${esc(T("Create Backup"))}</button><button class="btn second" data-action="restore-backup">${ico("up")} ${esc(T("Restore Backup"))}</button></div>
         ${fileProtected() ? `<p class="hint">🔒 ${esc(T("Backups are protected with your password."))}</p>` : `<button class="btn second st-wide" data-action="protect-backups">${ico("lock")} ${esc(T("Protect backups with a password"))}</button><p class="hint">${esc(T("Without a password, anyone who can open a backup file can read your data."))}</p>`}</div>
     </div>
+    ${privacyCard()}
     <div class="nw-card st-c st-mods">${hd("cube", T("Modules"))}<div class="st-mg">${MODULES.map(m => `<div class="st-mod"><span class="st-mi">${ico(modI[m.code] || "cube", "big")}</span><span class="st-mt"><b>${esc(T(m.name))}</b><small>${esc(T(m.description))}</small><em class="${s.Modules.includes(m.code) ? "good" : ""}">${esc(T("Status"))}: ${s.Modules.includes(m.code) ? T("Enabled") : T("Off")}</em></span><input type="checkbox" name="mod-${m.code}"${s.Modules.includes(m.code) ? " checked" : ""}${license.isPro ? "" : " disabled"}></div>`).join("")}</div>${license.isPro ? "" : `<p class="hint">${esc(T("Modules are part of MoneyCompass Pro. Enter your license key in your profile (click your name) to use them."))}</p>`}</div>
     <div class="nw-g3 st-g st-b">
       <div class="nw-card st-c">${hd("list", T("Navigation Order"))}
         ${license.isPro ? `<div class="st-nav">${tabs.map((t, i, a) => `<div class="st-ni"><span class="st-n">${i + 1}</span><span class="st-nt">${esc(t.title)}</span><span class="tab-arrows"><button class="icon-btn" data-tab-up="${t.route}"${i === 0 ? " disabled" : ""} title="${esc(T("Up"))}">▲</button><button class="icon-btn" data-tab-down="${t.route}"${i === a.length - 1 ? " disabled" : ""} title="${esc(T("Down"))}">▼</button></span></div>`).join("")}</div>
         <button class="btn second st-small" data-action="reset-tabs">${esc(T("Standard order"))}</button>` : `<button class="btn second" data-action="tabs-pro">${esc(T("Change the menu order"))} 🔒</button>`}</div>
       <div class="nw-card st-c">${hd("trend", T("Financial Data Sources"))}
-        <label class="check"><input type="checkbox" name="online"${s.OnlineRates ? " checked" : ""}><span>${esc(T("Download current rates from the internet"))}</span></label>
+        ${rowI("trend", T("Current rates"), s.OnlineRates ? T("On") : T("Off: switched off in Privacy & Data"), s.OnlineRates)}
         ${[T("Exchange rates (NBP)"), T("NBP reference rate"), T("Treasury bond rates"), T("Market reference data")].map(x => `<div class="st-src">${ok}<span>${esc(x)}</span></div>`).join("")}
-        <p class="hint">${esc(T("Public numbers are downloaded; your entries are not sent. Only for crypto assets you entered, the names of the coins are sent to CoinGecko to get their prices."))}</p></div>
+        <p class="hint">${esc(T("Public numbers are downloaded; your entries are not sent. Switch the downloads on or off in Privacy & Data."))}</p></div>
       <div class="nw-card st-c st-sys ${secOk && bkOn && fileProtected() ? "" : "warn"}">${hd("check", T("System Status"))}
         <p>${esc(secOk && bkOn && fileProtected() ? T("Screen lock, automatic backup and the file password are on.") : T("Not everything is on: {0}.", [secOk ? "" : T("no PIN (screen lock)"), bkOn ? "" : T("automatic backup: {0}", bkW), fileProtected() ? "" : T("no file password")].filter(Boolean).join(", ")))}</p>
-        <div class="st-sl">${[[T("Language"), (LANGS.find(x => x[0] === lang()) || [0, lang()])[1]], [T("Currency"), s.Currency || "PLN"], [T("Security"), pinOn ? T("Protected") : T("No PIN")], [T("Automatic Backup"), bkW], [T("Modules"), modsOn === MODULES.length ? T("All Active") : modsOn + "/" + MODULES.length]].map((x, i) => `<div>${[true, true, secOk, bkOn, true][i] ? ok : warnI}<span>${esc(x[0])}: ${esc(x[1])}</span></div>`).join("")}</div>
+        <div class="st-sl">${[[T("Language"), (LANGS.find(x => x[0] === lang()) || [0, lang()])[1]], [T("Currency"), s.Currency || "PLN"], [T("Security"), pinOn ? T("Screen lock on") : T("No PIN")], [T("Automatic Backup"), bkW], [T("Modules"), modsOn === MODULES.length ? T("All Active") : modsOn + "/" + MODULES.length]].map((x, i) => `<div>${[true, true, secOk, bkOn, true][i] ? ok : warnI}<span>${esc(x[0])}: ${esc(x[1])}</span></div>`).join("")}</div>
         <button class="btn main st-wide" data-action="adv-open">${ico("gear")} ${esc(T("Advanced Settings"))}</button></div>
     </div>
     <details class="st-adv" id="st-adv"><summary>${ico("gear")} ${esc(T("Advanced Settings"))}</summary><div class="st-ag">
@@ -530,6 +532,7 @@ export function openOptions(cat) {
     save(); toast(T("All cards are back in their standard order when you close Settings."));
   };
   el.querySelector('[data-action="delete"]').onclick = () => { p.close(); openDelete(); };
+  bindPrivacyCard(el, { close: () => p.close() });
   settingsCategories(el, { open: cat, openProfile, close: () => p.close() });   // MC-UX-01: new modes only (Classic unchanged)
 }
 

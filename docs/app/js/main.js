@@ -796,6 +796,7 @@ async function start() {
   // MC-DATA-01: every outcome of a save is shown; nothing is overwritten silently
   const noDialog = () => !document.querySelector(".popup-back.open");
   window.addEventListener("mc-save-state", drawSaveState);
+  window.addEventListener("mc-erased", () => location.reload());   // MC-PRIVACY-01: all data was deleted in another page: this page starts again, empty
   window.addEventListener("mc-save-failed", e => {
     updateBell(); if (Date.now() - failedAt < 10000) return; failedAt = Date.now();
     toast(e.detail?.reason === "quota" ? T("Not saved: the browser storage is full. Your changes are still on the screen. Free some space or save your profile to a file.") : T("Not saved: the browser could not store your latest changes. They are still on the screen and MoneyCompass tries again. Save your profile to a file to be safe."), "bad");

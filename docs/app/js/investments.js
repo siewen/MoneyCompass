@@ -66,10 +66,13 @@ export const COIN_LIST = Object.keys(COINS);
 const PRICE_KEY = "mc-prices";
 let prices = null, loading = false;
 const cache = () => prices || (prices = (() => { try { return JSON.parse(store.get(PRICE_KEY) || "null") || { at: 0, pln: {} }; } catch { return { at: 0, pln: {} }; } })());
-/** Prices in złoty for the coins you hold (refreshed at most every 10 minutes). True when new prices arrived. */
+/** MC-PRIVACY-01: crypto prices are requested from CoinGecko only while "Crypto prices (CoinGecko)" is on in Privacy & Data (this profile). */
+export const pricesOn = () => D().Settings.OnlinePrices !== false;
+/** Prices in złoty for the coins you hold (refreshed at most every 10 minutes). True when new prices arrived. Nothing is requested while
+ *  crypto prices are switched off: the last prices stay as they were (shown with their date), never replaced by 0. */
 export async function loadPrices(symbols, force = false) {
   const ids = [...new Set(symbols.map(s => COINS[s]).filter(Boolean))], c = cache();
-  if (!ids.length || loading) return false;
+  if (!ids.length || loading || !pricesOn()) return false;
   if (!force && Date.now() - c.at < 10 * 60000 && ids.every(id => c.pln[id] > 0)) return false;
   loading = true;
   try {
@@ -150,7 +153,9 @@ export const Investments = {
     const isCrypto = p => !!BROKERS.find(b => b.id === p.Broker)?.crypto || coinsOf(p).length > 0;
     const gainOf = list => list.reduce((s, p) => s + (positionValue(p) - positionInvested(p)), 0);
     const cryptoGain = gainOf(all.filter(isCrypto)), otherGain = gainOf(all.filter(p => !isCrypto(p)));
-    const c = cache(), pricesLine = syms.length ? hint(c.at ? T("Crypto prices from CoinGecko, {0}.", new Date(c.at).toLocaleString(lang(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : T("Crypto prices could not be loaded – the values you entered are used.")) : "";
+    const c = cache(), when = c.at ? new Date(c.at).toLocaleString(lang(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    const pricesLine = !syms.length ? "" : !pricesOn() ? hint(when ? T("Crypto prices are not updated: switched off in Settings → Privacy & Data. The last prices from CoinGecko ({0}) are used and may be out of date.", when) : T("Crypto prices are switched off in Settings → Privacy & Data, so the values you entered are used."))
+      : hint(when ? T("Crypto prices from CoinGecko, {0}.", when) : T("Crypto prices could not be loaded – the values you entered are used."));
 
     const assetRows = p => (p.Assets || []).map((a, i) => {
       const price = priceOf(a.Coin), val = price * a.Amount, avg = a.Amount > 0 && a.Cost > 0 ? a.Cost / a.Amount : 0;

@@ -63,7 +63,7 @@ export function newSettings() {
   return {
     MonthlyEssentials: 0, YearlyCosts: 0, EmergencyMonths: 3, BufferPercent: 10, UsdToPln: 0, EurToPln: 0, Currency: "PLN",
     HelpButtonX: 0, HelpButtonY: 0, Language: "", AutoSaveProfile: true, CloseChoice: "", AskOnStart: true,
-    MenuPosition: "top", ExportCharts: true, Design: "light", OnlineRates: true, CheckForUpdates: true,
+    MenuPosition: "top", ExportCharts: true, Design: "light", OnlineRates: true, OnlinePrices: true,
     LastUpdateCheck: null, AutoExchangeRates: true, LicenseKey: "", Modules: [], CardOrder: {},
     LayoutIncluded: true, FreeExportsUsed: 0, LastProfileSaved: null, ProfileName: "", ProfilePicture: "", GuideHidden: false, NewsHidden: false, HintsOff: false, HintsHidden: [],
   };
@@ -472,7 +472,7 @@ export async function startStorage() {
     id = c.value; await refreshList();
   }
   State.storage = { state: "ready", reason: "" };
-  listen();
+  listen(); holdPageLock();
   await openProfile(id);
   say("mc-storage", State.storage);
 }
@@ -528,7 +528,11 @@ function listen() {
 }
 const broadcast = m => { try { channel?.postMessage({ ...m, tab: TAB }); } catch { /* closed */ } };
 async function onRemote(m) {
-  if (!m || m.tab === TAB || !storageReady()) return;
+  if (!m || m.tab === TAB) return;
+  if (m.type === "ping") { broadcast({ type: "pong", to: m.tab }); return; }                  // MC-PRIVACY-01: "is another MoneyCompass page open?"
+  if (m.type === "pong") { if (m.to === TAB) pongs.add(m.tab); return; }
+  if (m.type === "erased") { State.storage = { state: "erased", reason: "" }; dirty = false; clearTimeout(retryTimer); say("mc-erased"); return; }   // never saved again
+  if (!storageReady()) return;
   if (m.type === "profiles") { await refreshList(); say("mc-profiles-changed"); return; }
   if (m.type === "commit" && m.id === State.id && m.rev > rev) say("mc-remote-change", { id: m.id, rev: m.rev });   // main.js reloads when no dialog is open; otherwise the next save is a conflict
 }
@@ -760,6 +764,56 @@ export async function readRecoveryCopy(key) { const r = await getOne("recovery",
 export async function recoveryCopyData(key) {
   const raw = await readRecoveryCopy(key); if (raw === null) return null;
   try { const d = JSON.parse(raw); return profileProblem(d) === "" ? d : null; } catch { return null; }
+}
+// ---------- MC-PRIVACY-01: other open pages, and deleting all MoneyCompass data in this browser ----------
+// Every MoneyCompass page holds the Web Lock "mc-page:<tab>" while it is open, so a page can tell whether other pages are open: such a page could
+// otherwise save its data again after everything was deleted. Without Web Locks the pages answer a question on the BroadcastChannel.
+let pageLock = false; const pongs = new Set();
+function holdPageLock() {
+  if (pageLock) return; pageLock = true;
+  try { globalThis.navigator?.locks?.request?.("mc-page:" + TAB, () => new Promise(() => {})).catch(() => {}); } catch { /* no Web Locks */ }
+}
+/** The number of OTHER MoneyCompass pages open in this browser; null when the browser cannot tell. */
+export async function otherPages() {
+  try {
+    if (globalThis.navigator?.locks?.query) {
+      const q = await navigator.locks.query();
+      return new Set((q.held || []).map(l => l.name).filter(n => typeof n === "string" && n.startsWith("mc-page:") && n !== "mc-page:" + TAB)).size;
+    }
+  } catch { /* fall back to the channel */ }
+  if (!channel) return null;
+  pongs.clear(); broadcast({ type: "ping" }); await new Promise(r => setTimeout(r, 600)); return pongs.size;
+}
+/**
+ * Delete ALL MoneyCompass data of this website in this browser: every profile, every recovery copy, the links to backup files, and every
+ * MoneyCompass setting in the local storage (preferences, licence key, profile pictures, downloaded rates and prices, older copies of the data).
+ * With appFiles, also the offline copy of the program (Cache Storage) and the service worker. Files outside the browser (backups, exports) are
+ * NOT touched. Refused while another MoneyCompass page is open. After it, this page saves nothing any more; the caller reloads it.
+ * Result: { ok: true, keys } or { ok: false, error: "other-pages" (count) | "storage" }.
+ */
+export async function eraseAllLocalData({ appFiles = false } = {}) {
+  const others = await otherPages();
+  if (others) return { ok: false, error: "other-pages", count: others };
+  const was = State.storage; State.storage = { state: "erasing", reason: "" };   // no new save starts (writable() is false from here)
+  clearTimeout(retryTimer); await queue.catch?.(() => {}); dirty = false;
+  const r = await run(["profiles", "recovery", "handles", "meta"], "readwrite", t => {
+    const M = t.objectStore("meta"), g = M.get("schema");
+    g.onsuccess = () => { const schema = g.result; for (const n of ["profiles", "recovery", "handles", "meta"]) t.objectStore(n).clear(); if (schema) M.put(schema, "schema"); };
+  });
+  if (!r.ok) { State.storage = was; return { ok: false, error: "storage" }; }      // the transaction failed as a whole: nothing was deleted
+  State.storage = { state: "erased", reason: "" };
+  const keys = (store.keys() || []).filter(k => k.startsWith("mc-")); keys.forEach(k => store.remove(k));   // the migration-complete mark stays in the database: old copies are never imported again
+  broadcast({ type: "erased" });
+  if (appFiles) {
+    try { for (const k of await caches.keys()) if (k.startsWith("moneycompass-")) await caches.delete(k); } catch { /* no Cache Storage */ }
+    try { for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister(); } catch { /* no service worker */ }
+  }
+  return { ok: true, keys: keys.length };
+}
+/** Delete all recovery copies of one profile (the user's explicit choice, e.g. after deleting the profile). */
+export async function deleteRecoveryCopiesOf(id) {
+  const r = await run(["recovery"], "readwrite", t => { const R = t.objectStore("recovery"), all = R.getAll(); all.onsuccess = () => all.result.filter(c => c.profileId === id).forEach(c => R.delete(c.rid)); });
+  await refreshList(); return r.ok;
 }
 /** Remove one recovery copy (the user's explicit choice). */
 export async function deleteRecoveryCopy(key) { const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").delete(key); }); await refreshList(); return r.ok; }
