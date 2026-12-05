@@ -2793,3 +2793,11 @@ input[aria-invalid="true"] { border-color: var(--bad) !important; outline-color:
   .tab-reports { margin-top: 8px; } .tab-reports::before { top: -5px; } .side-card { padding: 10px 14px; }
 }
 @media (min-width: 700px) and (max-height: 840px) { .side-card { display: none; } :root[data-design] .tab-settings { margin-top: auto; } }   /* the profile window and the help say the same */
+
+/* ---------- MC-RELEASE-01 (FR-12), found by the first run on GitHub (Linux has no Segoe UI): with a wider font or larger text no card may make the page wider than a phone ---------- */
+@media (max-width: 700px) {
+  .ovo > div, .ovo > div > div { min-width: 0; }
+  .ovo h3, .ovo .ovh-big, .ovo-flag .ovo-btn { white-space: normal; overflow-wrap: break-word; }
+}
+.em-r2 > *, .em-r3 > * { min-width: 0; }
+@media (max-width: 560px) { .em-r2 { grid-template-columns: 1fr; } }   /* phones: the four cards one below the other, so that no heading is broken inside a word */

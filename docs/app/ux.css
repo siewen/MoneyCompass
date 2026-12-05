@@ -182,3 +182,7 @@
   :root:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ni-bot .sv-b1 { flex: 1 1 260px; min-width: 0; }
   :root:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ni-bot .sv-b1 > div { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* MC-RELEASE-01 (FR-12), found on GitHub: a table that does not fit (Polish words, a wider font, larger text) scrolls sideways inside its card instead of making
+   the page wider; while it fits nothing changes. The padding keeps the focus ring of the buttons at the edge visible. */
+.ux-tscroll { overflow-x: auto; padding: 3px; margin: -3px; }

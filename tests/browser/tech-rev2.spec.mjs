@@ -138,7 +138,8 @@ async function freeWithPassword(browser, server) {
 test("TC-BRW-160 R02 a Free user (no licence) sets the file password in Settings, saves a backup that is genuinely encrypted, and restores it in another browser with the password", async ({ browser, server }) => {
   const a = await freeWithPassword(browser, server), { page } = a;
   await settings(page);
-  const dl = page.waitForEvent("download", { timeout: 8000 }); await page.locator('[data-action="make-backup"]').click();
+  // after the password is set, Settings closes and opens again: the closing window is still in the page for 180 ms, so the button of the open window is clicked
+  const dl = page.waitForEvent("download", { timeout: 8000 }); await page.locator('.popup-back.open [data-action="make-backup"]').click();
   const text = readFileSync(await (await dl).path(), "utf8"), x = JSON.parse(text);
   expect(x.MoneyCompassBackup).toMatchObject({ format: 2, protection: "password" }); expect(x.Kdf).toBe("PBKDF2-SHA256"); expect(x.Rounds).toBe(600000);
   expect(text).not.toContain("SYNTH-R02-SECRET");

@@ -132,7 +132,8 @@ test("TC-BRW-226 FR-14 the first backup asks once about a password: cancelled no
   await Promise.all([page.waitForEvent("download"), make.click()]); await expect(page.locator(".bkc-box"), "not asked again").toHaveCount(0);
   // the key derivation is made slow, so that the backup is always started before it has ended (found in the final gate: the file was then unprotected)
   await page.evaluate(() => { const s = crypto.subtle, real = s.deriveKey.bind(s); s.deriveKey = async (...x) => { await new Promise(r => setTimeout(r, 1500)); return real(...x); }; });
-  await page.locator('[data-action="protect-backups"]').click(); await top(page).locator('[name="pw"]').fill("synthetic-pass-226"); await top(page).locator('[name="pw2"]').fill("synthetic-pass-226"); await page.keyboard.press("Enter");
+  await page.locator('[data-action="protect-backups"]').click(); await expect(top(page).locator('[name="pw"]')).toBeFocused();   // the box focuses its first field after 50 ms: a late focus would take part of the typing (as in TC-BRW-160; found on GitHub)
+  await top(page).locator('[name="pw"]').fill("synthetic-pass-226"); await top(page).locator('[name="pw2"]').fill("synthetic-pass-226"); await page.keyboard.press("Enter");
   const [d3] = await Promise.all([page.waitForEvent("download"), make.click()]); expect(d3.suggestedFilename()).toContain("protected"); const t = readFileSync(await d3.path(), "utf8"); expect(t).not.toMatch(/SYNTH|Expenses/);
   const everything = await page.evaluate(async () => { const db = await import("/app/js/db.js"), all = { ...localStorage }; for (const s of ["profiles", "meta", "recovery"]) { const r = await db.getEntries(s).catch(() => null); if (r?.ok) all[s] = r.value; } return JSON.stringify(all); });
   expect(everything).not.toContain("synthetic-pass-226"); expect(t).not.toContain("synthetic-pass-226"); expect(a.errors).toEqual([]); await a.context.close();
