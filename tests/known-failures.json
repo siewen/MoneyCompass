@@ -1,0 +1,560 @@
+{
+ "approvedBlockers": {
+  "OWNER_LICENCE_KEY_REQUIRED": {
+   "description": "needs a Pro licence key supplied by the owner (the licence is never bypassed)",
+   "liftedByEnv": "MC_TEST_LICENCE_KEY"
+  }
+ },
+ "resolved": {
+  "DATA-001": {
+   "tests": [
+    "TC-STO-001",
+    "TC-STO-002",
+    "TC-STO-003",
+    "TC-BRW-010"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "unreadable profile data is never overwritten; saving is blocked until an explicit recovery"
+  },
+  "DATA-002": {
+   "tests": [
+    "TC-STO-004",
+    "TC-BRW-011"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "a damaged or missing profile list is rebuilt from validated records; nothing is deleted"
+  },
+  "DATA-004": {
+   "tests": [
+    "TC-BRW-021",
+    "TC-BRW-022"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "a backup job is bound to the profile it was started for"
+  },
+  "DATA-005": {
+   "tests": [
+    "TC-BRW-014"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "saving, restoring and automatic backup are available to free users"
+  },
+  "DATA-014": {
+   "tests": [
+    "TC-BRW-025"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "was BLOCKED (OWNER_LICENCE_KEY_REQUIRED); now runs without a licence and passes"
+  },
+  "DATA-016": {
+   "tests": [
+    "TC-BRW-019"
+   ],
+   "by": "MC-DATA-HF-01",
+   "note": "a restore keeps a verified recovery copy of the replaced data"
+  },
+  "DATA-006": {
+   "tests": [
+    "TC-BRW-016",
+    "TC-BRW-017"
+   ],
+   "by": "MC-DATA-01",
+   "note": "revision-checked IndexedDB transactions; another window's save makes the next save an explicit conflict (never combined automatically, MC-DATA-01 Rev2) that keeps both versions and asks the user; only a change to the open profile reloads it, never over unsaved edits"
+  },
+  "DATA-008": {
+   "tests": [
+    "TC-BAK-003"
+   ],
+   "by": "MC-DATA-01",
+   "note": "the password-derived file key is kept in memory for the session only; a password verifier, never a key, is stored; a legacy stored key is removed once the password is proven"
+  },
+  "DATA-010": {
+   "tests": [
+    "TC-STO-011"
+   ],
+   "by": "MC-DATA-01",
+   "note": "numeric fields of entries and settings are coerced to finite numbers when a profile is loaded"
+  },
+  "DATA-015": {
+   "tests": [
+    "TC-STO-012"
+   ],
+   "by": "MC-DATA-01",
+   "note": "__proto__, constructor and prototype keys are dropped when a profile is loaded"
+  },
+  "DATA-017": {
+   "tests": [
+    "TC-CSV-012"
+   ],
+   "by": "MC-DATA-01",
+   "note": "an unbalanced quote is read literally and the import shows a warning"
+  },
+  "RATES-001": {
+   "tests": [
+    "TC-RAT-016",
+    "TC-RAT-027",
+    "TC-RAT-028"
+   ],
+   "by": "MC-RATES-01",
+   "note": "loan offers are published with nominal rate and RRSO apart (bank names read from logo alt text) and adopted by the client as unverified ranking data; the mortgage ranking is rendered by script and yields nothing, so only cash loans are collected"
+  },
+  "RATES-002": {
+   "tests": [
+    "TC-RAT-009",
+    "TC-RAT-021"
+   ],
+   "by": "MC-RATES-01",
+   "note": "offers whose stated validity ended (Europe/Warsaw date) are dropped and logged; the client re-checks expiry whenever it reads an offer"
+  },
+  "RATES-003": {
+   "tests": [
+    "TC-RAT-003"
+   ],
+   "by": "MC-RATES-01",
+   "note": "every distinct valid row is published; no top-N cut"
+  },
+  "RATES-004": {
+   "tests": [
+    "TC-RAT-004"
+   ],
+   "by": "MC-RATES-01",
+   "note": "Updated advances only when something was refreshed; the attempt is recorded separately (LastRunAt, Categories.AttemptedAt)"
+  },
+  "RATES-005": {
+   "tests": [
+    "TC-RAT-005"
+   ],
+   "by": "MC-RATES-01",
+   "note": "every source and category is collected and retained on its own"
+  },
+  "RATES-006": {
+   "tests": [
+    "TC-RAT-006"
+   ],
+   "by": "MC-RATES-01",
+   "note": "a duration the source does not state stays null and is listed as missing"
+  },
+  "RATES-007": {
+   "tests": [
+    "TC-RAT-029"
+   ],
+   "by": "MC-RATES-01",
+   "note": "an unknown standard rate stays null in the dataset, the client and Compare offers"
+  },
+  "RATES-008": {
+   "tests": [
+    "TC-RAT-007"
+   ],
+   "by": "MC-RATES-01",
+   "note": "the amount is read only from the start of the conditions; per-customer totals stay in the condition text"
+  },
+  "RATES-009": {
+   "tests": [
+    "TC-RAT-008"
+   ],
+   "by": "MC-RATES-01",
+   "note": "conditions are kept whole"
+  },
+  "RATES-015": {
+   "tests": [
+    "TC-RAT-031"
+   ],
+   "by": "MC-RATES-01",
+   "note": "loan offers are ranked on RRSO only; the repayment calculation in debts.js that uses the nominal rate is recorded for MC-CALC-01, not changed"
+  },
+  "RATES-016": {
+   "tests": [
+    "TC-RAT-030"
+   ],
+   "by": "MC-RATES-01",
+   "note": "the client validates the dataset (schema, every record, market ranges) and keeps its previous data when a file is refused"
+  },
+  "RATES-019": {
+   "tests": [
+    "TC-RAT-022"
+   ],
+   "by": "MC-RATES-01",
+   "partial": true,
+   "note": "ING OKO Bonus is read from the official page (4.5% with all conditions, 3.5% without); the expired edition is dropped (RATES-002); Raiffeisen and Inbank stay open (TC-RAT-023/024)"
+  },
+  "RATES-021": {
+   "tests": [
+    "TC-RAT-010"
+   ],
+   "by": "MC-RATES-01",
+   "partial": true,
+   "note": "official Toyota Bank deposit tables give 1, 3, 6, 9, 12, 24 and 36-month terms; market-wide coverage of other terms remains MC-RATES-02"
+  },
+  "SW-004": {
+   "tests": [
+    "TC-SW-010",
+    "TC-SWB-007"
+   ],
+   "by": "MC-RATES-01",
+   "note": "rates.json is cached under one key without the query string"
+  },
+  "SW-010": {
+   "tests": [
+    "TC-SWB-008"
+   ],
+   "by": "MC-RATES-01",
+   "note": "offline serves the newest cached rates.json and marks it X-MC-Offline"
+  },
+  "CALC-001": {
+   "tests": [
+    "TC-CAL-012",
+    "TC-CAL-031",
+    "TC-CAL-032",
+    "TC-CAL-033",
+    "TC-CAL-034",
+    "TC-CAL-035"
+   ],
+   "by": "MC-CALC-01",
+   "note": "locale-aware number reading: English '1,234' = 1234, Polish '1,234' = 1.234, Polish '1.234' is ambiguous and not read; invalid input is never 0; number fields are marked and cannot be saved while unreadable"
+  },
+  "CALC-002": {
+   "tests": [
+    "TC-CAL-007",
+    "TC-CAL-008",
+    "TC-CAL-043",
+    "TC-CAL-044"
+   ],
+   "by": "MC-CALC-01",
+   "note": "deposit interest with unusable inputs is reported as invalid (no number); non-finite amounts are shown as '–'"
+  },
+  "CALC-004": {
+   "tests": [
+    "TC-CAL-022",
+    "TC-CAL-039",
+    "TC-CAL-040",
+    "TC-CAL-041",
+    "TC-CAL-053",
+    "TC-CAL-054"
+   ],
+   "by": "MC-CALC-01",
+   "note": "no assumed rate of 1 or 0: a missing rate gives null (unknown); profile conversion is all-or-nothing; statement rows are converted once"
+  },
+  "CALC-005": {
+   "tests": [
+    "TC-CAL-029",
+    "TC-CAL-030",
+    "TC-CAL-052"
+   ],
+   "by": "MC-CALC-01",
+   "note": "netFromGross gives the net pay of a given month (cumulative payroll, ZUS cap, rounding to the złoty), null for invalid gross"
+  },
+  "CALC-006": {
+   "tests": [
+    "TC-CAL-051"
+   ],
+   "by": "MC-CALC-01",
+   "note": "extra income is averaged over whole months like the salary (no division by a partial coverage fraction)"
+  },
+  "CALC-010": {
+   "tests": [
+    "TC-CAL-018",
+    "TC-CAL-042"
+   ],
+   "by": "MC-CALC-01",
+   "note": "savings rate is '–' without a positive income"
+  },
+  "CALC-011": {
+   "tests": [
+    "TC-CAL-023",
+    "TC-CAL-036",
+    "TC-CAL-037",
+    "TC-CAL-038"
+   ],
+   "by": "MC-CALC-01",
+   "note": "invalid or impossible dates give an invalid Date (not today, no roll-over); an empty date still means today (documented)"
+  },
+  "CALC-012": {
+   "tests": [
+    "TC-CAL-050"
+   ],
+   "by": "MC-CALC-01",
+   "note": "Budget Health Score and Debt Score are 'not available' on an empty profile"
+  },
+  "CALC-013": {
+   "tests": [
+    "TC-CAL-049"
+   ],
+   "by": "MC-CALC-01",
+   "note": "loan rates below 0 or from 100% a year are refused as implausible (app rule, not a legal limit)"
+  },
+  "TAX-001": {
+   "tests": [
+    "TC-TAX-004",
+    "TC-TAX-011"
+   ],
+   "by": "MC-CALC-01",
+   "note": "under-26 relief exempts revenue in date order; ZUS on exempt revenue not deductible; costs capped at taxable revenue (PIT Act art. 21 ust. 1 pkt 148, art. 22 ust. 3b, art. 26 ust. 1 pkt 2; MF objaśnienia 2022). Reference 5 822.39 confirmed as the yearly liability"
+  },
+  "TAX-002": {
+   "tests": [
+    "TC-TAX-005",
+    "TC-TAX-012"
+   ],
+   "by": "MC-CALC-01",
+   "note": "under-26 relief not applied to umowa o dzieło (art. 21 ust. 1 pkt 148 lit. a–e)"
+  },
+  "TAX-003": {
+   "tests": [
+    "TC-TAX-006"
+   ],
+   "by": "MC-CALC-01",
+   "note": "REFERENCE CORRECTED with statutory justification (health-care act art. 81 ust. 2e, 2f, 2j–2l): monthly ryczałt health by revenue since January (7 973.58 paid in the year), yearly obligation 9 966.93 with a 1 993.35 top-up; the app now models both"
+  },
+  "TAX-004": {
+   "tests": [
+    "TC-TAX-007",
+    "TC-TAX-012"
+   ],
+   "by": "MC-CALC-01",
+   "note": "business income is not covered by the under-26 relief; a stale flag no longer changes B2B tax"
+  },
+  "TAX-007": {
+   "tests": [
+    "TC-TAX-009",
+    "TC-TAX-013"
+   ],
+   "by": "MC-CALC-01",
+   "partial": true,
+   "note": "Mały ZUS Plus base uses the days of activity (new input) and FP/FS from the minimum wage up (ustawa o sus art. 18c; ustawa o rynku pracy art. 259); the ryczałt 'income = revenue × 0.5' rule is not yet explained on screen"
+  },
+  "TAX-008": {
+   "tests": [
+    "TC-TAX-008",
+    "TC-TAX-014"
+   ],
+   "by": "MC-CALC-01",
+   "note": "the 300 zł monthly reduction continues after the 120 000 threshold (PIT Act art. 31b); reference 17 140.48 confirmed by statute"
+  },
+  "DATA-003": {
+   "tests": [
+    "TC-BAK-001",
+    "TC-BAK-101",
+    "TC-BAK-102",
+    "TC-BAK-103",
+    "TC-BAK-104",
+    "TC-BAK-105",
+    "TC-BAK-106",
+    "TC-BAK-107",
+    "TC-BAK-108",
+    "TC-BRW-139",
+    "TC-BRW-140",
+    "TC-BRW-141"
+   ],
+   "by": "MC-TECH-01",
+   "note": "no new file is encrypted with the key in the public source (it is kept only to READ older files); a file is either password-protected (PBKDF2-SHA256 600 000 + AES-GCM, user secret) or explicitly marked unprotected (format 2, plain JSON with a notice, SHA-256 integrity value described as accidental-damage detection only, not authentication). Without a file password a backup is NOT confidential: that is stated in the file, on screen and in the report. A protected backup is never replaced by an unprotected one"
+  },
+  "SW-001": {
+   "tests": [
+    "TC-SW-008",
+    "TC-SWB-004",
+    "TC-SW-013",
+    "TC-SW-018",
+    "TC-SWB-013",
+    "TC-SWB-015"
+   ],
+   "by": "MC-TECH-01",
+   "note": "only navigations get the app page; a missing or unknown file is an error (offline 503 text/plain), never index.html with 200"
+  },
+  "SW-002": {
+   "tests": [
+    "TC-SW-002",
+    "TC-SWB-003",
+    "TC-SW-019",
+    "TC-SWB-013"
+   ],
+   "by": "MC-TECH-01",
+   "note": "every module the app can load is precached (8 modules and 3 icons added); tools/sw-stamp.mjs keeps the version and TC-SW-020 fails when a precached file changed without a new version"
+  },
+  "SW-007": {
+   "tests": [
+    "TC-SWB-010"
+   ],
+   "by": "MC-TECH-01",
+   "note": "the first installation precaches everything before it activates, so an offline reload right after the first visit starts the app"
+  },
+  "SW-008": {
+   "tests": [
+    "TC-SW-009",
+    "TC-SW-016",
+    "TC-SW-017",
+    "TC-SWB-005",
+    "TC-SWB-012",
+    "TC-SWB-014"
+   ],
+   "by": "MC-TECH-01",
+   "note": "app files are served from this version's cache; a 5xx, a network error or an answer of the wrong type (HTML for a script) never replaces or hides a cached copy and is never cached"
+  },
+  "SW-009": {
+   "tests": [
+    "TC-SW-011",
+    "TC-SW-014",
+    "TC-SWB-006",
+    "TC-SWB-011",
+    "TC-SWB-012",
+    "TC-SWB-018"
+   ],
+   "by": "MC-TECH-01",
+   "note": "installation is all-or-nothing for the app's own files (one retry), optional pictures never block it; a failed installation is never activated, leaves no cache and is reported to the page; the running version stays"
+  },
+  "SW-003": {
+   "tests": [
+    "TC-SW-015",
+    "TC-SW-020",
+    "TC-SWB-016",
+    "TC-SWB-017"
+   ],
+   "by": "MC-TECH-01",
+   "note": "one version per page: a new version waits and takes over only on 'Update now' when no other MoneyCompass tab is open (real old → new rehearsal in Chromium from the d5aecdc worker)"
+  },
+  "SW-005": {
+   "tests": [
+    "TC-SW-014",
+    "TC-SWB-011",
+    "TC-SWB-018"
+   ],
+   "by": "MC-TECH-01",
+   "note": "installation and registration problems are reported to the page instead of being swallowed"
+  },
+  "DATA-009": {
+   "tests": [
+    "TC-BRW-130",
+    "TC-BRW-131",
+    "TC-BRW-132",
+    "TC-BRW-133",
+    "TC-BRW-134",
+    "TC-BRW-135",
+    "TC-BRW-136",
+    "TC-BRW-137",
+    "TC-BRW-138"
+   ],
+   "by": "MC-TECH-01",
+   "note": "backup folder with verified generations (default 7 per profile, 2-30), pruning only after the new generation is verified, never the only valid one, never files MoneyCompass did not make; SANDBOX (OPFS) verification, the native picker on a real disk folder remains an owner check"
+  },
+  "L-12": {
+   "tests": [
+    "TC-STO-101",
+    "TC-STO-102",
+    "TC-STO-103",
+    "TC-STO-104",
+    "TC-STO-105",
+    "TC-STO-106",
+    "TC-STO-107",
+    "TC-STO-108",
+    "TC-STO-109",
+    "TC-STO-110",
+    "TC-STO-111",
+    "TC-STO-112",
+    "TC-STO-113",
+    "TC-STO-114",
+    "TC-STO-115",
+    "TC-STO-116",
+    "TC-STO-117",
+    "TC-STO-118",
+    "TC-STO-119",
+    "TC-STO-120",
+    "TC-BRW-150",
+    "TC-BRW-151",
+    "TC-BRW-152"
+   ],
+   "by": "MC-TECH-01 Rev2",
+   "note": "an unreadable stored amount is UNKNOWN (never a committed 0): stored as null next to its original text, dependent totals, assessment and score are unavailable, and the correction (also to a genuine 0) clears the record only after a successful save (Rev1 kept 0 + record; TC-STO-102/105 adapted)"
+  },
+  "L-15": {
+   "tests": [
+    "TC-IMP-101",
+    "TC-IMP-102"
+   ],
+   "by": "MC-TECH-01",
+   "note": "own transfers in another currency are converted once with the profile's rate and keep their own amount; without a rate the row is rejected with its reason (never 1:1 or 0)"
+  },
+  "L-16": {
+   "tests": [
+    "TC-IMP-105",
+    "TC-IMP-106",
+    "TC-IMP-107",
+    "TC-IMP-108",
+    "TC-IMP-109"
+   ],
+   "by": "MC-TECH-01",
+   "note": "an import is reported only after it was stored; a failed or conflicting save leaves the data as it was (or a recovery copy) and a retry adds every row once"
+  },
+  "TAX-009": {
+   "tests": [
+    "TC-TAX-010"
+   ],
+   "by": "MC-CALC-01",
+   "note": "12.5% and 2% removed from the flat lump-sum rates (ryczałt act art. 12 ust. 1: 12.5% only the upper band of a progressive scale, 2% only own farm products); a saved unsupported rate is reset and named on screen"
+  }
+ },
+ "_comment": "MC-TEST-01 known-baseline-failure registry. Generated by tests/scripts/build-known-failures.mjs. Each entry is a test that is EXPECTED to fail on the baseline until the responsible milestone fixes the defect; the gate checks the failure signature.",
+ "baselineCommit": "f33968aebe79fdfe093b76a2450824c17beec297",
+ "entries": [
+  {
+   "findingId": "RATES-025",
+   "testId": "TC-BRW-018",
+   "runner": "playwright",
+   "expectedFailureReason": "Compare Offers shows offers without stating when they were verified",
+   "signature": "RATES-025: the Compare Offers page text names no verification date",
+   "severity": "MEDIUM",
+   "evidenceClassification": "Rev2 VERIFIED (with an in-memory test-only Pro flag); never executed in MC-TEST-01; the signature below is provisional",
+   "responsibleMilestone": "MC-RATES-01",
+   "status": "blocked",
+   "failureKind": "assertion",
+   "blockedReasonCode": "OWNER_LICENCE_KEY_REQUIRED",
+   "alternativeVerification": "Run with a licence key supplied by the owner in MC_TEST_LICENCE_KEY, or open Compare Offers with a Pro profile and read the page text for a verification date (Rev2 evidence/workflows-2-result.json W12)."
+  },
+  {
+   "findingId": "RATES-010",
+   "testId": "TC-RAT-026",
+   "runner": "node",
+   "expectedFailureReason": "Savings and deposit records taken from rankings have no official bank link (MC-RATES-02: all 45 officially verified offers from 12 institutions link to the bank page, and only those are compared; the 10 ranking records are for institutions without an integrated official source or for products not matched to one)",
+   "signature": "RATES-010: 10 of 55 offers lack an official link",
+   "severity": "MEDIUM",
+   "evidenceClassification": "Rev2 VERIFIED; MC-RATES-01: re-targeted to the schema-2 dataset of 2026-12-03; MC-RATES-02: re-targeted (assertion unchanged) to the dataset written from the live sources on 2026-12-03 15:27 UTC (fixture live-dataset-2026-12-03-rates02.json); 12 of 29 before, 10 of 55 after",
+   "responsibleMilestone": "MC-RATES-02",
+   "status": "confirmed-defect",
+   "failureKind": "assertion"
+  },
+  {
+   "findingId": "RATES-019",
+   "testId": "TC-RAT-023",
+   "runner": "node",
+   "expectedFailureReason": "Raiffeisen validity text states a superseded start date (the ranking still states it; no official Raiffeisen page is collected: MC-RATES-02 found its website answering with a block page, so the record is published only as unverified ranking data and never compared)",
+   "signature": "RATES-019: 100 - 150 000 zł · Dla nowych klientów Konto osobiste Aktualna promocja trwa od 12.10.2026 r.",
+   "severity": "HIGH",
+   "evidenceClassification": "Rev2 VERIFIED against official sources retrieved 2026-12-02 (fixture snapshot); MC-RATES-01: re-targeted to the schema-2 dataset written from the live sources on 2026-12-03 (fixture live-dataset-2026-12-03.json)",
+   "responsibleMilestone": "MC-RATES-02",
+   "status": "confirmed-defect",
+   "failureKind": "assertion"
+  },
+  {
+   "findingId": "RATES-019",
+   "testId": "TC-RAT-024",
+   "runner": "node",
+   "expectedFailureReason": "Inbank per-deposit maximum differs from the official one (MC-RATES-01 corrected the per-customer-total capture, RATES-008; the ranking itself states 50 000 zł; the record is unverified ranking data and never compared. MC-RATES-02 collects the official Inbank page: its records carry 100 000 zł (TC-RAT-108), but the ranking record names another product and is still published beside them, so the test on the MC-RATES-01 dataset stays failing)",
+   "signature": "RATES-019/008: MaxAmount 50000",
+   "severity": "HIGH",
+   "evidenceClassification": "Rev2 VERIFIED against official sources retrieved 2026-12-02 (fixture snapshot); MC-RATES-01: re-targeted to the schema-2 dataset written from the live sources on 2026-12-03 (fixture live-dataset-2026-12-03.json)",
+   "responsibleMilestone": "MC-RATES-02",
+   "status": "confirmed-defect",
+   "failureKind": "assertion"
+  },
+  {
+   "findingId": "RATES-020",
+   "testId": "TC-RAT-025",
+   "runner": "node",
+   "expectedFailureReason": "Banks with officially higher savings rates are absent from the dataset (MC-RATES-02 added official Pekao, Millennium, Alior, VeloBank and PKO savings; Nest Bank and mBank publish no rates in the HTML of their pages and are not collected)",
+   "signature": "RATES-020 missing: Nest, mBank",
+   "severity": "HIGH",
+   "evidenceClassification": "Rev2 VERIFIED against official sources retrieved 2026-12-02 (fixture snapshot); MC-RATES-01: re-targeted to the schema-2 dataset written from the live sources on 2026-12-03 (fixture live-dataset-2026-12-03.json); Credit Agricole/BOS unconfirmed and excluded; MC-RATES-02: re-targeted (assertion unchanged) to the dataset of 2026-12-03 15:27 UTC (fixture live-dataset-2026-12-03-rates02.json): missing before 'Nest, Pekao, Millennium, mBank, Alior', after 'Nest, mBank'",
+   "responsibleMilestone": "MC-RATES-02",
+   "status": "confirmed-defect",
+   "failureKind": "assertion"
+  }
+ ]
+}

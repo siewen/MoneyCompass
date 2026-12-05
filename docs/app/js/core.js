@@ -4,6 +4,8 @@ import { TABLE } from "./lang-table.js";
 import { EXTRA } from "./lang-extra.js";
 import { NEW } from "./lang-new.js";
 import { ADV } from "./lang-advisors.js";
+import { openDb, closeDb, run, getOne, getEntries } from "./db.js";
+import { TAX } from "./tax-rates.js";
 
 // ---------------------------------------------------------------- storage helpers
 
@@ -11,6 +13,10 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } },
   remove(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } },
+  /** Like get(), but tells "nothing stored" ({ ok: true, value: null }) from "the browser refused to answer" ({ ok: false }). */
+  read(key) { try { return { ok: true, value: localStorage.getItem(key) }; } catch (error) { return { ok: false, value: null, error }; } },
+  /** Every stored key, or null when the browser refuses to list them. */
+  keys() { try { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k !== null) out.push(k); } return out; } catch { return null; } },
 };
 export { store };
 
@@ -22,16 +28,25 @@ export const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
 // ---------------------------------------------------------------- dates (saved as "2026-10-31T00:00:00", local time, no zone)
 
 export function today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+/** A saved date ("2026-10-31T00:00:00", local calendar day, no zone) → Date. An EMPTY value means today (long-standing rule for
+ *  optional dates). MC-CALC-01: a value that is not a real calendar date ("31.12.2026", "2026-02-31", "2026-13-01") is NOT replaced
+ *  by today or rolled into the next month: it gives an invalid Date, which every comparison treats as "no date". */
 export function parseDate(v) {
   if (!v) return today();
-  if (v instanceof Date) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : today();
+  if (v instanceof Date) return isNaN(v) ? new Date(NaN) : new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(String(v).trim());
+  if (!m) return new Date(NaN);
+  const y = +m[1], mo = +m[2] - 1, day = +m[3], d = new Date(y, mo, day);
+  return d.getFullYear() === y && d.getMonth() === mo && d.getDate() === day ? d : new Date(NaN);
 }
+/** Is this a real calendar date (empty counts as no)? */
+export const validDate = v => !!v && !isNaN(parseDate(v));
 const pad = n => String(n).padStart(2, "0");
-export const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00:00`;
-export const inputDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const fmtDate = d => { d = parseDate(d); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const okDate = d => d instanceof Date && !isNaN(d);
+/** Invalid dates are never written back as "NaN-NaN-NaN": they give "". */
+export const isoDate = d => okDate(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00:00` : "";
+export const inputDate = d => okDate(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : "";
+export const fmtDate = d => { d = parseDate(d); return okDate(d) ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` : "–"; };
 export const monthStart = d => new Date(d.getFullYear(), d.getMonth(), 1);
 export function addMonths(d, n) {
   // The 31st becomes the last day of a shorter month
@@ -58,12 +73,116 @@ export function newData() {
            Transfers: [], Categories: [], Budgets: [], Recurring: [], Deleted: [], SavingsChecks: [], Investments: [], Settings: newSettings() };
 }
 /** Fills in anything missing (older profile files). */
+export const COLLECTIONS = ["Incomes", "Expenses", "Holdings", "Offers", "Loans", "Goals", "Received", "Transfers", "Categories", "Budgets", "Recurring", "Deleted", "SavingsChecks", "Investments"];
+// MC-DATA-01, DATA-015: JSON.parse makes "__proto__" an ordinary own key; Object.assign would then CHANGE THE PROTOTYPE of the result. Such keys are dropped.
+function dropProtoKeys(v) {
+  if (Array.isArray(v)) { for (const x of v) dropProtoKeys(x); return v; }
+  if (v && typeof v === "object") {
+    if (Object.prototype.hasOwnProperty.call(v, "__proto__")) delete v["__proto__"];
+    for (const k of Object.keys(v)) dropProtoKeys(v[k]);
+  }
+  return v;
+}
+// MC-DATA-01, DATA-010: amounts and rates that arrive as text ("1200.50", "1 200,50") become numbers; values that are not numbers at all become 0, so that
+// no total turns into NaN. Only these money and rate fields are touched (an Id that looks like a number stays text).
+const NUMERIC = new Set(["Amount", "Rate", "RatePercent", "Remaining", "MonthlyPayment", "MonthlyLimit", "Target", "TargetAmount", "Saved", "SavedAmount", "Balance",
+  "Price", "Quantity", "Units", "Fee", "StandardRate", "MaxAmount", "MinAmount", "Principal", "Interest", "Value", "Cost", "Original"]);
+// MC-TECH-01 (L-12) and Rev2: a stored amount that is NOT a number (unreadable text, true/false, a list or object, "Infinity") is UNKNOWN. It is
+// neither turned into 0 nor forgotten:
+//  * the ORIGINAL value is kept, unchanged, in the entry's "Unreadable" record ({ <field>: <original> }) and saved with the profile;
+//  * in memory the field holds NaN ("unknown"), so every total that depends on it is unknown as well and is shown as "–" (pln(), savingsRateText())
+//    instead of a complete-looking figure: an unreadable expense can never make "left over" larger, an unreadable income never gives a savings rate.
+//    Saved, the field is written as null (JSON has no NaN) next to its record; profiles of MC-TECH-01 Rev1 stored 0 there: both mean "still unknown";
+//  * it stays unknown until the user enters a number for it (a form shows "?" in the field and saves nothing until a number is typed, or
+//    "Correct amounts"). Only a saved number clears the record (profileJSON below drops it when the value is a number), so a correction to a genuine
+//    0 is possible and is told apart from an unreadable value; a save that fails leaves the stored original and its record as they were.
+// A genuine 0 has no record. An empty text ("") counts as an empty optional field (0), as before; a missing (undefined) or null field without a record
+// is left as it is (missing optional information).
+export const UNREADABLE = "Unreadable";
+// The money settings follow the same rule; other number settings (help button position, exports used) keep the MC-TECH-01 rule (0, record kept).
+const MONEY_SETTINGS = new Set(["MonthlyEssentials", "YearlyCosts", "EmergencyMonths", "BufferPercent", "UsdToPln", "EurToPln"]);
+const isMoney = k => NUMERIC.has(k) || MONEY_SETTINGS.has(k);
+const recordOf = e => e && e[UNREADABLE] && typeof e[UNREADABLE] === "object" && !Array.isArray(e[UNREADABLE]) ? e[UNREADABLE] : null;
+const finite = v => typeof v === "number" && Number.isFinite(v);
+/** The number a stored value stands for, or null when it is not a number at all. */
+function readNumberValue(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") { const t = v.trim().replace(/[\s ]/g, ""); if (t === "") return 0; const n = Number(t.replace(",", ".")); return Number.isFinite(n) ? n : null; }
+  return null;
+}
+function toNumber(v) { const n = readNumberValue(v); return n === null ? 0 : n; }
+/** A field recorded as unreadable earlier: a stored number other than 0 is the user's correction (record dropped); null (Rev2) or 0 (Rev1) or anything
+ *  unreadable means it is still unknown (NaN). True when it is still unknown. */
+function stillUnknown(e, k, bad) {
+  const n = e[k] === null || e[k] === undefined ? null : readNumberValue(e[k]);
+  if (n !== null && n !== 0) { e[k] = n; delete bad[k]; return false; }
+  e[k] = NaN; return true;
+}
+function numericFields(e) {
+  if (!e || typeof e !== "object") return;
+  let bad = recordOf(e);
+  if (e[UNREADABLE] !== undefined && !bad) delete e[UNREADABLE];                  // not a record of ours: dropped (it never carries amounts)
+  if (bad) for (const k of Object.keys(bad)) if (!NUMERIC.has(k)) delete bad[k]; else stillUnknown(e, k, bad);
+  for (const k of Object.keys(e)) {
+    if (!NUMERIC.has(k) || (bad && k in bad) || e[k] === null || e[k] === undefined || finite(e[k])) continue;
+    const n = readNumberValue(e[k]);
+    if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = NaN; } else e[k] = n;
+  }
+  if (bad && Object.keys(bad).length) e[UNREADABLE] = bad; else delete e[UNREADABLE];
+}
+/** JSON.stringify replacer: a record of a money field that holds a number again (corrected, also to 0) is not written; the rest is written as it is. */
+function settled(key, value) {
+  if (key !== UNREADABLE || !recordOf({ [UNREADABLE]: value }) || !this || typeof this !== "object") return value;
+  const keep = {};
+  for (const [f, o] of Object.entries(value)) if (!(isMoney(f) && finite(this[f]))) keep[f] = o;
+  return Object.keys(keep).length ? keep : undefined;
+}
+/** The text of a profile as it is stored and written to files: an unknown amount as null next to its record, a corrected one without it. */
+export const profileJSON = (d, space) => JSON.stringify(d, settled, space);
+/** Every stored amount of a profile that is still unknown (could not be read, not corrected yet): [{ where: "Expenses" | "Settings", id, field, original,
+ *  entry }] (entry: the object holding the field). The other number settings are listed while their record exists (MC-TECH-01 rule). */
+export function unreadableFields(d) {
+  const out = [];
+  for (const k of COLLECTIONS) for (const e of Array.isArray(d?.[k]) ? d[k] : []) for (const [field, original] of Object.entries(recordOf(e) || {})) if (!finite(e[field])) out.push({ where: k, id: e.Id ?? "", field, original, entry: e });
+  const s = d?.Settings;
+  for (const [field, original] of Object.entries(recordOf(s) || {})) if (!MONEY_SETTINGS.has(field) || !finite(s[field])) out.push({ where: "Settings", id: "", field, original, entry: s });
+  return out;
+}
+export const isMoneyField = isMoney;
+/** True when every stored amount of the profile is known (totals are complete). */
+export const amountsKnown = (d = State.data) => !unreadableFields(d).some(f => isMoney(f.field));
+/**
+ * MC-TECH-01 Rev2 (L-12): the user's explicit corrections of unknown amounts, [{ entry, field, value }] (entry/field from unreadableFields of the open
+ * profile; value a finite number, 0 included). Applied together and saved; true only once the save COMMITTED (then the stored record is gone). When the
+ * save does not commit, the fields are unknown again in this window, so what is shown matches what is stored: the original value and its record.
+ */
+export async function correctAmounts(changes) {
+  const open = unreadableFields(State.data);
+  const ok = Array.isArray(changes) && changes.length > 0 && changes.every(c => finite(c?.value) && Math.abs(c.value) <= NUM_LIMIT && open.some(f => f.entry === c.entry && f.field === c.field && isMoney(f.field)));
+  if (!ok || !writable()) return false;
+  for (const c of changes) c.entry[c.field] = c.value;
+  if (await save()) return true;
+  for (const c of changes) if (c.entry[c.field] === c.value) c.entry[c.field] = NaN;   // not stored: still unknown (unless changed again meanwhile)
+  return false;
+}
 export function normalise(d) {
   const base = newData();
-  const out = Object.assign(base, d || {});
-  for (const k of ["Incomes", "Expenses", "Holdings", "Offers", "Loans", "Goals", "Received", "Transfers", "Categories", "Budgets", "Recurring", "Deleted", "SavingsChecks", "Investments"])
+  const out = Object.assign(base, dropProtoKeys(d) || {});
+  for (const k of COLLECTIONS)
     if (!Array.isArray(out[k])) out[k] = [];
+    else for (const e of out[k]) numericFields(e);
   out.Settings = Object.assign(newSettings(), out.Settings || {});
+  const defaults = newSettings(), sb = out.Settings[UNREADABLE] && typeof out.Settings[UNREADABLE] === "object" && !Array.isArray(out.Settings[UNREADABLE]) ? out.Settings[UNREADABLE] : {};
+  for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number") {
+    if (MONEY_SETTINGS.has(k) && k in sb) { stillUnknown(out.Settings, k, sb); continue; }   // Rev2: still unknown, or corrected since
+    const v = out.Settings[k];
+    if (finite(v)) continue;
+    if (v === null || v === undefined) { out.Settings[k] = defaults[k]; continue; }             // missing: the default, not "unreadable"
+    const n = readNumberValue(v);
+    if (n === null) { if (!(k in sb)) sb[k] = v; out.Settings[k] = MONEY_SETTINGS.has(k) ? NaN : 0; } else out.Settings[k] = n;   // L-12: kept and reported, as for entries
+  }
+  for (const k of Object.keys(sb)) if (!(typeof defaults[k] === "number" && (MONEY_SETTINGS.has(k) || out.Settings[k] === 0))) delete sb[k];
+  if (Object.keys(sb).length) out.Settings[UNREADABLE] = sb; else delete out.Settings[UNREADABLE];
   if (!Array.isArray(out.Settings.Modules)) out.Settings.Modules = [];
   // Savings goals are now part of the Budget plan: whoever used goals gets the Budget plan ("goals" is kept so that older profile files stay compatible)
   if (out.Settings.Modules.includes("goals") && !out.Settings.Modules.includes("budget")) out.Settings.Modules.push("budget");
@@ -73,38 +192,453 @@ export function normalise(d) {
 }
 export const looksLikeProfile = d => d && typeof d === "object" && d.Settings && typeof d.Settings === "object"
   && ["Incomes", "Expenses", "Holdings"].some(k => Array.isArray(d[k]));
-
-// ---------------------------------------------------------------- profiles in this browser
-
-const INDEX = "mc-index";
-function readIndex() {
-  try { const i = JSON.parse(store.get(INDEX)); if (i && Array.isArray(i.ids)) return i; } catch { /* new */ }
-  return { current: "", ids: [] };
-}
-function writeIndex(i) { store.set(INDEX, JSON.stringify(i)); }
-
-export const State = { data: newData(), id: "", listeners: [] };
-
-export function loadCurrent() {
-  const idx = readIndex();
-  if (!idx.current || !idx.ids.includes(idx.current)) {
-    const id = uuid();
-    idx.ids.push(id); idx.current = id; writeIndex(idx);
-    State.id = id; State.data = newData(); save(); markFileBase(); return;
+const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+/**
+ * Why profile data must not replace anything: "" (fine), "not-a-profile", "bad-collection:<name>", "bad-entry:<name>", "bad-settings:<name>" or "bad-history".
+ * This is the ONE definition used by every path that could overwrite data (loading, saving, index reconstruction, recovery copies, restoring, replaceData).
+ * Something that is PRESENT but malformed is refused, because normalise() would silently replace it by an empty value and the next save would erase it.
+ * Something that is ABSENT is fine (older profile files do not have every collection or setting).
+ */
+export function profileProblem(d) {
+  if (!looksLikeProfile(d)) return "not-a-profile";
+  if (Array.isArray(d.Settings)) return "bad-settings:Settings";
+  for (const k of COLLECTIONS) if (k in d) {
+    if (!Array.isArray(d[k])) return "bad-collection:" + k;
+    if (!d[k].every(isObj)) return "bad-entry:" + k;
   }
-  State.id = idx.current;
-  try { State.data = normalise(JSON.parse(store.get("mc-p:" + idx.current))); }
-  catch { State.data = newData(); }
-  markFileBase();
+  const s = d.Settings;
+  for (const k of ["Modules", "HintsHidden"]) if (s[k] != null && !Array.isArray(s[k])) return "bad-settings:" + k;
+  if (s.CardOrder != null && !isObj(s.CardOrder)) return "bad-settings:CardOrder";
+  if (Array.isArray(d.Holdings) && d.Holdings.some(h => h.History != null && !Array.isArray(h.History))) return "bad-history";
+  return "";
 }
-let saveFailed = false;
-export function save() {
-  noteHoldingAmounts();
-  const ok = store.set("mc-p:" + State.id, JSON.stringify(State.data));
-  saveFailed = !ok;
-  try { window.dispatchEvent(new Event("mc-saved")); } catch { /* not in a browser */ }
+
+// ---------------------------------------------------------------- profiles in this browser (MC-DATA-01)
+
+// Storage model (MC-DATA-01; see the audit document 01_STORAGE_MIGRATION_AND_RECOVERY.md):
+//  * IndexedDB (db.js) is the ONE authoritative store of financial data: one record per profile { id, rev, text, savedAt }. "text" is the profile JSON exactly
+//    as written, so a migrated profile is byte-identical to what localStorage held, and a stored text can be compared with what a window last saw.
+//  * Every write is one transaction that first checks the revision this window's data is based on. If another window saved meanwhile, the save is a
+//    conflict (MC-DATA-01 Rev2: changes are never combined automatically, because one change can alter the meaning of another, e.g. a currency
+//    conversion and an expense typed in the old currency): nothing is overwritten, this window's version is kept as a recovery copy in the same
+//    transaction, and the user decides. Success is reported only after the transaction has completed.
+//  * localStorage keeps only non-financial preferences, the picture, and the LEGACY records ("mc-p:*", "mc-index", "mc-recovery:*") which the migration
+//    copies once, verifies, and then never writes again: they stay as an identified recovery source (no automatic deletion in MC-DATA-01).
+//  * Nothing that cannot be read is ever replaced by an empty profile; a store that cannot be opened stops all financial writes (State.storage).
+const LEGACY_INDEX = "mc-index", LEGACY_RECOVERY = "mc-recovery:", SCHEMA_VERSION = 2;
+export const KEEP_ROUTINE_COPIES = 5;   // per profile: older routine copies of REPLACED or abandoned data are removed; damaged, conflicting and deleted data never automatically
+
+export const State = { data: newData(), id: "", listeners: [], recovery: null, conflict: null, notices: [], list: [], copyCount: 0, storage: { state: "starting", reason: "" } };
+
+// The open profile in this window
+let rev = 0;              // the revision this window's data is based on (0: no record yet)
+let baseText = null;      // the stored text of that revision (what this window's changes are based on)
+let dirty = false;        // changes in memory that are not committed yet
+let screenBase = "";     // the data on screen when it was last loaded or committed (JSON): a change made in memory without save() still counts as unsaved
+let saving = 0;           // commits in progress
+let queue = Promise.resolve(true);
+let saveFailed = false, retryTimer = null;
+let channel = null;
+const TAB = uuid();
+
+const say = (type, detail) => { try { window.dispatchEvent(detail === undefined ? new Event(type) : new CustomEvent(type, { detail })); } catch { /* not in a browser */ } };
+export const storageReady = () => State.storage.state === "ready";
+const writable = () => storageReady() && !State.recovery && !State.conflict && !!State.id;
+/** Can the open profile be saved right now (storage ready, no recovery view, no unresolved conflict)? */
+export const canSave = () => writable();
+/** "saved" | "unsaved" | "saving" | "failed" | "conflict" | "recovery" | "unavailable" (no usable storage) | "starting". */
+export function saveStatus() {
+  if (State.storage.state === "starting" || State.storage.state === "migrating") return "starting";
+  if (!storageReady()) return "unavailable";
+  if (State.conflict) return "conflict";
+  if (State.recovery) return "recovery";
+  if (saveFailed) return "failed";
+  if (saving) return "saving";
+  return dirty ? "unsaved" : "saved";
 }
+const status = () => say("mc-save-state", saveStatus());
+const snapshot = () => { screenBase = State.id ? profileJSON(State.data) : ""; };
+export const hasUnsavedChanges = () => dirty || saving > 0 || (!!State.id && storageReady() && profileJSON(State.data) !== screenBase);
 export const lastSaveFailed = () => saveFailed;
+
+const record = (id, r, text) => ({ id, rev: r, text, savedAt: new Date().toISOString() });
+/** A recovery record. status: "routine" (an older version that was replaced on purpose: the oldest are removed beyond KEEP_ROUTINE_COPIES per profile),
+ *  "kept" (a deleted profile: never removed automatically), "unresolved" (damaged, conflicting or unsaved data: never removed automatically). */
+function copyRecord(profileId, reason, text, status) {
+  const c = classify(text);
+  return { rid: uuid(), profileId, at: Date.now(), reason, status, valid: c.kind === "ok", name: c.kind === "ok" ? (c.data.Settings.ProfileName || "") : "", text };
+}
+/** What a stored text is: kind "ok" (with data), "missing", "unreadable" (not JSON) or "invalid" (JSON but not a profile: the strict check). */
+function classify(text) {
+  if (text === null || text === undefined) return { kind: "missing" };
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return { kind: "unreadable", raw: text }; }
+  if (profileProblem(parsed)) return { kind: "invalid", raw: text };     // nothing malformed is "repaired" by normalise()
+  try { return { kind: "ok", data: normalise(parsed), raw: text }; } catch { return { kind: "invalid", raw: text }; }
+}
+/** What is stored for a profile: { kind: "ok" | "missing" | "unreadable" | "invalid" | "storage", data?, raw?, rev? }. */
+export async function readStoredProfile(id) {
+  const r = await getOne("profiles", id);
+  if (!r.ok) return { kind: "storage", reason: r.reason };
+  if (!r.value) return { kind: "missing", rev: 0 };
+  return { ...classify(r.value.text), rev: r.value.rev | 0 };
+}
+
+function enterRecovery(id, kind, raw, r = rev) {
+  State.recovery = { id, kind, raw: raw ?? null, rev: r };
+  status(); say("mc-recovery");
+}
+
+// ---------- start-up ----------
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16) + ":" + s.length; };
+const isProfileKey = k => k.startsWith("mc-p:") && k.length > 5;
+
+/** Everything the older versions kept in localStorage, read without changing anything; null when the browser refuses to answer. */
+function legacySnapshot() {
+  const keys = store.keys(); if (keys === null) return null;
+  const ir = store.read(LEGACY_INDEX); if (!ir.ok) return null;
+  let idx = { current: "", ids: [] }, idxState = ir.value === null ? "missing" : "damaged";
+  if (ir.value !== null) try { const i = JSON.parse(ir.value); if (i && Array.isArray(i.ids)) { idx = { current: typeof i.current === "string" ? i.current : "", ids: [...new Set(i.ids.filter(x => typeof x === "string" && x))] }; idxState = "ok"; } } catch { /* damaged */ }
+  const profiles = new Map(), copies = [];
+  for (const k of keys) {
+    if (!isProfileKey(k) && !k.startsWith(LEGACY_RECOVERY)) continue;
+    const r = store.read(k); if (!r.ok) return null;
+    if (r.value === null) continue;
+    if (isProfileKey(k)) profiles.set(k.slice(5), r.value); else copies.push({ key: k, text: r.value });
+  }
+  return { idx, idxState, idxRaw: ir.value, profiles, copies };
+}
+/** Which legacy records become which profile records. Ids are kept; nothing is dropped except list entries that point to no record. */
+function planMigration(snap) {
+  const records = [], notices = [], fingerprints = {};
+  const listed = snap.idx.ids.filter(id => snap.profiles.has(id));
+  const unlisted = [...snap.profiles.keys()].filter(id => !listed.includes(id));
+  const nameOf = id => { const c = classify(snap.profiles.get(id)); return c.kind === "ok" ? (c.data.Settings.ProfileName || "") : ""; };
+  unlisted.sort((a, b) => nameOf(a).localeCompare(nameOf(b)) || a.localeCompare(b));
+  const broken = [];
+  for (const id of [...listed, ...unlisted]) {
+    const text = snap.profiles.get(id), kind = classify(text).kind;
+    records.push({ id, text, kind }); fingerprints[id] = fnv(text);
+    if (kind !== "ok") broken.push(id);
+  }
+  const dropped = snap.idx.ids.filter(id => !snap.profiles.has(id));
+  const copies = snap.copies.map(c => {
+    const [id, at, kind] = c.key.slice(LEGACY_RECOVERY.length).split(":");
+    const r = copyRecord(id, kind || "legacy", c.text, kind === "replaced" ? "routine" : "unresolved");
+    return { ...r, rid: "legacy:" + c.key, at: +at || 0, legacyKey: c.key };
+  });
+  if (snap.idxState === "damaged") copies.push({ ...copyRecord("index", "damaged-index", snap.idxRaw, "unresolved"), rid: "legacy:index-text", valid: false });
+  let current = snap.idx.current && snap.profiles.has(snap.idx.current) ? snap.idx.current : "";
+  if (!current) current = (records.find(r => r.kind === "ok") || records[0])?.id || "";
+  if (snap.idxState !== "ok" && records.length) notices.push({ code: "index-rebuilt", recovered: records.length, state: snap.idxState });
+  else if (unlisted.length && snap.idxState === "ok") notices.push({ code: "index-rebuilt", recovered: unlisted.length, state: "ok" });
+  if (dropped.length) notices.push({ code: "index-stale", ids: dropped });
+  if (broken.length) notices.push({ code: "unreadable-profiles", ids: broken });
+  fingerprints["\u0000index"] = snap.idxRaw === null ? "" : fnv(snap.idxRaw);
+  return { records, copies, current, notices, fingerprints };
+}
+/**
+ * Copy the legacy records into IndexedDB. Restartable and idempotent: (1) one transaction clears what an interrupted attempt left and writes every record
+ * exactly as it was stored (text unchanged), with the state "written"; (2) a SEPARATE transaction reads everything back, compares it with the legacy
+ * records, and only then marks the migration "complete" (in the same transaction as that check). Until (2) commits, localStorage stays the source;
+ * after it, IndexedDB is. The legacy records are never changed or deleted.
+ */
+async function migrate() {
+  const s0 = await getOne("meta", "schema");
+  if (!s0.ok) return { ok: false, reason: s0.reason || "error" };
+  if (s0.value?.migration?.state === "complete") return { ok: true, already: true };       // another window finished meanwhile
+  const snap = legacySnapshot();
+  if (!snap) return { ok: false, reason: "legacy-unreadable" };                             // cannot tell what is stored: decide nothing
+  const plan = planMigration(snap), token = uuid(), startedAt = new Date().toISOString();
+  const w = await run(["profiles", "meta", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"), M = t.objectStore("meta"), R = t.objectStore("recovery"); let out = "";
+    const g = M.get("schema");
+    g.onsuccess = () => {
+      if (g.result?.migration?.state === "complete") { out = "already"; return; }
+      const old = R.getAllKeys();
+      old.onsuccess = () => {
+        for (const k of old.result) if (String(k).startsWith("legacy:")) R.delete(k);
+        P.clear();
+        for (const c of plan.copies) R.put(c, c.rid);
+        for (const r of plan.records) P.put({ ...record(r.id, 1, r.text), origin: "legacy" }, r.id);
+        M.put({ version: SCHEMA_VERSION, migration: { state: "written", token, startedAt, count: plan.records.length, fingerprints: plan.fingerprints } }, "schema");
+        out = "written";
+      };
+    };
+    return () => out;
+  });
+  if (!w.ok) return { ok: false, reason: w.reason || "error", step: "write" };
+  if (w.value === "already") return { ok: true, already: true };
+  if (w.value !== "written") return { ok: false, reason: "error", step: "write" };
+  const v = await run(["profiles", "meta"], "readwrite", t => {
+    const P = t.objectStore("profiles"), M = t.objectStore("meta"); let out = { ok: false, why: "" };
+    const all = P.getAll();
+    all.onsuccess = () => {
+      const g = M.get("schema");
+      g.onsuccess = () => {
+        const s = g.result;
+        if (s?.migration?.state === "complete") { out = { ok: true, already: true }; return; }
+        const got = new Map((all.result || []).map(x => [x.id, x]));
+        if (got.size !== plan.records.length) { out = { ok: false, why: `count ${got.size} != ${plan.records.length}` }; return; }
+        for (const r of plan.records) {
+          const x = got.get(r.id);
+          if (!x || x.text !== r.text || x.rev !== 1) { out = { ok: false, why: "record " + r.id }; return; }
+        }
+        if (!s || s.migration?.state !== "written") { out = { ok: false, why: "state" }; return; }
+        M.put({ ...s, migration: { ...s.migration, state: "complete", completedAt: new Date().toISOString(), verified: plan.records.length } }, "schema");
+        if (plan.current) M.put({ id: plan.current }, "active");
+        out = { ok: true };
+      };
+    };
+    return () => out;
+  });
+  if (!v.ok) return { ok: false, reason: v.reason || "error", step: "verify" };
+  if (!v.value?.ok) return { ok: false, reason: "verification-failed", detail: v.value?.why, step: "verify" };
+  return { ok: true, already: !!v.value.already, count: plan.records.length, notices: v.value.already ? [] : plan.notices };
+}
+/** After the migration an OLDER MoneyCompass (an old cached copy in another window) may still write the legacy records. Such a change is never lost and
+ *  never applied silently: it is kept as an unresolved recovery copy (once per change) and reported. */
+async function checkLegacy(schema) {
+  const fp = schema.migration?.fingerprints || {}, snap = legacySnapshot(); if (!snap) return;
+  const changed = [];
+  for (const [id, text] of snap.profiles) if (fp[id] !== fnv(text)) changed.push({ id, text, f: fnv(text) });
+  if (!changed.length) return;
+  const r = await run(["recovery"], "readwrite", t => {
+    const R = t.objectStore("recovery"); let added = 0;
+    for (const c of changed) {
+      const rid = "legacy-changed:" + c.id + ":" + c.f, g = R.get(rid);
+      g.onsuccess = () => { if (!g.result) { R.put({ ...copyRecord(c.id, "legacy-changed", c.text, "unresolved"), rid }, rid); added++; } };
+    }
+    return () => added;
+  });
+  if (r.ok && r.value) State.notices.push({ code: "legacy-changed", ids: changed.map(c => c.id) });
+}
+const withLock = (name, fn) => { try { if (globalThis.navigator?.locks?.request) return navigator.locks.request(name, fn); } catch { /* no Web Locks */ } return fn(); };
+
+async function refreshList() {
+  const r = await run(["profiles", "recovery"], "readonly", t => {
+    const P = t.objectStore("profiles"), k = P.getAllKeys(), v = P.getAll(), n = t.objectStore("recovery").count();
+    return () => ({ entries: (k.result || []).map((key, i) => [key, v.result[i]]), copies: n.result | 0 });
+  });
+  if (!r.ok) return false;
+  State.copyCount = r.value.copies;
+  State.list = r.value.entries.map(([id, x]) => { const c = classify(x.text); return { id, name: c.kind === "ok" ? (c.data.Settings.ProfileName || "") : "", broken: c.kind === "ok" ? "" : c.kind, rev: x.rev | 0 }; });
+  return true;
+}
+function failStorage(reason, detail = "") {
+  State.storage = { state: reason === "blocked" ? "blocked" : "failed", reason, detail };
+  State.id = ""; State.data = newData(); rev = 0; baseText = null; dirty = false;
+  markFileBase(); status(); say("mc-storage", State.storage);
+}
+/**
+ * Open the store, migrate the legacy records if that has not been completed, and open the active profile. Every page load (and a test that simulates
+ * one) starts here. Never shows an empty profile as if it were the user's data when the store cannot be used: State.storage says what is wrong.
+ */
+export async function startStorage() {
+  closeDb(); try { channel?.close(); } catch { /* closed */ } channel = null;
+  queue = Promise.resolve(true); dirty = false; saving = 0; saveFailed = false; rev = 0; baseText = null; clearTimeout(retryTimer);
+  State.recovery = null; State.conflict = null; State.notices = []; State.list = []; State.id = ""; State.data = newData();
+  State.storage = { state: "starting", reason: "" };
+  const o = await openDb();
+  if (!o.ok) return failStorage(o.reason);
+  const s = await getOne("meta", "schema");
+  if (!s.ok) return failStorage(s.reason || "error");
+  if (s.value && s.value.version > SCHEMA_VERSION) return failStorage("newer");
+  if (s.value?.migration?.state !== "complete") {
+    State.storage = { state: "migrating", reason: "" }; say("mc-storage", State.storage);
+    const m = await withLock("mc-migrate", migrate);
+    if (!m.ok) return failStorage("migration", m.reason + (m.detail ? ": " + m.detail : ""));
+    if (!m.already) { State.notices.push(...m.notices); if (m.count) State.notices.push({ code: "migrated", count: m.count }); }
+  } else await checkLegacy(s.value);
+  if (!(await refreshList())) return failStorage("error");
+  const a = await getOne("meta", "active");
+  let id = a.ok ? a.value?.id : "";
+  if (!State.list.some(p => p.id === id)) id = (State.list.find(p => !p.broken) || State.list[0])?.id || "";
+  if (!id) {                                                         // nothing stored at all: the first, empty profile
+    id = uuid();
+    const d = newData(), text = JSON.stringify(d);
+    const c = await run(["profiles", "meta"], "readwrite", t => {     // only when the store is still empty: windows starting together create ONE profile
+      const P = t.objectStore("profiles"), k = P.getAllKeys(); let out = id;
+      k.onsuccess = () => { if (k.result.length) { out = k.result[0]; return; } P.add(record(id, 1, text), id); t.objectStore("meta").put({ id }, "active"); };
+      return () => out;
+    });
+    if (!c.ok) return failStorage(c.reason || "error");
+    id = c.value; await refreshList();
+  }
+  State.storage = { state: "ready", reason: "" };
+  listen();
+  await openProfile(id);
+  say("mc-storage", State.storage);
+}
+/** The profile to open is gone (deleted in another window): open another one, or a new empty one when none is left (MC-DATA-01).
+ *  An empty profile is never shown under the id of a deleted one: its first save would re-create the deleted profile. */
+async function openAnother(gone, announce = true) {
+  await refreshList();
+  let next = (State.list.find(p => p.id !== gone && !p.broken) || State.list.find(p => p.id !== gone))?.id;
+  if (!next) {
+    next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
+    const n = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, profileJSON(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+    if (!n.ok) { failStorage(n.reason || "error"); return false; }
+    await refreshList();
+  } else await setActive(next);
+  if (announce) say("mc-profile-gone", { id: gone });
+  return openProfile(next, true);
+}
+let loads = 0;            // O-13: every openProfile() call is numbered, so a reload whose read was overtaken by a later load can tell
+async function openProfile(id, fallback = false, stillValid = null) {
+  // read FIRST: until the record is here, State.id and State.data still belong together (the previous profile), so nothing can be saved under the wrong id
+  const seq = ++loads;
+  const rec = await readStoredProfile(id);
+  if (stillValid && !stillValid(seq)) return null;  // O-13: this window changed while the record was read: applying it would discard that change
+  if (rec.kind === "missing" && !fallback) return openAnother(id);
+  State.recovery = null; State.conflict = null; dirty = false; saveFailed = false; State.id = id;
+  if (rec.kind === "ok") {
+    State.data = rec.data; rev = rec.rev; baseText = rec.raw;
+    const bad = unreadableFields(rec.data); State.notices = State.notices.filter(n => n.code !== "unreadable-numbers");
+    if (bad.length) State.notices.push({ code: "unreadable-numbers", fields: bad.map(b => ({ where: b.where, id: b.id, field: b.field })) });   // L-12 (never the values themselves)
+  }
+  else if (rec.kind === "storage" || rec.kind === "missing") { State.data = newData(); rev = 0; baseText = null; enterRecovery(id, "storage", null, 0); }
+  else { State.data = newData(); rev = rec.rev; baseText = rec.raw; enterRecovery(id, rec.kind, rec.raw, rec.rev); }   // the stored text stays exactly as it is
+  markFileBase(); snapshot(); status();
+  return true;
+}
+/** Read the open profile again from storage (after another window changed it). Only when nothing unsaved would be lost. */
+export async function reloadCurrent() {
+  if (!storageReady() || hasUnsavedChanges()) return false;
+  // O-13: the read is asynchronous. Its result is applied only if, when it arrives, this window is exactly as it was when the reload started: the same
+  // profile, revision, data and recovery view, nothing unsaved or being saved, no conflict, and no later load started. Otherwise nothing is applied:
+  // what is on screen stays, and its next save goes through the revision check (a conflict with a recovery copy, never a merge).
+  const id = State.id, r0 = rev, b0 = baseText, rc0 = State.recovery, mem = profileJSON(State.data);
+  const still = seq => seq === loads && storageReady() && State.id === id && rev === r0 && baseText === b0 && State.recovery === rc0
+    && !State.conflict && !hasUnsavedChanges() && profileJSON(State.data) === mem;
+  if ((await openProfile(id, false, still)) === null) return false;
+  await refreshList(); return true;
+}
+const setActive = id => run(["meta"], "readwrite", t => { t.objectStore("meta").put({ id }, "active"); });
+
+// ---------- other windows ----------
+function listen() {
+  try { channel = new BroadcastChannel("mc-data"); channel.onmessage = e => onRemote(e.data); } catch { channel = null; }   // optional: without it, conflicts are still caught by the revision check
+}
+const broadcast = m => { try { channel?.postMessage({ ...m, tab: TAB }); } catch { /* closed */ } };
+async function onRemote(m) {
+  if (!m || m.tab === TAB || !storageReady()) return;
+  if (m.type === "profiles") { await refreshList(); say("mc-profiles-changed"); return; }
+  if (m.type === "commit" && m.id === State.id && m.rev > rev) say("mc-remote-change", { id: m.id, rev: m.rev });   // main.js reloads when no dialog is open; otherwise the next save is a conflict
+}
+
+// ---------- saving ----------
+/**
+ * Commit what is in memory for the open profile. Returns a promise of true once the transaction has COMPLETED, false otherwise (refused, conflict,
+ * failure). Callers may ignore it: the state is announced ("mc-save-state", "mc-saved" only after success, "mc-save-failed", "mc-conflict").
+ */
+function persist(announce) {
+  if (!writable()) {
+    if (State.storage.state !== "starting" && State.storage.state !== "migrating" && !State.recovery && !State.conflict) say("mc-save-refused");
+    return Promise.resolve(false);
+  }
+  dirty = true; status();
+  const id = State.id, next = () => commit(id, announce);
+  return (queue = queue.then(next, next));
+}
+export const save = () => persist(true);
+/** Like save(), without announcing it to the rest of the app (the backup uses it after stamping the time of the last backup). */
+export const saveQuiet = () => persist(false);
+/** Wait until everything saved so far is committed: true when nothing is left unsaved. */
+export async function flush() { let q; do { q = queue; await q; } while (q !== queue); return !dirty && !saving && !saveFailed; }
+
+async function commit(id, announce) {
+  if (!dirty) return !saveFailed;                                    // an earlier commit already took these changes
+  if (State.id !== id || !writable()) return false;
+  noteHoldingAmounts();
+  const text = profileJSON(State.data), base = baseText, baseRev = rev;
+  dirty = false; saving++; status();
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = null;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result, curRev = cur ? cur.rev | 0 : 0;
+      if (cur && cur.text === text) { out = { ok: true, rev: curRev, text, same: true }; return; }   // what is stored is exactly this window's data: nothing to write
+      if (curRev === baseRev && (cur ? cur.text === base : base === null)) { P.put(record(id, baseRev + 1, text), id); out = { ok: true, rev: baseRev + 1, text }; return; }
+      // another window saved (or deleted) this profile since this window last loaded or saved it: never overwrite that, and never combine the two
+      let theirs = null; try { theirs = cur ? JSON.parse(cur.text) : null; } catch { /* damaged */ }
+      const valid = !!theirs && !profileProblem(theirs);
+      if (valid && base !== null && text === base) { out = { ok: true, rev: curRev, text: cur.text, adopted: true, sent: text }; return; }   // this window changed nothing: show the stored version
+      const conflicts = !cur ? ["deleted"] : !valid ? ["stored data is damaged"] : base === null ? ["created in another window"] : ["changed in another window"];
+      const copy = copyRecord(id, "conflict", text, "unresolved");   // this window's version is kept, in the same transaction
+      t.objectStore("recovery").put(copy, copy.rid);
+      out = { conflict: true, theirsRev: curRev, theirsText: cur ? cur.text : null, rid: copy.rid, conflicts, deleted: !cur, mine: text };
+    };
+    return () => out;
+  });
+  saving--;
+  const v = r.ok ? r.value : null;
+  if (v?.ok) {
+    if (State.id === id) {
+      const now = v.adopted ? profileJSON(State.data) : null;
+      if (v.adopted && now !== v.sent) {                             // the stored version changed AND something was typed here meanwhile: a conflict, never combined
+        const k = copyRecord(id, "conflict", now, "unresolved");      // what was typed meanwhile is kept before the user decides
+        const kept = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); });
+        if (kept.ok) State.copyCount++;                               // (not kept: mine stays null, so leaving or "use the stored version" tries again first)
+        State.conflict = { theirsRev: v.rev, theirsText: v.text, rid: kept.ok ? k.rid : null, conflicts: ["changed in another window"], mine: kept.ok ? now : null }; dirty = true;
+        status(); say("mc-conflict", State.conflict); return false;
+      } else {
+        rev = v.rev; baseText = v.text; saveFailed = false; clearTimeout(retryTimer); screenBase = v.sent || v.text;
+        if (v.adopted) { State.data = normalise(JSON.parse(v.text)); snapshot(); say("mc-reloaded", { id }); }   // nothing of this window's was lost
+      }
+    }
+    broadcast({ type: "commit", id, rev: v.rev });
+    if (announce) say("mc-saved");
+    status();
+    if (State.conflict) say("mc-conflict", State.conflict);
+    else if (dirty && State.id === id) persist(announce);
+    return true;
+  }
+  if (v?.conflict) {
+    State.copyCount++;
+    if (State.id === id) { State.conflict = { theirsRev: v.theirsRev, theirsText: v.theirsText, rid: v.rid, conflicts: v.conflicts, deleted: v.deleted, mine: v.mine }; dirty = true; }
+    status(); say("mc-conflict", State.conflict); return false;
+  }
+  // the transaction did not complete (quota, abort, connection closed): nothing was written; the changes stay in memory and are tried again
+  if (State.id === id) dirty = true;
+  saveFailed = true; status(); say("mc-save-failed", { reason: r.reason || "error" });
+  if (r.reason === "newer") State.storage = { state: "failed", reason: "newer", detail: "" };
+  else { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (dirty && writable()) persist(false); }, 5000); }
+  return false;
+}
+/**
+ * After a conflict: "theirs" = continue with what is stored (this window's version stays as a recovery copy), "mine" = store this window's version
+ * (what is stored is kept as a recovery copy first; refused when it changed again in the meantime). True when done.
+ */
+export async function resolveConflict(choice) {
+  const c = State.conflict; if (!c || !storageReady()) return false;
+  const id = State.id;
+  if (choice === "theirs") {
+    if (!(await keepChangedScreen())) return false;                  // changes made after the conflict copy are kept too, or nothing happens
+    await refreshList();
+    if (c.deleted && !profileExists(id)) return (await openAnother(id, false)) !== false;   // the other window deleted it: continue with another profile
+    await openProfile(id); return true;
+  }
+  const text = profileJSON(State.data);
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"), R = t.objectStore("recovery"); let out = false;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result;
+      if ((cur ? cur.rev | 0 : 0) !== c.theirsRev || (cur ? cur.text : null) !== c.theirsText) { out = "changed"; return; }
+      if (cur) { const k = copyRecord(id, "conflict-replaced", cur.text, "unresolved"); R.put(k, k.rid); }
+      P.put(record(id, c.theirsRev + 1, text), id); out = true;
+    };
+    return () => out;
+  });
+  if (!r.ok || r.value !== true) {
+    if (r.ok && r.value === "changed") { const now = await getOne("profiles", id); if (now.ok) State.conflict = { ...c, theirsRev: now.value ? now.value.rev | 0 : 0, theirsText: now.value ? now.value.text : null }; }
+    say("mc-conflict", State.conflict); return false;
+  }
+  State.conflict = null; rev = c.theirsRev + 1; baseText = text; dirty = false; saveFailed = false; screenBase = text;
+  await refreshList(); broadcast({ type: "commit", id, rev }); say("mc-saved"); status(); return true;
+}
+
 // Each savings entry keeps the amounts it had over time (one per day, the last one counts) for the Savings chart
 function noteHoldingAmounts() {
   const d = State.data; if (!d || !Array.isArray(d.Holdings)) return;
@@ -112,6 +646,7 @@ function noteHoldingAmounts() {
   for (const h of d.Holdings) {
     const hs = Array.isArray(h.History) ? h.History : (h.History = []);
     const last = hs[hs.length - 1];
+    if (!Number.isFinite(h.Amount)) continue;                         // MC-TECH-01 Rev2 (L-12): an unknown amount is not part of the history
     if (last && last.Amount === h.Amount) continue;
     if (last && last.Date === day) last.Amount = h.Amount; else hs.push({ Date: day, Amount: h.Amount });
     if (hs.length > 400) hs.splice(0, hs.length - 400);
@@ -120,37 +655,189 @@ function noteHoldingAmounts() {
 
 // Changes since the profile was opened or last saved as a file (layout and settings don't count):
 // used to ask before the window is closed with the X
-const fingerprint = () => { const { Settings, ...rest } = State.data; return State.id + JSON.stringify(rest); };
+const fingerprint = () => { const { Settings, ...rest } = State.data; return State.id + profileJSON(rest); };
 let fileBase = "";
 export const markFileBase = () => { fileBase = fingerprint(); };
 export const changedSinceFile = () => fileBase !== "" && fileBase !== fingerprint();
 
+// ---------- the list of profiles ----------
+export const profileExists = id => !!id && State.list.some(p => p.id === id);
 export function profiles() {
-  const idx = readIndex();
-  return idx.ids.map(id => {
-    let s = {};
-    try { s = JSON.parse(store.get("mc-p:" + id))?.Settings || {}; } catch { /* empty */ }
-    return { id, name: id === State.id ? currentName() : (s.ProfileName || T("Demo User")), current: id === State.id };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  return State.list.map(p => ({ id: p.id, name: p.id === State.id ? currentName() : (p.name || (p.broken ? T("Profile that needs recovery") : T("My profile"))), current: p.id === State.id, broken: p.broken }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
-export function switchTo(id) { save(); const idx = readIndex(); idx.current = id; writeIndex(idx); loadCurrent(); }
-export function createProfile(name, data) {
-  save();
-  const idx = readIndex(); const id = uuid();
-  const d = normalise(data || newData());
+/** Before the open profile is left: everything is committed, or the user has decided to leave unsaved changes (they are kept as a recovery copy). */
+async function leaveCurrent(discard) {
+  if (!State.id) return true;
+  if (State.recovery) return State.recovery.kind === "stale" || State.recovery.kind === "changed" ? keepUnsaved() : true;   // the screen holds the user's data: keep it
+  if (State.conflict) return keepChangedScreen();                    // this window's version is kept already, unless it was changed after the conflict
+  if (writable()) save();                                            // whatever is on screen is committed (an unchanged profile writes nothing)
+  if (await flush()) return true;
+  if (!discard) return false;
+  return keepUnsaved();
+}
+/** During a conflict: keep what is on screen as a recovery copy unless the conflict copy already holds exactly that. */
+const keepChangedScreen = async () => State.conflict && profileJSON(State.data) === State.conflict.mine ? true : keepUnsaved();
+/** Keep what is on screen as a recovery copy (unsaved changes the user chose to leave). */
+async function keepUnsaved() {
+  const c = copyRecord(State.id, "unsaved", profileJSON(State.data), "unresolved");
+  const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(c, c.rid); });
+  if (r.ok) State.copyCount++;
+  return r.ok;
+}
+/**
+ * Open another profile. Unsaved changes are committed first; if that fails the switch is refused ({ ok: false, error: "unsaved" }) and nothing changes,
+ * unless opts.discard (the user decided to leave them: they are kept as a recovery copy first). Returns { ok, error? }.
+ */
+export async function switchTo(id, opts = {}) {
+  if (!storageReady()) return { ok: false, error: "storage" };
+  if (!profileExists(id)) return { ok: false, error: "missing" };
+  if (!(await leaveCurrent(!!opts.discard))) { say("mc-switch-refused"); return { ok: false, error: "unsaved" }; }
+  const a = await setActive(id);
+  await openProfile(id); await refreshList();
+  broadcast({ type: "active" });
+  return { ok: true, activeStored: a.ok };
+}
+/** Create a profile (from `data`, or empty) and open it: one transaction for the record and the active profile. */
+export async function createProfile(name, data) {
+  if (!storageReady()) return false;
+  if (data && profileProblem(data) !== "") return false;
+  if (!(await leaveCurrent(false))) return false;
+  const id = uuid();
+  const d = normalise(data ? JSON.parse(profileJSON(data)) : newData());
   if (!data) { d.Settings.Language = State.data.Settings.Language; d.Settings.Design = State.data.Settings.Design; }
   d.Settings.ProfileName = name;
-  store.set("mc-p:" + id, JSON.stringify(d));
-  idx.ids.push(id); idx.current = id; writeIndex(idx); loadCurrent();
+  const r = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(id, 1, profileJSON(d)), id); t.objectStore("meta").put({ id }, "active"); });
+  if (!r.ok) { saveFailed = true; status(); return false; }
+  await openProfile(id); await refreshList(); broadcast({ type: "profiles" }); return true;
 }
-export function deleteProfile(id) {
-  const idx = readIndex();
-  idx.ids = idx.ids.filter(x => x !== id);
-  store.remove("mc-p:" + id); store.remove("mc-pic:" + id); store.remove("mc-filekey:" + id); store.remove("mc-bio:" + id); store.remove("mc-backup:" + id); store.remove("mc-backup-later:" + id);
-  if (idx.current === id) idx.current = idx.ids[0] || "";
-  writeIndex(idx); loadCurrent();
+/** Delete a profile: in ONE transaction its stored data is kept as a recovery copy, the record and its backup link are removed. */
+export async function deleteProfile(id) {
+  if (!storageReady()) return false;
+  if (id !== State.id && !(await leaveCurrent(false))) return false;
+  const r = await run(["profiles", "recovery", "handles", "meta"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = false;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result; if (!cur) return;
+      const k = copyRecord(id, "deleted", cur.text, classify(cur.text).kind === "ok" ? "kept" : "unresolved");
+      t.objectStore("recovery").put(k, k.rid); P.delete(id); t.objectStore("handles").delete(id);
+      out = true;
+    };
+    return () => out;
+  });
+  if (!r.ok || !r.value) return false;
+  for (const k of ["mc-pic:", "mc-filekey:", "mc-fileprot:", "mc-bio:", "mc-backup:", "mc-backup-later:"]) store.remove(k + id);   // per-profile preferences (not financial data)
+  await refreshList(); broadcast({ type: "profiles" });
+  if (id === State.id || !profileExists(State.id)) {
+    let next = (State.list.find(p => !p.broken) || State.list[0])?.id;
+    if (!next) {
+      next = uuid(); const d = newData(); d.Settings.Language = State.data.Settings.Language;
+      const c = await run(["profiles", "meta"], "readwrite", t => { t.objectStore("profiles").add(record(next, 1, profileJSON(d)), next); t.objectStore("meta").put({ id: next }, "active"); });
+      if (!c.ok) return true;
+      await refreshList();
+    } else await setActive(next);
+    dirty = false; await openProfile(next);
+  }
+  return true;
 }
-export function replaceData(d) { const name = State.data.Settings.ProfileName; State.data = normalise(d); if (!State.data.Settings.ProfileName) State.data.Settings.ProfileName = name; save(); }
+
+// ---------- recovery copies and replacing stored data ----------
+/** Recovery copies kept in this browser, newest first: { key, id, at, kind, status, valid, name, size }. */
+export async function recoveryCopies() {
+  const r = await getEntries("recovery"); if (!r.ok) return [];
+  return r.value.map(([key, c]) => ({ key, id: c.profileId, at: c.at || 0, kind: c.reason || "", status: c.status || "", valid: !!c.valid, name: c.name || "", size: (c.text || "").length }))
+    .sort((a, b) => b.at - a.at);
+}
+export async function readRecoveryCopy(key) { const r = await getOne("recovery", key); return r.ok && r.value ? r.value.text : null; }
+/** The profile data held in a recovery copy, or null when the copy is not a readable profile. */
+export async function recoveryCopyData(key) {
+  const raw = await readRecoveryCopy(key); if (raw === null) return null;
+  try { const d = JSON.parse(raw); return profileProblem(d) === "" ? d : null; } catch { return null; }
+}
+/** Remove one recovery copy (the user's explicit choice). */
+export async function deleteRecoveryCopy(key) { const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").delete(key); }); await refreshList(); return r.ok; }
+/** Remove the oldest ROUTINE copies of a profile beyond KEEP_ROUTINE_COPIES; never "kept" or "unresolved" ones. Reports storage that is nearly full. */
+async function pruneRoutine(id) {
+  await run(["recovery"], "readwrite", t => {
+    const R = t.objectStore("recovery"), all = R.getAll();
+    all.onsuccess = () => all.result.filter(c => c.profileId === id && c.status === "routine").sort((a, b) => b.at - a.at).slice(KEEP_ROUTINE_COPIES).forEach(c => R.delete(c.rid));
+  });
+  try {
+    const e = await navigator.storage?.estimate?.();
+    if (e && e.quota && e.usage / e.quota > 0.8) say("mc-storage-nearly-full", { usage: e.usage, quota: e.quota });
+  } catch { /* not supported */ }
+}
+/**
+ * Replace the stored data of the open profile (restoring a file or a recovery copy, starting empty after a failed load, keeping the screen after a conflict).
+ * (1) the data is validated here, whatever the caller did; (2) unsaved changes are committed first (a replacement never silently drops them);
+ * (3) ONE transaction checks that the record is still the revision and text the user decided about, keeps a copy of exactly that text, and writes the
+ * new data — all of it or nothing; (4) the result is read back. Returns { ok: true, copy } or { ok: false, error, copy? } with error "no-profile" |
+ * "invalid" | "storage" | "unsaved" | "target-changed" | "write" | "verify".
+ */
+export async function replaceData(d) {
+  const id = State.id;
+  if (!storageReady()) return { ok: false, error: "storage" };
+  if (!id) return { ok: false, error: "no-profile" };
+  if (profileProblem(d) !== "") return { ok: false, error: "invalid" };    // malformed data never reaches normalise(), which would quietly empty what is wrong with it
+  const incoming = normalise(JSON.parse(profileJSON(d)));
+  if (!incoming.Settings.ProfileName) incoming.Settings.ProfileName = State.data.Settings.ProfileName;
+  const text = profileJSON(incoming);
+  const rec = State.recovery, conf = State.conflict;
+  if (rec && rec.kind === "storage") return { ok: false, error: "storage" };
+  if (!rec && !conf) { if (hasUnsavedChanges()) save(); if (!(await flush())) return { ok: false, error: "unsaved" }; }
+  const expectRev = rec ? rec.rev : conf ? conf.theirsRev : rev, expectText = rec ? rec.raw : conf ? conf.theirsText : baseText;
+  const r = await run(["profiles", "recovery"], "readwrite", t => {
+    const P = t.objectStore("profiles"); let out = null;
+    const g = P.get(id);
+    g.onsuccess = () => {
+      const cur = g.result, curText = cur ? cur.text : null;
+      if ((cur ? cur.rev | 0 : 0) !== (expectRev | 0) || curText !== (expectText ?? null)) { out = { changed: true, curText, curRev: cur ? cur.rev | 0 : 0 }; return; }
+      let copy = null;
+      if (curText !== null) {
+        const readable = classify(curText).kind === "ok";
+        const k = copyRecord(id, rec ? (readable ? "replaced" : "unreadable") : conf ? "conflict-replaced" : "replaced", curText, !readable ? "unresolved" : conf ? "kept" : "routine");
+        t.objectStore("recovery").put(k, k.rid); copy = k.rid;
+      }
+      P.put(record(id, (expectRev | 0) + 1, text), id);
+      out = { ok: true, copy, rev: (expectRev | 0) + 1 };
+    };
+    return () => out;
+  });
+  if (!r.ok) return { ok: false, error: "write", reason: r.reason, rolledBack: true };   // the transaction did not complete: nothing was changed
+  const v = r.value;
+  if (v?.changed) {                                                  // it changed since the user decided: show what is stored now, replace nothing
+    const k = classify(v.curText);
+    if (v.curText === null) {                                        // the record went away (another window deleted it): what the user was shown is kept first
+      const shown = rec?.raw ?? null;
+      if (shown !== null) { const k = copyRecord(id, rec.kind === "invalid" ? "invalid" : "unreadable", shown, "unresolved"); await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(k, k.rid); }); }
+      const w = copyRecord(id, "not-restored", text, "unresolved");   // what was about to be written (a file, a copy or the screen) is not lost either
+      const kw = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").put(w, w.rid); }); if (kw.ok) State.copyCount++;
+      State.recovery = null; State.conflict = null; await openProfile(id);
+    }
+    else enterRecovery(id, k.kind === "ok" ? "stale" : (k.kind === "missing" ? "unreadable" : k.kind), v.curText, v.curRev);
+    return { ok: false, error: "target-changed" };
+  }
+  const back = await getOne("profiles", id);
+  if (!back.ok || back.value?.text !== text) { enterRecovery(id, "changed", back.ok ? back.value?.text ?? null : null, back.ok ? back.value?.rev | 0 : 0); return { ok: false, error: "verify", copy: v.copy }; }
+  State.recovery = null; State.conflict = null; State.data = incoming; rev = v.rev; baseText = text; dirty = false; saveFailed = false; snapshot();
+  await pruneRoutine(id); await refreshList();
+  broadcast({ type: "commit", id, rev }); say("mc-saved"); status();
+  return { ok: true, copy: v.copy };
+}
+/** After a failed load: an empty profile with the same language, theme and name (the unreadable text is kept as a recovery copy). */
+export function startEmptyProfile() {
+  const d = newData(), s = State.data.Settings;
+  Object.assign(d.Settings, { Language: s.Language, Design: s.Design, ProfileName: s.ProfileName });
+  return replaceData(d);
+}
+/** Put a recovery copy back as the open profile (what is stored now is kept as a recovery copy first). */
+export async function restoreFromCopy(key) {
+  const d = await recoveryCopyData(key); if (!d) return { ok: false, error: "unreadable-copy" };
+  return replaceData(d);
+}
+/** Write what is on screen to storage after a "stale"/"changed" recovery or a conflict (what is stored is kept as a recovery copy). */
+export const keepScreenData = () => replaceData(State.data);
 
 export const picture = () => store.get("mc-pic:" + State.id);
 export const setPicture = url => url ? store.set("mc-pic:" + State.id, url) : store.remove("mc-pic:" + State.id);
@@ -158,7 +845,7 @@ export const setPicture = url => url ? store.set("mc-pic:" + State.id, url) : st
 export function currentName() {
   const n = (State.data.Settings.ProfileName || "").trim();
   if (n) return n;
-  return license.current?.name || T("Demo User");
+  return license.current?.name || T("My profile");   // MC-RELEASE-01 (FR-15): was "Demo User"; the demo profile has its own name
 }
 export function initials(name) {
   const w = name.split(" ").filter(Boolean);
@@ -197,10 +884,11 @@ function withCurrency(text) {
   const c = mainCur(); if (c === "PLN") return text;
   return text.replace(/\(zł\)/g, "(" + SYMBOL[c] + ")").replace(/złotych|złote|złoty|Złoty/g, CURRENCY_NAMES[c]);
 }
-/** 1 unit of a currency in złoty (NBP rates); 0 when not known yet. */
-export const plnRate = (cur, s = State.data?.Settings || {}) => cur === "PLN" ? 1 : cur === "USD" ? (s.UsdToPln || 0) : cur === "EUR" ? (s.EurToPln || 0) : 1;
-/** A fixed amount in złoty (Polish limits and rules, bank offers) in the main currency. */
-export const fromPln = v => { const r = plnRate(mainCur()); return r > 0 ? v / r : v; };
+/** 1 unit of a currency in złoty (NBP rates); 0 when not known yet, and 0 for a currency the app has no rate for (MC-CALC-01: was 1). */
+export const plnRate = (cur, s = State.data?.Settings || {}) => { const r = cur === "PLN" ? 1 : cur === "USD" ? +s.UsdToPln : cur === "EUR" ? +s.EurToPln : 0; return Number.isFinite(r) && r > 0 ? r : 0; };
+/** A fixed amount in złoty (Polish limits and rules, bank offers) in the main currency; null when that currency's rate is not known
+ *  (MC-CALC-01: was the złoty amount unchanged, i.e. an assumed rate of 1). */
+export const fromPln = v => { const r = plnRate(mainCur()); return r > 0 ? v / r : null; };
 export function monthsCount(n) {
   switch (lang()) {
     case "pl": return n === 1 ? "1 miesiąc" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? `${n} miesiące` : `${n} miesięcy`;
@@ -209,31 +897,106 @@ export function monthsCount(n) {
 }
 const locales = { en: "en-GB", pl: "pl-PL" };
 export const locale = () => locales[lang()];
-export const monthName = d => { const s = parseDate(d).toLocaleDateString(locale(), { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
-export const monthShort = d => parseDate(d).toLocaleDateString(locale(), { month: "short" }).replace(".", "");
+export const monthName = d => { d = parseDate(d); if (isNaN(d)) return "–"; const s = d.toLocaleDateString(locale(), { month: "long", year: "numeric" }); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const monthShort = d => { d = parseDate(d); return isNaN(d) ? "–" : d.toLocaleDateString(locale(), { month: "short" }).replace(".", ""); };
 
 // ---------------------------------------------------------------- numbers
 
 const nf = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" });
 const round2 = v => Math.round((v + Number.EPSILON) * 100) / 100;
-export const pln = v => { const n = nf.format(round2(v || 0)).replace(/ /g, " "), c = mainCur(); return c === "EUR" ? n + " €" : c === "USD" ? (n.startsWith("-") ? "-$" + n.slice(1) : "$" + n) : n + " zł"; };
-export const rate = v => (v || 0).toFixed(2).replace(".", ",") + "%";
+/** MC-CALC-01 rounding policy: amounts are kept as entered or calculated (binary floating point), every money amount shown is rounded
+ *  half away from zero to the grosz here; a non-finite amount (NaN, ±Infinity) is never shown as a number: "–". Empty (null/undefined) is 0. */
+const bad = v => typeof v === "number" && !Number.isFinite(v);
+export const pln = v => { if (bad(v)) return "–"; const n = nf.format(round2(v || 0)).replace(/ /g, " "), c = mainCur(); return c === "EUR" ? n + " €" : c === "USD" ? (n.startsWith("-") ? "-$" + n.slice(1) : "$" + n) : n + " zł"; };
+export const rate = v => bad(v) ? "–" : (v || 0).toFixed(2).replace(".", ",") + "%";
 export function amount(v, cur) {
+  if (bad(v)) return "–";
   const n = nf.format(round2(v || 0)).replace(/ /g, " ");
   return cur === "USD" ? "$" + n : cur === "EUR" ? "€" + n : cur === "PLN" ? n + " zł" : n + " " + cur;
 }
-/** "1 234,50", "1234.5" → 1234.5. Empty → null. */
-export function num(text) {
-  if (text === null || text === undefined) return null;
-  let v = String(text).replace(/[\s zł%]/g, "");
-  if (!v) return null;
-  const c = v.lastIndexOf(","), d = v.lastIndexOf(".");
-  if (c >= 0 && d >= 0) v = c > d ? v.replace(/\./g, "").replace(",", ".") : v.replace(/,/g, "");
-  else if (c >= 0) v = v.replace(",", ".");
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+/** MC-CALC-01 numeric input policy. Typed numbers follow the screen language:
+ *   English: "," groups thousands, "." is the decimal mark ("1,234" = 1234; "1.234" = 1.234).
+ *   Polish:  "," is the decimal mark, spaces (also no-break spaces) and "." group thousands ("1,234" = 1.234; "1 234,50" = 1234.5).
+ *   In both: a mark that cannot group thousands (not followed by exactly 3 digits, or after more than 3 digits or a leading 0) is the
+ *   decimal mark ("12,5", "1234,567", "0,125"); with both marks the last one is the decimal mark and the other must group by 3 digits.
+ *   Polish "1.234" (a dot before exactly 3 digits) could mean 1234 or 1.234: it is AMBIGUOUS and is not read (status "ambiguous").
+ *   Letters, exponents, "Infinity", broken grouping and amounts beyond ±1e12 are INVALID. Nothing invalid becomes 0.
+ *   mode "data": files written by programs (broker and crypto exports): "." is always the decimal mark, "," groups thousands.
+ *  Returns { value, status: "ok" | "empty" | "invalid" | "ambiguous" }. */
+export const NUM_LIMIT = 1e12;
+export function readNumber(text, mode) {
+  if (text === null || text === undefined) return { value: null, status: "empty" };
+  if (typeof text === "number") return Number.isFinite(text) && Math.abs(text) <= NUM_LIMIT ? { value: text, status: "ok" } : { value: null, status: "invalid" };
+  const loc = mode || (State.data?.Settings ? lang() : "pl");
+  let s = String(text).replace(/[\u00a0\u202f\u2007\t]/g, " ").trim().replace(/\s*(zł|%)$/i, "").trim();
+  if (!s) return { value: null, status: "empty" };
+  const invalid = { value: null, status: "invalid" };
+  let sign = 1;
+  if (/^[-−+]/.test(s)) { sign = s[0] === "+" ? 1 : -1; s = s.slice(1).trim(); }
+  if (!/^[\d., ]+$/.test(s) || !/\d/.test(s)) return invalid;
+  let intPart = s, frac = "";
+  const groups = (str, ch) => new RegExp(`^\\d{1,3}(?:\\${ch}\\d{3})+$`).test(str);
+  if (s.includes(" ")) {   // spaces only group thousands: 1 234 567 or 1 234,50
+    const m = /^(\d{1,3}(?: \d{3})+)([.,]\d+)?$/.exec(s);
+    if (!m) return invalid;
+    intPart = m[1].replace(/ /g, ""); frac = m[2] ? m[2].slice(1) : "";
+  } else if (/^[.,]|[.,]$|[.,]{2}/.test(s)) {
+    if (!/^[.,]\d+$/.test(s)) return invalid;   // ",5" / ".5" = 0.5
+    intPart = "0"; frac = s.slice(1);
+  } else {
+    const seps = s.replace(/\d/g, "");
+    if (new Set(seps).size === 2) {
+      const at = Math.max(s.lastIndexOf(","), s.lastIndexOf(".")), dec = s[at], grp = dec === "," ? "." : ",", head = s.slice(0, at);
+      if (s.indexOf(dec) !== at || !groups(head, grp)) return invalid;
+      intPart = head.split(grp).join(""); frac = s.slice(at + 1);
+    } else if (seps.length > 1) {
+      if (!groups(s, seps[0])) return invalid;
+      intPart = s.split(seps[0]).join("");
+    } else if (seps.length === 1) {
+      const ch = seps[0], [a, b] = s.split(ch);
+      const couldGroup = b.length === 3 && a.length <= 3 && a[0] !== "0";
+      if (!couldGroup) { intPart = a; frac = b; }
+      else if (loc === "pl") { if (ch === ",") { intPart = a; frac = b; } else return { value: null, status: "ambiguous" }; }
+      else if (ch === ",") intPart = a + b;   // English and data: "1,234" = 1234
+      else { intPart = a; frac = b; }
+    }
+  }
+  const n = sign * Number(intPart + (frac ? "." + frac : ""));
+  if (!Number.isFinite(n) || Math.abs(n) > NUM_LIMIT) return invalid;
+  return { value: n === 0 ? 0 : n, status: "ok" };
 }
-export const plain = v => (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
+/** A typed number → number, or null when it is empty, invalid or ambiguous (see readNumber). */
+export const num = (text, mode) => readNumber(text, mode).value;
+/** Why a typed number cannot be used, in the screen language; "" when it can (or is empty). */
+export function numberProblem(text, mode) {
+  const r = readNumber(text, mode), t = String(text ?? "").trim();
+  if (t === UNKNOWN_SHOWN) return T("The stored amount could not be read. Type the correct amount (0 if it really is zero).");
+  if (r.status === "ambiguous") return T("“{0}” is unclear: it could be {1} or {2}. Type it without the dot ({1}) or with a decimal comma ({2}).", t, t.replace(".", ""), t.replace(".", ","));
+  if (r.status === "invalid") return T("“{0}” is not a number this app can read. Use digits with one decimal mark, e.g. 1,234.56.", t);
+  return "";
+}
+/** Loan interest rate as typed: "" when usable (empty = 0 %), otherwise why not. 100 % a year or more is treated as a typing mistake
+ *  (MC-CALC-01 plausibility rule, CALC-013; it is not a legal limit). */
+/** MC-CALC-01 Rev2: the yearly nominal loan rates this calculator SUPPORTS. An engineering policy awaiting owner confirmation, not a legal
+ *  or mathematical limit:
+ *  - below 0 %: possible in principle, but not modelled here → refused as unsupported;
+ *  - from 100 % a year: mathematically possible, but far outside loans the app is meant for and almost always a typing error → refused;
+ *  - above the Polish legal maximum interest (rates.js maxLegalRate) but below 100 %: accepted, and the debt advice warns about it.
+ *  Mathematically impossible is only a monthly rate of −100 % or less (−1 200 % a year), inside the refused range. An entered rate is never
+ *  clamped or changed: the user is told why it cannot be used and corrects it. */
+export const LOAN_RATE_SUPPORTED = { min: 0, below: 100 };
+export function loanRateProblem(text, mode) {
+  const p = numberProblem(text, mode); if (p) return p;
+  const v = num(text, mode);
+  if (v === null) return "";
+  if (v < LOAN_RATE_SUPPORTED.min) return T("A negative interest rate ({0}%) is not supported by this calculator. Enter the yearly rate from your loan agreement.", String(text).trim());
+  if (v >= LOAN_RATE_SUPPORTED.below) return T("{0}% a year is outside the range this calculator supports (0 to below {1}%). Check the number and enter the yearly rate from your loan agreement.", String(text).trim(), LOAN_RATE_SUPPORTED.below);
+  return "";
+}
+// MC-TECH-01 Rev2 (L-12): an amount that could not be read (NaN) is shown in a form as "?", which the number check refuses: the form cannot save it as 0 or
+// as empty; the user types the right amount (0 when it really is zero).
+export const UNKNOWN_SHOWN = "?";
+export const plain = v => typeof v === "number" && Number.isNaN(v) ? UNKNOWN_SHOWN : (v === 0 || v) ? String(Math.round(v * 100) / 100).replace(".", ",") : "";
 
 // ---------------------------------------------------------------- license
 
@@ -324,10 +1087,19 @@ export const MODULES = [
 /** What is saved for a goal: the balance of its linked savings account, or the amount typed in. */
 export function goalSaved(g, d = State.data) {
   const h = g.HoldingId && d.Holdings.find(x => x.Id === g.HoldingId);
-  return h ? Calc.toPln(h.Amount, h.Currency, d.Settings) : (g.Saved || 0);
+  return h ? Calc.toPln(h.Amount, h.Currency, d.Settings) : (g.Saved || 0);   // null: the account's currency has no rate yet
+}
+/** What a goal needs a month: (target − saved) ÷ whole calendar months until the target month (at least 1; overdue → 1, the whole rest now).
+ *  perMonth is null when it cannot be known (saved amount in a currency without a rate, missing or invalid target date or target). */
+export function goalMonthly(g, d = State.data) {
+  const saved = goalSaved(g, d), t = parseDate(g.TargetDate || null), target = +g.Target;
+  if (saved === null || !g.TargetDate || isNaN(t) || !Number.isFinite(target) || !Number.isFinite(saved)) return { perMonth: null, months: null, saved, overdue: false };
+  const diff = (t.getFullYear() - today().getFullYear()) * 12 + t.getMonth() - today().getMonth(), months = Math.max(1, diff);
+  return { perMonth: saved >= target ? 0 : (target - saved) / months, months, saved, overdue: diff < 0 };
 }
 /** Savings rate as text: below −100% the number means nothing (you spend many times what comes in), so it says so. */
-export const savingsRateText = (left, income) => { const r = Math.round(left / income * 100); return r < -100 ? "< −100%" : r + "%"; };
+export const savingsRateText = (left, income) => { if (!(income > 0) || !Number.isFinite(income) || !Number.isFinite(left)) return "–";   // MC-CALC-01: no income → not available (was Infinity/NaN)
+  const r = Math.round(left / income * 100); return r < -100 ? "< −100%" : r + "%"; };
 export const moduleOn = code => license.isPro && State.data.Settings.Modules.includes(code);
 export function setModule(code, on) {
   const list = State.data.Settings.Modules.filter(m => m !== code);
@@ -393,12 +1165,23 @@ export function updateCategory(oldName, name, essential, icon) {
 /** Change the main currency of a profile: every amount that has no currency of its own is converted once at today's NBP rate
  *  (expenses, inflows, transfers, loans, goals, budget limits, regular payments, offers, emergency fund costs, statement analyses,
  *  the bin). Savings entries and income sources keep their own currency and are shown converted. Returns an error text or null. */
-export function convertProfile(d, to) {
+/** Changes the main currency and converts every amount kept in it. Resolves to null only once the converted profile is STORED
+ *  (MC-CALC-01 Rev2); otherwise to the reason, and this window shows the original amounts again. */
+export async function convertProfile(d, to) {
   const s = d.Settings, from = s.Currency || "PLN";
   if (to === from) return null;
   const a = plnRate(from, s), b = plnRate(to, s);
   if (!(a > 0) || !(b > 0)) return T("The exchange rates are not known yet. Connect to the internet (NBP rates) or enter them in Savings → Exchange rates.");
-  const f = a / b, r = v => typeof v === "number" ? Math.round(v * f * 100) / 100 : v;
+  // MC-CALC-01 Rev2: not started when the profile cannot be saved now (recovery view, unresolved conflict, storage not ready)
+  if (d !== State.data || !writable()) return T("Your profile cannot be saved right now, so the main currency was not changed.");
+  // MC-TECH-01 Rev2 (L-12): an amount that cannot be read has no known value to convert (its original text is in the old currency)
+  if (!amountsKnown(d)) return T("Some stored amounts cannot be read, so the main currency was not changed. Correct them first (Correct amounts).");
+  noteHoldingAmounts();                                              // (what the save would add anyway, so the comparison below is exact)
+  // MC-CALC-01: converted on a copy and adopted only when every amount stays a finite number (all-or-nothing; nothing half-converted)
+  const live = d; d = JSON.parse(JSON.stringify(live));
+  const original = JSON.parse(JSON.stringify(live));
+  const s2 = d.Settings; let broken = false;
+  const f = a / b, r = v => { if (typeof v !== "number") return v; const x = Math.round(v * f * 100) / 100; if (!Number.isFinite(x)) broken = true; return x; };
   const fix = (o, keys) => { if (o) for (const k of keys) if (typeof o[k] === "number") o[k] = r(o[k]); };
   const byKind = {
     expense: o => fix(o, ["Amount"]), received: o => fix(o, ["Amount"]), transfer: o => fix(o, ["Amount"]),
@@ -412,11 +1195,22 @@ export function convertProfile(d, to) {
   d.Loans.forEach(byKind.loan); d.Goals.forEach(byKind.goal); d.Budgets.forEach(byKind.budget); (d.Recurring || []).forEach(byKind.recurring);
   d.Offers.forEach(byKind.offer); (d.SavingsChecks || []).forEach(byKind.check);
   for (const x of d.Deleted || []) byKind[x.Kind]?.(x.Item);
-  fix(s, ["MonthlyEssentials", "YearlyCosts"]);
-  if (s.SavingsHistory) for (const k in s.SavingsHistory) s.SavingsHistory[k] = r(s.SavingsHistory[k]);
-  s.Currency = to;
-  save();
-  return null;
+  fix(s2, ["MonthlyEssentials", "YearlyCosts"]);
+  if (s2.SavingsHistory) for (const k in s2.SavingsHistory) s2.SavingsHistory[k] = r(s2.SavingsHistory[k]);
+  if (broken) return T("The amounts cannot be converted with these exchange rates (a result would not be a valid number). Nothing was changed.");
+  s2.Currency = to;
+  const adopt = src => { for (const k of Object.keys(live)) if (!(k in src)) delete live[k]; Object.assign(live, src); };
+  adopt(d);
+  const converted = JSON.stringify(live);
+  if (await save()) return null;                                     // the storage transaction committed the converted profile
+  // Not stored: a failed transaction wrote nothing (the stored amounts are the original ones); a conflict kept the converted version as a
+  // recovery copy in the same transaction. This window goes back to the original amounts, unless something was typed meanwhile (then the
+  // converted data and that change stay in this window, and saving is tried again as for any change).
+  const untouched = JSON.stringify(live) === converted;
+  if (untouched) adopt(original);
+  if (State.conflict) return T("This profile was changed in another window, so the main currency was not changed. The converted version is kept in Recovery copies.");
+  return untouched ? T("The converted amounts could not be saved, so the main currency was not changed. Your amounts are as before.")
+    : T("The converted amounts could not be saved yet. They stay in this window and saving is tried again.");
 }
 export function removeCategory(name) {
   const d = State.data;
@@ -453,71 +1247,107 @@ export const RECEIVED = { income: "income", salary: "salary", none: "none" };
 export function isRecurringPayment(e, r, n) {
   if (Math.abs(parseDate(e.Date) - n) > 5 * 86400000) return false;
   const diff = Math.abs(e.Amount - r.Amount);
-  if (diff > r.Amount * 0.05) return false;
+  if (!(diff <= r.Amount * 0.05)) return false;        // MC-RELEASE-01 (FR-03): an unknown amount (NaN) matches nothing
   if (e.Category === (r.Category || OTHER) || diff < 0.005) return true;
   const word = matchKey(r.Name).split(" ").find(w => w.length >= 3);
   return !!word && matchKey(e.Description).includes(word);
 }
+// MC-RELEASE-01 (FR-01): when the records of a profile begin. Carried (in memory only) by data limited to a period, so that a chosen month is not
+// mistaken for the month in which recording started.
+const SINCE = Symbol("recorded since");
+const DAY = 86400000, MONTH_DAYS = 365.25 / 12;
+const daysFrom = (a, b) => Math.round((b - a) / DAY);
+/** How a monthly amount is estimated when no calendar month is complete yet (Calc.coverage): from this many days on … */
+export const ESTIMATE_MIN_DAYS = 7;
+/** … and only for categories with entries on at least this many different days; everything else counts once, as recorded. */
+export const ESTIMATE_MIN_ENTRIES = 3;
 export const Calc = {
   /** How many of the latest months with outflows count as "your data" (3 normally; the Overview period picker changes it for one render). */
   maxMonths: 3,
   /** Overview period: "all", "n2", "n3", "n6" (latest months) or "m:<year*12+month>" (one month). Returns the data limited to it. */
   scope(d, period) {
-    const months = this.groupMonths(this.countedExpenses(d));
+    const months = this.groupMonths(this.countedExpenses(d)), since = this.recordedSince(d);
     let from = null, to = null, n = 3, label = "";
+    // MC-RELEASE-01 (FR-01): "the last n months" are complete months; the running month is used only when there is no complete one yet
+    const whole = months.filter(m => this.isWholeMonth(m.start, since)), last = k => (whole.length ? whole : months).slice(0, k);
+    const limit = k => { const m = last(k); if (m.length) from = m[m.length - 1].start; if (whole.length) to = monthStart(today()); label = T("Last {0} months", k); };
     if (period === "all") { n = 999; label = T("All data"); }
-    else if (/^n\d+$/.test(period)) { n = +period.slice(1); const m = months.slice(0, n); if (m.length) from = m[m.length - 1].start; label = T("Last {0} months", n); }
+    else if (/^n\d+$/.test(period)) { n = +period.slice(1); limit(n); }
     else if (period.startsWith("m:")) { const m = months.find(x => x.key === +period.slice(2)); n = 1; if (m) { from = m.start; to = addMonths(m.start, 1); label = monthName(m.start); } }
-    else { const m = months.slice(0, 3); if (m.length) from = m[m.length - 1].start; label = T("Last {0} months", 3); }
+    else limit(3);
     const inR = x => { const t = parseDate(x.Date); return (!from || t >= from) && (!to || t < to); };
-    return { data: from || to ? { ...d, Expenses: d.Expenses.filter(inR), Received: d.Received.filter(inR), Transfers: d.Transfers.filter(inR) } : d, n, label, months };
+    return { data: from || to ? { ...d, [SINCE]: since, Expenses: d.Expenses.filter(inR), Received: d.Received.filter(inR), Transfers: d.Transfers.filter(inR) } : d, n, label, months };
   },
   emergency(s) {
-    const monthly = (s.MonthlyEssentials || 0) + (s.YearlyCosts || 0) / 12;
-    const buffer = 1 + (s.BufferPercent || 0) / 100;
-    return { monthly, three: monthly * 3 * buffer, six: monthly * 6 * buffer, target: monthly * (s.EmergencyMonths || 0) * buffer };
+    // MC-TECH-01 Rev2 (L-12): "?? 0", not "|| 0": an unknown (NaN) setting keeps the result unknown instead of counting as 0
+    const monthly = (s.MonthlyEssentials ?? 0) + (s.YearlyCosts ?? 0) / 12;
+    const buffer = 1 + (s.BufferPercent ?? 0) / 100;
+    return { monthly, three: monthly * 3 * buffer, six: monthly * 6 * buffer, target: monthly * (s.EmergencyMonths ?? 0) * buffer };
+  },
+  /** MC-RELEASE-01 (O-11): what is known about the emergency fund, in words. MoneyCompass knows a target (from the costs the user entered) and which savings
+   *  are marked "safe money". It does not know which savings are really kept for emergencies, so savings alone are never called an emergency fund. */
+  emergencyState(d) {
+    const p = this.portfolio(d), target = this.emergency(d.Settings).target;
+    if (target > 0) return { key: "target", target, safe: p.safe, title: "", text: T("Counted are all savings you marked as safe money ({0}). MoneyCompass does not know which of them you really keep for emergencies.", pln(p.safe)) };
+    const title = T("No emergency fund target set");
+    if (Number.isNaN(p.safe)) return { key: "unknown", target: 0, safe: NaN, title, text: T("The amount of your safe savings is not known.") };
+    if (p.safe > 0) return { key: "savings", target: 0, safe: p.safe, title, text: T("You have recorded {0} of safe savings. Whether that is your emergency fund depends on how much you want to keep for emergencies: set a target to see how far it reaches.", pln(p.safe)) };
+    if (d.Holdings.some(h => h.Amount > 0)) return { key: "unsafe", target: 0, safe: p.safe, title, text: T("You have recorded savings, but none of them is marked as safe money.") };
+    return { key: "none", target: 0, safe: 0, title, text: T("No savings are recorded yet.") };
   },
   groupMonths(expenses) {
     const map = new Map();
     for (const e of expenses) {
-      const d = parseDate(e.Date), key = d.getFullYear() * 12 + d.getMonth();
+      const d = parseDate(e.Date); if (isNaN(d)) continue;   // MC-CALC-01: an entry without a real date belongs to no month (was: today's month)
+      const key = d.getFullYear() * 12 + d.getMonth();
       if (!map.has(key)) map.set(key, { key, start: monthStart(d), items: [] });
       map.get(key).items.push(e);
     }
     return [...map.values()].sort((a, b) => b.key - a.key);
   },
-  /** Which days your data really covers: the last 1–3 months with expenses, and for each month the days from the
-   *  first to the last entry (a whole month when it starts and ends near the month's edges). "units" is the number
-   *  of months this is worth – e.g. one week of October ≈ 0,23 – used to turn totals into "per month". */
+  /** The day of the oldest expense, money received or transfer: from here on the profile is being recorded. */
+  recordedSince(d) { return d[SINCE] || ChartData.firstDate(d); },
+  /** A calendar month is complete when it is over and recording had begun by its 5th day. That the last entry is on the 20th says nothing: most
+   *  months have no entry on their last days. */
+  isWholeMonth(start, since) { return start < monthStart(today()) && !!since && daysFrom(start, since) <= 4; },
+  /** MC-RELEASE-01 (FR-01): what the amounts "per month" are based on. One rule for every page:
+   *  1. "whole": the latest complete calendar months with outflows (up to maxMonths). Average = their total / their number. The running month and a first
+   *     month that began part-way are left out. A month without any outflow is not counted as 0: it is left out and named in "gaps".
+   *  2. No complete month yet – "recorded" (fewer than ESTIMATE_MIN_DAYS days): the amounts as entered, nothing is projected;
+   *     "estimate": categories with entries on at least ESTIMATE_MIN_ENTRIES days are converted to a month by the days covered, everything else
+   *     (a rent, an insurance, any payment marked 🔁 that comes once a month or less) counts once.
+   *  weight(e) turns one entry into its part of the amount per month. */
   coverage(d) {
-    const months = this.groupMonths(this.countedExpenses(d)).slice(0, this.maxMonths);
-    if (!months.length) return { months: [], units: 0, days: 0, partial: false, from: null, to: null };
-    const all = [...d.Expenses, ...d.Received, ...d.Transfers].map(x => parseDate(x.Date)).filter(x => x && !isNaN(x));
-    let units = 0, days = 0, partial = false, from = null, to = null;
-    for (const m of months) {
-      const start = m.start, monthEnd = addDays(addMonths(start, 1), -1), end = monthEnd < today() ? monthEnd : today();
-      let inM = all.filter(t => t >= start && t <= end);
-      // Only entries dated later this month (planned): use their own dates, so nothing turns into "NaN"
-      if (!inM.length) inM = m.items.map(x => parseDate(x.Date));
-      let a = new Date(Math.min(...inM)), b = new Date(Math.max(...inM));
-      if (b > end) b = new Date(Math.max(end, a));
-      if ((a - start) / 86400000 <= 4) a = start;          // starts near the 1st: from the 1st
-      if ((end - b) / 86400000 <= 4) b = end;              // ends near the month end (or today): until then
-      const span = Math.round((b - a) / 86400000) + 1, len = Math.round((monthEnd - start) / 86400000) + 1;
-      if (span < len - 0.5) partial = true;
-      units += span / len; days += span;
-      from = !from || a < from ? a : from; to = !to || b > to ? b : to;
+    const thisMonth = monthStart(today()), since = this.recordedSince(d);
+    let all = this.groupMonths(this.countedExpenses(d));
+    const none = { months: [], units: 0, days: 0, partial: false, short: false, basis: "", from: null, to: null, gaps: [], weight: () => 0 };
+    if (!all.length) return none;
+    const known = all.filter(m => m.start <= thisMonth); if (known.length) all = known;      // only dated in the future: used as entered
+    const whole = all.filter(m => this.isWholeMonth(m.start, since)).slice(0, this.maxMonths);
+    if (whole.length) {
+      const n = whole.length, from = whole[n - 1].start, to = addDays(addMonths(whole[0].start, 1), -1), have = new Set(whole.map(m => m.key)), gaps = [];
+      for (let m = from; m < whole[0].start; m = addMonths(m, 1)) if (!have.has(m.getFullYear() * 12 + m.getMonth())) gaps.push(m);
+      const days = whole.reduce((s, m) => s + daysFrom(m.start, addMonths(m.start, 1)), 0);
+      return { months: whole, units: n, days, partial: false, short: false, basis: "whole", from, to, gaps, weight: () => 1 / n };
     }
-    return { months, units: Math.max(units, 1 / 31), days, partial, short: days < 21, from, to };
+    const months = all.slice(0, this.maxMonths), first = months[months.length - 1].start, lastEnd = addDays(addMonths(months[0].start, 1), -1);
+    const from = since && daysFrom(first, since) > 4 ? since : first, to = lastEnd < today() ? lastEnd : today() < from ? from : today();
+    const days = daysFrom(from, to) + 1, factor = MONTH_DAYS / days, items = months.flatMap(m => m.items);
+    const seen = new Map(); for (const e of items) { if (!seen.has(e.Category)) seen.set(e.Category, new Set()); seen.get(e.Category).add(+parseDate(e.Date)); }
+    const rare = new Set(d.Expenses.filter(e => e.Repeat && this.perMonth(e.Repeat) <= 1).map(seriesKey));
+    const often = e => (seen.get(e.Category)?.size || 0) >= ESTIMATE_MIN_ENTRIES && !rare.has(seriesKey(e));
+    const estimate = days >= ESTIMATE_MIN_DAYS;
+    return { months, units: days / MONTH_DAYS, days, partial: true, short: days < 21, basis: estimate ? "estimate" : "recorded", from, to, gaps: [],
+      weight: e => !estimate ? (first > thisMonth ? 1 / months.length : 1) : factor <= 1 || often(e) ? factor : 1 };
   },
-  averages(expenses, maxMonths = 3, units = null) {
+  averages(expenses, maxMonths = 3, weight = null) {
     const months = this.groupMonths(expenses).slice(0, maxMonths);
     if (!months.length) return { essential: 0, nonEssential: 0, monthsUsed: 0, label: "" };
     let ess = 0, other = 0;
-    for (const m of months) for (const e of m.items) (e.Essential ? (ess += e.Amount) : (other += e.Amount));
+    const part = weight || (() => 1 / months.length);
+    for (const m of months) for (const e of m.items) (e.Essential ? (ess += e.Amount * part(e)) : (other += e.Amount * part(e)));
     const label = [...months].reverse().map(m => `${pad(m.start.getMonth() + 1)}.${m.start.getFullYear()}`).join(", ");
-    const div = units || months.length;
-    return { essential: ess / div, nonEssential: other / div, monthsUsed: months.length, label };
+    return { essential: ess, nonEssential: other, monthsUsed: months.length, label };
   },
   receivedIn(d, month) {
     const start = monthStart(month), end = addMonths(start, 1);
@@ -529,7 +1359,8 @@ export const Calc = {
     const salary = d.Received.filter(r => r.Kind === RECEIVED.salary && inMonth(r)).reduce((s, r) => s + r.Amount, 0);
     const planned = this.upcoming(d, start, end).reduce((s, p) => s + p.amount, 0);
     const extra = d.Received.filter(r => r.Kind === RECEIVED.income && inMonth(r)).reduce((s, r) => s + r.Amount, 0);
-    return { salary: salary > 0 ? salary : planned, extra, total: (salary > 0 ? salary : planned) + extra };
+    const paid = Number.isNaN(salary) ? NaN : salary > 0 ? salary : planned;   // Rev2 (L-12): an unknown received salary is not replaced by the planned one
+    return { salary: paid, extra, total: paid + extra };
   },
   /** Income per month for the same months as the expense averages (your imported or entered period).
    *  Without expenses yet: your regular income from the income sources. */
@@ -543,14 +1374,17 @@ export const Calc = {
       salary += x.salary; extra += x.extra;
     }
     // Salary is paid once a month; extra income is turned into "per month" by the days really covered
-    salary /= months.length; extra /= cov.units;
+    // MC-CALC-01 (CALC-006): extra income received in a calendar month is that month's income, like the salary: both are divided by the
+    // number of months. (Dividing by the covered fraction of a month inflated it up to 31× when only a few days had data.)
+    salary /= months.length; extra /= months.length;
     return { perMonth: salary + extra, salary, extra, months: months.length };
   },
   totalIncome(d) { return this.periodIncome(d).perMonth; },
   loanPayments(d, month) {
     if (!moduleOn("loans")) return 0;
     const start = monthStart(month || today());
-    return d.Loans.filter(l => l.Remaining > 0 && parseDate(l.EndDate) >= start).reduce((s, l) => s + l.MonthlyPayment, 0);
+    const on = d.Loans.filter(l => (l.Remaining > 0 || Number.isNaN(l.Remaining)) && parseDate(l.EndDate) >= start);   // Rev2 (L-12): a loan whose remaining amount is unknown is not left out
+    return on.some(l => !Number.isFinite(l.Remaining) || !Number.isFinite(l.MonthlyPayment)) ? NaN : on.reduce((s, l) => s + l.MonthlyPayment, 0);
   },
   loansCounted(d) { return this.loanPayments(d) > 0; },
   countedExpenses(d) { return this.loansCounted(d) ? d.Expenses.filter(e => e.Category !== LOAN_CATEGORY) : d.Expenses; },
@@ -559,7 +1393,7 @@ export const Calc = {
   recurringIn(d, start, end) {
     if (!moduleOn("calendar")) return [];
     const out = [];
-    for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && r.Amount > 0)) {
+    for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && (r.Amount > 0 || Number.isNaN(r.Amount)))) {   // Rev2 (L-12): an unknown amount is counted (as unknown), not dropped
       const last = r.EndDate ? parseDate(r.EndDate) : null;
       let next = this.nextPayment(r, start), guard = 0;
       while (next && next <= end && (!last || next <= last) && guard++ < 62) {
@@ -574,7 +1408,7 @@ export const Calc = {
   },
   /** The same months as the expense averages (or this month when there are no expenses yet). */
   basisMonths(d) {
-    const months = this.groupMonths(this.countedExpenses(d)).slice(0, this.maxMonths).map(m => m.start);
+    const months = this.coverage(d).months.map(m => m.start);
     return months.length ? months : [monthStart(today())];
   },
   recurringPerMonth(d) {
@@ -588,14 +1422,31 @@ export const Calc = {
     }
     return per;
   },
+  /** MC-RELEASE-01 (FR-20): usual spending per month that is NOT already on the calendar: the average above without the loan instalments, the series
+   *  marked 🔁 and the expenses that are one of the regular payments. Only from complete months, or from at least 21 days of an estimate;
+   *  otherwise available is false and no figure is given. */
+  ordinarySpending(d) {
+    const cov = this.coverage(d), ok = cov.basis === "whole" || (cov.basis === "estimate" && cov.days >= 21);
+    if (!ok) return { available: false, perMonth: null, basis: cov.basis, days: cov.days, from: cov.from, to: cov.to, months: cov.months.length };
+    const series = new Set(d.Expenses.filter(e => e.Repeat).map(seriesKey));
+    const regular = moduleOn("calendar") ? (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving") : [];
+    // The payment day nearest to the expense, also before the first payment of the entry (it may have been entered only now)
+    const isRegular = e => regular.some(r => { const t = parseDate(e.Date), rule = { Date: r.Date, Frequency: r.Frequency }, n = this.nextPayment(rule, addDays(t, -5)); return !!n && isRecurringPayment(e, r, n); });
+    const perMonth = cov.months.flatMap(m => m.items).filter(e => !series.has(seriesKey(e)) && !isRegular(e)).reduce((s, e) => s + e.Amount * cov.weight(e), 0);
+    return { available: Number.isFinite(perMonth), perMonth: Number.isFinite(perMonth) ? perMonth : null, unknown: Number.isNaN(perMonth), basis: cov.basis, days: cov.days, from: cov.from, to: cov.to, months: cov.months.length };
+  },
   spending(d) {
     const cov = this.coverage(d);
-    const avg = { ...this.averages(this.countedExpenses(d), this.maxMonths, cov.units), estimate: cov.partial, days: cov.days, from: cov.from, to: cov.to };
+    const avg = { ...this.averages(cov.months.flatMap(m => m.items), Infinity, cov.weight), estimate: cov.partial, basis: cov.basis, days: cov.days, from: cov.from, to: cov.to };
     const loans = this.loanPayments(d), rec = this.recurringPerMonth(d);
     if (loans <= 0 && rec.essential + rec.other <= 0) return avg;
     return { ...avg, essential: avg.essential + loans + rec.essential, nonEssential: avg.nonEssential + rec.other, monthsUsed: Math.max(1, avg.monthsUsed) };
   },
   savings(o) {
+    // MC-CALC-01: an input that is present but not a usable number (text, NaN, ±Infinity, negative rate) gives no result at all
+    const fin = (v, min = 0) => { if (v === undefined || v === null || v === "") return true; const x = typeof v === "number" ? v : typeof v === "string" && /\d/.test(v) ? Number(v) : NaN; return Number.isFinite(x) && x >= min; };   // numeric strings from imported JSON still count
+    if (!fin(o.Amount, -Infinity) || !fin(o.PeriodDays, -Infinity) || !fin(o.PromoDays, -Infinity) || !fin(o.PromoRate) || !fin(o.StandardRate) || !fin(o.PromoLimit))
+      return { promo: null, after: null, gross: null, tax: null, net: null, effective: null, invalid: true };
     if (!(o.Amount > 0) || !(o.PeriodDays > 0)) return { promo: 0, after: 0, gross: 0, tax: 0, net: 0, effective: 0 };
     const promoDays = Math.min(Math.max(o.PromoDays || 0, 0), o.PeriodDays);
     const afterDays = o.PeriodDays - promoDays;
@@ -613,7 +1464,7 @@ export const Calc = {
     const main = s?.Currency || "PLN", cur = currency || main;
     if (cur === main) return value;
     const a = plnRate(cur, s), b = plnRate(main, s);
-    return a > 0 && b > 0 ? value * a / b : (cur === "PLN" ? value : 0);
+    return a > 0 && b > 0 ? value * a / b : null;   // MC-CALC-01: unknown, not 0 and not the unconverted amount (CALC-004)
   },
   rateMissing(currency, s) { const m = s?.Currency || "PLN"; return (currency || m) !== m && (!(plnRate(currency, s) > 0) || !(plnRate(m, s) > 0)); },
   stepN(start, freq, n) {
@@ -631,8 +1482,11 @@ export const Calc = {
       }
     }
   },
+  /** The next payment on or after this day. MC-RELEASE-01 (FR-09): never before the first payment (StartDate) when the entry has one; an entry
+   *  without it (every older profile) runs from its date in both directions, as before. */
   nextPayment(i, from) {
-    const start = parseDate(i.Date);
+    const start = parseDate(i.Date), first = i.StartDate ? parseDate(i.StartDate) : null;
+    if (first && first > from) from = first;
     if (i.Frequency === ONE_TIME) return start >= from ? start : null;
     let n = 0;
     if (start >= from) { while (this.stepN(start, i.Frequency, n - 1) >= from) n--; }
@@ -663,6 +1517,67 @@ export const Calc = {
       }
     }
     return list.sort((a, b) => a.date - b.date);
+  },
+  /** MC-RELEASE-01 (FR-02, FR-03, FR-04): everything that belongs to a period, for the reports. Two kinds of rows, never mixed up:
+   *  - recorded: expenses and money received with a date in the period (up to today);
+   *  - planned: regular income, regular payments and loan instalments that were due in the period, up to today, and have no entry of their own.
+   *  "upcoming" holds what is still to come after today, up to "until"; it is in no total.
+   *  A planned item counts from its first payment (StartDate). Without one it counts from its own date, or from the first recorded month when that is
+   *  earlier (the rule of older profiles); it never reaches back into months before anything was recorded.
+   *  Amounts that are unknown stay unknown (NaN), so does every total they belong to; "unknown" names them. */
+  periodFlows(d, from, to, until = null) {
+    const now = today(), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    from = day(from); to = day(to);
+    const end = to < now ? to : now, stop = until && day(until) > to ? day(until) : to, first = this.recordedSince(d), from0 = first ? monthStart(first) : null;
+    const rows = [], upcoming = [], money = v => typeof v === "number" && Number.isFinite(v) ? v : NaN;
+    const put = x => { if (x.date < from || x.date > stop) return; if (x.date <= end) rows.push(x); else if (x.date > now) upcoming.push({ ...x, planned: true }); };
+    for (const e of d.Expenses) { const t = parseDate(e.Date); if (!isNaN(t)) put({ dir: "out", date: t, category: e.Category || OTHER, name: e.Description || T(e.Category || OTHER), amount: money(e.Amount), planned: false, entry: e }); }
+    const salary = new Set();
+    for (const r of d.Received) {
+      const t = parseDate(r.Date); if (isNaN(t) || (r.Kind !== RECEIVED.income && r.Kind !== RECEIVED.salary)) continue;
+      if (r.Kind === RECEIVED.salary && !(r.Amount === 0)) salary.add(t.getFullYear() * 12 + t.getMonth());
+      put({ dir: "in", date: t, category: r.Kind, name: r.Description || T("Money received"), amount: money(r.Amount), planned: false, entry: r });
+    }
+    // Planned items: the days between their first payment and their last one
+    const days = (item, startDate, endDate) => {
+      const own = parseDate(item.Date), lo = startDate ? parseDate(startDate) : from0 && from0 < own ? from0 : own, hi = endDate ? parseDate(endDate) : null, out = [];
+      let next = this.nextPayment(item, lo > from ? lo : from), guard = 0;
+      while (next && next <= stop && (!hi || next <= hi) && guard++ < 4000) { out.push(next); if (item.Frequency === ONE_TIME) break; next = this.nextPayment(item, addDays(next, 1)); }
+      return out;
+    };
+    for (const i of d.Incomes.filter(x => x.Active)) for (const t of days(i, i.StartDate, i.EndDate)) {
+      if (salary.has(t.getFullYear() * 12 + t.getMonth())) continue;                           // the salary of this month was received: it replaces the planned one
+      put({ dir: "in", date: t, category: "planned", name: i.Name, amount: money(this.toPln(i.Amount, i.Currency, d.Settings)), planned: true, entry: i });
+    }
+    // A recorded expense stands for at most one planned payment
+    const used = new Set(), take = (list, t, ok) => { const e = list.filter(e => !used.has(e) && Math.abs(daysFrom(t, parseDate(e.Date))) <= 5 && ok(e)).sort((a, b) => Math.abs(parseDate(a.Date) - t) - Math.abs(parseDate(b.Date) - t))[0]; if (e) used.add(e); return !!e; };
+    if (moduleOn("loans")) {
+      const paid = d.Expenses.filter(e => e.Category === LOAN_CATEGORY), due = [];
+      for (const l of d.Loans.filter(l => (l.Remaining > 0 || Number.isNaN(l.Remaining)) && (l.MonthlyPayment > 0 || Number.isNaN(l.MonthlyPayment)))) {
+        const base = validDate(l.NextPayment) ? l.NextPayment : l.EndDate; if (!validDate(base)) continue;
+        const rule = { Date: base, Frequency: "Monthly" }, seen = validDate(l.NextPayment) || from0 ? null : isoDate(now);
+        for (const t of days(rule, seen, l.EndDate)) due.push({ l, t });
+      }
+      due.sort((a, b) => a.t - b.t);
+      const open = due.filter(({ l, t }) => !take(paid, t, e => Math.abs(e.Amount - l.MonthlyPayment) <= l.MonthlyPayment * 0.05));
+      for (const { l, t } of open) if (!take(paid, t, () => true)) put({ dir: "out", date: t, category: LOAN_CATEGORY, name: l.Name, amount: money(l.MonthlyPayment), planned: true, entry: l });
+    }
+    if (moduleOn("calendar"))
+      for (const r of (d.Recurring || []).filter(r => r.Active !== false && r.Kind !== "saving" && (r.Amount > 0 || Number.isNaN(r.Amount)))) for (const t of days(r, r.StartDate, r.EndDate))
+        if (!take(d.Expenses, t, e => isRecurringPayment(e, r, t))) put({ dir: "out", date: t, category: r.Category || OTHER, name: r.Name, amount: money(r.Amount), planned: true, entry: r });
+    const by = (a, b) => a.date - b.date; rows.sort(by); upcoming.sort(by);
+    const sum = f => rows.filter(f).reduce((s, x) => s + x.amount, 0);
+    // Every calendar month of the period, also one without entries
+    const months = [];
+    for (let m = monthStart(from); m <= end; m = addMonths(m, 1)) {
+      const mEnd = addDays(addMonths(m, 1), -1), mine = rows.filter(x => x.date >= m && x.date <= mEnd), s = f => mine.filter(f).reduce((a, x) => a + x.amount, 0);
+      months.push({ start: m, month: monthShort(m), income: s(x => x.dir === "in"), expenses: s(x => x.dir === "out"), plannedIn: s(x => x.dir === "in" && x.planned), plannedOut: s(x => x.dir === "out" && x.planned),
+        items: mine.length, recorded: mine.filter(x => !x.planned).length, current: +m === +monthStart(now), whole: m >= from && mEnd <= end && mine.length > 0 && (!first || this.isWholeMonth(m, first)) });
+    }
+    if (months.length && months[0].start.getFullYear() !== now.getFullYear()) months.forEach(m => { m.month += " " + String(m.start.getFullYear()).slice(2); });
+    return { from, to, end, until: stop, rows, upcoming, months, since: first, inflow: sum(x => x.dir === "in"), outflow: sum(x => x.dir === "out"),
+      recordedIn: sum(x => x.dir === "in" && !x.planned), recordedOut: sum(x => x.dir === "out" && !x.planned), plannedIn: sum(x => x.dir === "in" && x.planned), plannedOut: sum(x => x.dir === "out" && x.planned),
+      unknown: rows.filter(x => Number.isNaN(x.amount)) };
   },
   perMonth(freq) {
     const f = FREQUENCIES.find(x => x[0] === freq);
@@ -696,6 +1611,21 @@ export const Calc = {
     const invest = moduleOn("investments") && Hooks.investmentsTotal ? Hooks.investmentsTotal(d) : 0;
     total += invest; risky += invest;
     return { total, safe, risky, yearly, missing, invest };
+  },
+  /** MC-RELEASE-01 (FR-17): the month-end projection of the limited categories, or the reason why there is none. It needs at least 7 days of the month
+   *  and entries on at least 3 different days. Payments that come once a month or less (regular payments, 🔁, categories with a single entry)
+   *  count once; only the rest is continued at the same pace. */
+  budgetPace(d, categoriesWithLimit) {
+    const now = today(), start = monthStart(now), n = daysFrom(start, addMonths(start, 1)), day = now.getDate(), cats = new Set(categoriesWithLimit);
+    const mine = d.Expenses.filter(e => { const t = parseDate(e.Date); return cats.has(e.Category) && t >= start && t <= now; });
+    const regular = this.recurringIn(d, start, now).filter(x => cats.has(x.category)).reduce((s, x) => s + x.amount, 0);
+    const spent = mine.reduce((s, e) => s + e.Amount, 0) + regular, entryDays = new Set(mine.map(e => +parseDate(e.Date))).size;
+    const rare = new Set(d.Expenses.filter(e => e.Repeat && this.perMonth(e.Repeat) <= 1).map(seriesKey)), count = new Map();
+    for (const e of mine) { if (!count.has(e.Category)) count.set(e.Category, new Set()); count.get(e.Category).add(+parseDate(e.Date)); }
+    const paced = mine.filter(e => !rare.has(seriesKey(e)) && count.get(e.Category).size > 1).reduce((s, e) => s + e.Amount, 0);
+    const later = this.recurringIn(d, addDays(now, 1), addDays(addMonths(start, 1), -1)).filter(x => cats.has(x.category)).reduce((s, x) => s + x.amount, 0);
+    const available = day >= ESTIMATE_MIN_DAYS && entryDays >= ESTIMATE_MIN_ENTRIES && Number.isFinite(spent + later);
+    return { available, day, days: n, entryDays, spent, projected: available ? spent + paced / day * (n - day) + later : null };
   },
   spentThisMonth(category) {
     const start = monthStart(today()), end = addMonths(start, 1);
@@ -845,10 +1775,18 @@ export const Advisor = {
     const cov = Calc.coverage(d), months = cov.months;
     if (!months.length) return [];
     const map = new Map();
-    for (const m of months) for (const e of m.items) if (!filter || filter(e)) map.set(e.Category, (map.get(e.Category) || 0) + e.Amount);
-    return [...map.entries()].map(([category, sum]) => ({ category, perMonth: sum / cov.units }));
+    for (const m of months) for (const e of m.items) if (!filter || filter(e)) map.set(e.Category, (map.get(e.Category) || 0) + e.Amount * cov.weight(e));
+    return [...map.entries()].map(([category, perMonth]) => ({ category, perMonth }));
   },
   topNonEssential(d) { return this.perCategory(d, e => !e.Essential).sort((a, b) => b.perMonth - a.perMonth).slice(0, 3); },
+  /** The essential part of Calc.spending, per category: what is marked as essential (not what a category usually is), loan instalments and essential regular payments. */
+  essentialByCategory(d) {
+    const map = new Map(), put = (k, v) => map.set(k, (map.get(k) || 0) + v);
+    for (const c of this.perCategory(d, e => e.Essential)) put(c.category, c.perMonth);
+    const loans = Calc.loanPayments(d); if (loans > 0) put(LOAN_CATEGORY, loans);
+    for (const [category, perMonth] of Calc.recurringPerMonth(d).byCategory) if (findCategory(category)?.Essential) put(category, perMonth);
+    return [...map.entries()].map(([category, perMonth]) => ({ category, perMonth })).sort((a, b) => b.perMonth - a.perMonth);
+  },
   spendingByCategory(d) {
     const list = this.perCategory(d);
     const loans = Calc.loanPayments(d);
@@ -907,7 +1845,8 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
   // 1. Category tips (cigarettes, shopping, groceries...): the biggest ones first, at most 6
   let n = 0;
   for (const c of cats) {
-    const r = categoryRule(c.category); if (!r || c.perMonth < fromPln(r.min) || n >= 6) continue;
+    const r = categoryRule(c.category); if (!r) continue;
+    const min = fromPln(r.min); if (min === null || c.perMonth < min || n >= 6) continue;   // MC-CALC-01: no rate → no złoty threshold → no tip
     const name = T(c.category), year = c.perMonth * 12, save = year * r.cut;
     add(r.info ? "insight" : "money", T(r.title, pln(r.title.includes("a year") ? year : c.perMonth)),
       T(r.text, pln(c.perMonth), pln(year), pln(futureValue(c.perMonth, rateForGrowth, 5)), pln(save)), save, "expenses");
@@ -920,15 +1859,15 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
     const sumBy = m => m.items.reduce((map, e) => map.set(e.Category, (map.get(e.Category) || 0) + e.Amount), new Map());
     const now = sumBy(lastM), prev = before.map(sumBy);
     const ups = [...now.entries()].map(([k, v]) => ({ k, v, was: prev.reduce((s, m) => s + (m.get(k) || 0), 0) / prev.length }))
-      .filter(x => x.was > 0 && x.v - x.was >= fromPln(150) && x.v >= x.was * 1.3).sort((a, b) => (b.v - b.was) - (a.v - a.was)).slice(0, 2);
+      .filter(x => x.was > 0 && x.v - x.was >= (fromPln(150) ?? Infinity) && x.v >= x.was * 1.3).sort((a, b) => (b.v - b.was) - (a.v - a.was)).slice(0, 2);
     for (const u of ups) add("insight", T("\"{0}\" went up in {1}", T(u.k), monthName(lastM.start)),
       T("{0} in {1}, against {2} a month on average before (+{3}%). A one-off – or a new habit worth watching?", pln(u.v), monthName(lastM.start), pln(u.was), Math.round((u.v / u.was - 1) * 100)), 0, "expenses");
   }
   // 3. Many small payments ("latte effect")
   const cov = Calc.coverage(d);
-  const small = cov.months.flatMap(m => m.items).filter(e => e.Amount > 0 && e.Amount < fromPln(30) && e.Category !== LOAN_CATEGORY);
-  const smallCount = small.length / cov.units, smallSum = small.reduce((s, e) => s + e.Amount, 0) / cov.units;
-  if (smallCount >= 25 && smallSum >= fromPln(250))
+  const small = cov.months.flatMap(m => m.items).filter(e => e.Amount > 0 && e.Amount < (fromPln(30) ?? -Infinity) && e.Category !== LOAN_CATEGORY);
+  const smallCount = small.reduce((s, e) => s + cov.weight(e), 0), smallSum = small.reduce((s, e) => s + e.Amount * cov.weight(e), 0);
+  if (smallCount >= 25 && smallSum >= (fromPln(250) ?? Infinity))
     add("money", T("Small payments add up: {0} a month", pln(smallSum)),
       T("About {0} payments under 30 zł a month – coffee, snacks, small shopping – together {1} a month, {2} a year. Set a weekly limit for them, or take one cash amount per week. A fifth less saves {3} a year.", Math.round(smallCount), pln(smallSum), pln(smallSum * 12), pln(smallSum * 12 * 0.2)), smallSum * 12 * 0.2, "expenses");
   // 4. Too much in "Other": the plan can't see where it goes
@@ -949,10 +1888,10 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
         T("A common rule is at most 30–35%. Over a few years it can pay to look at a cheaper flat, a flatmate, or – with a mortgage – a refinance (see Loans vs. the market)."), 0, "expenses");
   }
   // 7. Savings goals: is the monthly surplus enough?
-  const open = (d.Goals || []).map(g => ({ g, saved: goalSaved(g, d) })).filter(x => x.saved < x.g.Target && x.g.TargetDate);
+  // MC-CALC-01: goals whose need cannot be known (no rate for the linked account, invalid date) are left out instead of counted as 0 saved
+  const open = (d.Goals || []).map(g => goalMonthly(g, d)).filter(x => x.perMonth > 0);
   if (open.length) {
-    const monthsTo = t => Math.max(1, (t.getFullYear() - today().getFullYear()) * 12 + t.getMonth() - today().getMonth());
-    const need = open.reduce((s, x) => s + (x.g.Target - x.saved) / monthsTo(parseDate(x.g.TargetDate)), 0);
+    const need = open.reduce((s, x) => s + x.perMonth, 0);
     if (left < need)
       add("safety", T("Your goals need {0} a month", pln(need)),
         T("To reach your savings goals on time you need {0} a month, but only {1} is left after your outflows. Push a date back, lower a target, or find the difference in the tips above.", pln(need), pln(Math.max(0, left))), 0, "budget");
@@ -973,7 +1912,7 @@ function moreAdvice(d, add, { income, avg, spending, left, p, target, missing, b
       T("Your safe money is well above your target. Money you won't need for years can earn more, e.g. in 4- or 10-year inflation-linked treasury bonds (COI, EDO) or an IKE without the 19% tax."), extra * 0.01, "portfolio");
   }
   // 11. IKZE: lower income tax
-  if (left > 300 && missing <= 0 && target > 0) {
+  if (left > 300 && missing <= 0 && target > 0 && fromPln(11304) !== null) {   // MC-CALC-01: the IKZE limit needs the złoty rate
     const yearly = Math.min(left * 12, fromPln(11304));
     add("money", T("IKZE could lower your tax by about {0} a year", pln(yearly * 0.12)),
       T("Payments into an IKZE are deducted from your taxable income: putting {0} a year in returns about {1} in your tax settlement (12% tax bracket; 32% above 120 000 zł). The money is for retirement.", pln(yearly), pln(yearly * 0.12)), yearly * 0.12, "portfolio");
@@ -985,7 +1924,7 @@ export function healthCheck(d) {
   const income = Calc.totalIncome(d), avg = Calc.spending(d);
   if (!(income > 0) || !(avg.monthsUsed > 0)) return [];
   const spending = avg.essential + avg.nonEssential, left = income - spending, p = Calc.portfolio(d), em = Calc.emergency(d.Settings);
-  const pc = v => Math.round(v * 100) + "%";
+  const pc = v => Number.isFinite(v) ? Math.round(v * 100) + "%" : "–";   // Rev2 (L-12): an unknown share is "not available"
   const rows = [];
   const r = left / income;
   rows.push({ label: T("Savings rate"), value: savingsRateText(left, income), aim: T("20% or more"), state: r >= 0.2 ? "good" : r >= 0.1 ? "warn" : "bad" });
@@ -995,7 +1934,7 @@ export function healthCheck(d) {
   if (housing > 0) rows.push({ label: T("Housing"), value: pc(housing / income), aim: T("up to 35%"), state: housing / income <= 0.35 ? "good" : housing / income <= 0.45 ? "warn" : "bad" });
   const loans = Calc.loanPayments(d);
   if (loans > 0) rows.push({ label: T("Loan payments"), value: pc(loans / income), aim: T("up to 30%"), state: loans / income <= 0.3 ? "good" : loans / income <= 0.45 ? "warn" : "bad" });
-  const ess = em.monthly || avg.essential;
+  const ess = Number.isNaN(em.monthly) ? NaN : em.monthly || avg.essential;   // Rev2 (L-12): unknown essential costs are not replaced by the spending average
   if (ess > 0) { const m = p.safe / ess; rows.push({ label: T("Emergency fund"), value: T("{0} months", (Math.round(m * 10) / 10).toString().replace(".", ",")), aim: T("3–6 months"), state: m >= 3 ? "good" : m >= 1 ? "warn" : "bad" }); }
   if (p.safe > 0) { const yr = p.yearly / Math.max(1, p.total - (p.invest || 0)) * 100; rows.push({ label: T("Interest on your savings"), value: fmtPct(yr), aim: T("about the NBP rate or more"), state: yr >= 4 ? "good" : yr >= 2 ? "warn" : "bad" }); }
   return rows;
@@ -1031,15 +1970,25 @@ export function summary(d) {
 /** Estimate of the monthly net pay from the gross pay for an employment contract (umowa o pracę) in Poland, 2026 rules:
  *  social insurance 13.71%, health insurance 9%, income tax 12% (32% above 120 000 zł a year), tax-free amount
  *  30 000 zł a year (300 zł less tax per month), costs of earning 250 zł per month. Without PPK and the under-26 relief. */
-export function netFromGross(gross) {
-  if (!(gross > 0)) return 0;
-  const social = Math.round(gross * 0.1371 * 100) / 100;
-  const health = Math.round((gross - social) * 0.09 * 100) / 100;
-  const base = Math.max(0, Math.round(gross - social - 250));
-  const yearly = base * 12;
-  const yearTax = yearly <= 120000 ? yearly * 0.12 - 3600 : 120000 * 0.12 - 3600 + (yearly - 120000) * 0.32;
-  const tax = Math.max(0, Math.round(yearTax / 12));
-  return Math.round((gross - social - health - tax) * 100) / 100;
+// MC-CALC-01 (CALC-005): the net pay of one month (1 = January … 12 = December) of a year with the same gross every month and one
+// employer, as payroll withholds it: each social contribution rounded to the grosz, pension and disability stop at the yearly cap
+// (TAX.zusYearLimit), health 9 % of (gross − social), monthly tax base rounded to the złoty, advance = 12 % (32 % for the part of the
+// running total above TAX.pit.threshold) − 1/12 of the yearly reduction (PIT-2), rounded to the złoty. Standard costs 250 zł, no PPK,
+// no reliefs. All figures from tax-rates.js. Invalid gross or month → null (was 0 and the yearly average); 0 gross → 0.
+export function netFromGross(gross, month = 1) {
+  if (typeof gross !== "number" || !Number.isFinite(gross) || gross < 0 || !Number.isInteger(month) || month < 1 || month > 12) return null;
+  if (gross === 0) return 0;
+  const z = TAX.zus, p = TAX.pit, red = p.taxFree * p.low / 12, g2 = v => Math.round(v * 100) / 100;
+  let cumGross = 0, cumBase = 0, net = 0;
+  for (let m = 1; m <= month; m++) {
+    const capped = Math.min(gross, Math.max(0, TAX.zusYearLimit - cumGross)); cumGross += gross;
+    const social = g2(capped * z.pension) + g2(capped * z.disability) + g2(gross * z.sickness);
+    const health = g2((gross - social) * TAX.health), base = Math.max(0, Math.round(gross - social - TAX.kup.standard));
+    const low = Math.max(0, Math.min(base, p.threshold - cumBase)), high = base - low; cumBase += base;
+    const advance = Math.max(0, Math.round(low * p.low + high * p.high - red));
+    net = g2(gross - social - health - advance);
+  }
+  return net;
 }
 
 // ---------------------------------------------------------------- repeating expenses (🔁)
@@ -1125,6 +2074,20 @@ export function duePromos(d) {
     .sort((a, b) => a.p.daysLeft - b.p.daysLeft);
 }
 
+/** MC-RELEASE-01 (FR-08): the end of a term (optional, entered by the user; never worked out or guessed). It says nothing about what the bank pays back.
+ *  MaturityRemind: how many days before it MoneyCompass reminds (7 when the entry has no own number, -1 = no reminder). */
+export const MATURITY_REMIND = 7, MATURITY_CHOICES = [0, 1, 3, 7, 14, 30, -1];
+export function maturity(h) {
+  if (!h || !validDate(h.MaturityDate)) return null;
+  const end = parseDate(h.MaturityDate), daysLeft = Math.round((end - today()) / 86400000), n = h.MaturityRemind;
+  return { end, daysLeft, ended: daysLeft < 0, before: Number.isInteger(n) && n >= -1 && n <= 365 ? n : MATURITY_REMIND };
+}
+/** Terms that end within the reminder period, or ended in the last 60 days (and were not dealt with). */
+export function dueMaturities(d) {
+  return d.Holdings.map(h => ({ h, p: maturity(h) })).filter(x => x.p && x.p.before >= 0 && x.p.daysLeft <= x.p.before && x.p.daysLeft >= -60 && x.h.MaturityDone !== x.h.MaturityDate)
+    .sort((a, b) => a.p.daysLeft - b.p.daysLeft);
+}
+
 // ---------------------------------------------------------------- loans: does it add up?
 
 /** Months needed to pay back what is left with this monthly payment (with interest), or Infinity. */
@@ -1142,11 +2105,15 @@ export function loanNextPayment(l) {
   if (!base || isNaN(base)) return addMonths(today(), 1);
   return Calc.nextPayment({ Date: isoDate(base), Frequency: "Monthly" }, today()) || base;
 }
+/** MC-CALC-01: the first payment of a loan's plan: the date entered when it is a real calendar date, otherwise (none entered, or an
+ *  unreadable stored value) the next payment by the rule above. An unreadable date must not become today, nor an invalid Date that
+ *  would empty the whole loan schedule. */
+const firstPayment = l => validDate(l.NextPayment) ? parseDate(l.NextPayment) : loanNextPayment(l);
 /** Worked out from what was left on the day you entered it, the monthly payment and the interest:
  *  the debt-free date, the payments still to go and about how much is left today. */
 export function loanPlan(l) {
   const needed = loanMonthsNeeded(l);
-  const first = parseDate(l.NextPayment || "") || loanNextPayment(l);
+  const first = firstPayment(l);
   const end = needed === Infinity || needed <= 0 ? null : addMonths(first, needed - 1);
   // Payments that have already been made since then (on the payment day, every month)
   let done = 0;
@@ -1168,7 +2135,7 @@ export function loanSchedule(d) {
   const loans = (d.Loans || []).filter(l => l.Remaining > 0 && l.MonthlyPayment > 0);
   if (!loans.length) return null;
   const per = loans.map(l => {
-    const first = monthStart(parseDate(l.NextPayment || "") || loanNextPayment(l)), r = (+l.RatePercent || 0) / 100 / 12, P = +l.MonthlyPayment;
+    const first = monthStart(firstPayment(l)), r = (+l.RatePercent || 0) / 100 / 12, P = +l.MonthlyPayment;
     const n = Math.min(loanMonthsNeeded(l), 600);
     return { first, r, P, n: n === Infinity ? 600 : n, A0: +l.Remaining, prin0: l.Original > l.Remaining ? l.Original - l.Remaining : 0, int0: +l.InterestPaid || 0 };
   });
@@ -1193,7 +2160,7 @@ export function loanSchedule(d) {
 export function planLoan(l) {
   if (!l.NextPayment) l.NextPayment = isoDate(loanNextPayment(l));
   const p = loanPlan(l);
-  l.EndDate = p.end ? isoDate(p.end) : isoDate(addMonths(parseDate(l.NextPayment), 1200));
+  l.EndDate = p.end ? isoDate(p.end) : isoDate(addMonths(firstPayment(l), 1200));
   l.Planned = true;
   return p;
 }

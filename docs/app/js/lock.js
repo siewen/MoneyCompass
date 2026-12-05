@@ -128,9 +128,12 @@ export function lock(next = null, note = "") {
   input?.addEventListener("keydown", e => { if (e.key === "Enter") open(); });
   el.querySelector(".lock-switch select")?.addEventListener("change", e => {
     if (!e.target.value) return;
-    switchTo(e.target.value); el.remove(); locked = false;
-    const n = after; rebuild();
-    if (hasPin()) lock(n); else { document.body.classList.remove("is-locked"); n && n(); }
+    switchTo(e.target.value).then(r => {
+      if (!r.ok) { toast(T("The profile was not changed: your changes could not be saved first. They are still on the screen."), "bad"); e.target.value = ""; return; }
+      el.remove(); locked = false;
+      const n = after; rebuild();
+      if (hasPin()) lock(n); else { document.body.classList.remove("is-locked"); n && n(); }
+    });
   });
   el.querySelector(".lock-forgot")?.addEventListener("click", async ev => {
     ev.preventDefault();
@@ -138,8 +141,9 @@ export function lock(next = null, note = "") {
       T("The PIN can't be shown or reset – that is what keeps others out.\nYou can delete this profile from this browser and then load your saved profile file (it has the PIN you had when you saved it), or start fresh."),
       T("Delete this profile"), T("Cancel"), true);
     if (!ok) return;
-    deleteProfile(State.id); el.remove(); locked = false; document.body.classList.remove("is-locked");
-    rebuild(); toast(T("The profile was deleted from this browser."), "good");
+    if (!(await deleteProfile(State.id))) { toast(T("The profile could not be deleted. Nothing was changed."), "bad"); return; }
+    el.remove(); locked = false; document.body.classList.remove("is-locked");
+    rebuild(); toast(T("The profile was deleted from this browser. A copy of its data is kept in Recovery copies."), "good");
   });
   setTimeout(() => (input || el.querySelector(".lock-open")).focus(), 50);
 }
@@ -170,13 +174,13 @@ export function pinDialog(done = () => {}) {
     <form class="pin-form">
       ${had ? `<label class="field"><span>${esc(T("Current PIN"))}</span><input type="password" inputmode="numeric" name="old" maxlength="8" autocomplete="off"></label>` : ""}
       <label class="field"><span>${esc(had ? T("New PIN") : T("PIN"))}</span><input type="password" inputmode="numeric" name="pin" maxlength="8" autocomplete="off"></label>
-      <label class="field"><span>${esc(T("Repeat the PIN"))}</span><input type="password" inputmode="numeric" name="pin2" maxlength="8" autocomplete="off"></label>
+      <label class="field"><span>${esc(T("Repeat the PIN"))}</span><input type="password" inputmode="numeric" name="pin2" maxlength="8" autocomplete="off"></label><button type="submit" hidden></button>
     </form>
     <p class="hint">${esc(T("Write it down somewhere safe: a forgotten PIN can't be reset. The PIN keeps others on this device out of the app; it does not encrypt your data."))}</p>
     <div class="box-buttons"><button class="btn main" data-p="save">${esc(had ? T("Save new PIN") : T("Set PIN"))}</button>
       ${had ? `<button class="btn danger" data-p="remove">${esc(T("Remove PIN"))}</button>` : ""}<button class="btn second" data-close>${esc(T("Cancel"))}</button></div>`, { width: 440, cls: "box" });
   const f = p.el.querySelector("form"), v = n => (f.elements[n]?.value || "").trim();
-  f.onsubmit = e => e.preventDefault();
+  f.onsubmit = e => { e.preventDefault(); p.el.querySelector('[data-p="save"]').click(); };
   const oldOk = async () => { if (!had) return true; if (await checkPin(v("old"))) return true; toast(T("The current PIN is wrong."), "bad"); return false; };
   p.el.querySelector('[data-p="save"]').onclick = async () => {
     if (!(await oldOk())) return;

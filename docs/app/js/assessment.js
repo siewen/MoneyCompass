@@ -15,6 +15,7 @@ export const STATES = {
   debt:        { name: "Debt Risk",                color: "#F97316", icon: "🟠" },
   opportunity: { name: "Optimization Opportunity", color: "#22D3EE", icon: "💡" },
   start:       { name: "Getting started",          color: "#94A3B8", icon: "🌱" },
+  incomplete:  { name: "Incomplete data",          color: "#94A3B8", icon: "⚠️" },   // MC-TECH-01 Rev2 (L-12): stored amounts that cannot be read
 };
 const routeOf = g => !g ? "" : g.startsWith("@") ? "optcenter" : g;
 const pc = v => Math.round(v * 100) + "%";
@@ -69,6 +70,7 @@ let source = null;
 export const setAssessSource = f => { source = f; };
 export function currentAssessment() { if (source) { try { source(); } catch (e) { console.warn("assessment failed", e); } } return lastAssessment; }
 export function assess(c) {
+  if (c.incomplete) c = { ...c, has: false };   // MC-TECH-01 Rev2 (L-12): no state, problem, opportunity or score is worked out from unknown amounts
   const r = advise(c), s = r.snap, st = r.status, P = r.primary;
   const lead = {
     debt: T("Debt is the most urgent topic."), critical: T("Your finances are in a critical state."), warning: T("Your finances need attention."),
@@ -85,6 +87,7 @@ export function assess(c) {
   if (!s.has) risk = T("Without numbers, risks stay invisible.");
   else if (s.neg) risk = T("Your savings shrink every month while spending is above income.");
   else if (s.dti > 0.2) risk = T("High loan payments leave little room if your income drops.");
+  else if (!s.fullEF && !(s.target > 0) && s.safe > 0) risk = T("Without an emergency fund target it is not known whether your savings would last.");
   else if (!s.fullEF) risk = T("An unexpected bill or a lost job would go straight onto a loan or card.");
   else risk = T("No major risk visible. Keep the emergency fund full.");
   const doNothing = !s.has ? T("Nothing changes, and you stay without a clear picture.") : bad ? bad.doNothing : opp ? opp.doNothing : T("Nothing bad. Your situation stays as it is.");
@@ -94,6 +97,9 @@ export function assess(c) {
   if (!s.has) { add({ icon: "💶", title: T("Add your income"), desc: T("Your salary and other income."), btn: T("Open Inflows"), go: "income" }); add({ icon: "🛒", title: T("Add your spending"), desc: T("Enter or import your expenses."), btn: T("Open Outflows"), go: "expenses" }); add({ icon: "🏦", title: T("Add your savings"), desc: T("Bank accounts and cash, with their interest."), btn: T("Open Savings"), go: "portfolio" }); }
   else r.states.forEach(x => { if (x.kind === "positive" || (x.kind === "opportunity" && !(x.potential > 0))) return; x.actions.forEach(add); });
   lastAssessment = r;
+  if (c.incomplete) return { ...r, state: "incomplete", text: T("Some stored amounts of this profile could not be read, so MoneyCompass cannot assess your finances: totals that depend on them would be incomplete. Correct them first."),
+    problem: T("Some stored amounts could not be read."), win: T("Available once the amounts are corrected."), problemGo: "", winGo: "", risk: T("Incomplete totals could look better or worse than your real position."),
+    doNothing: T("The totals that depend on these amounts stay unavailable."), actions: [{ icon: "✏️", title: T("Correct the amounts that could not be read"), desc: T("Type the right amounts; the original values are kept until you save."), btn: T("Correct amounts…"), go: "@fix-amounts" }], dti: s.dti };
   return { ...r, state: st, text, problem, win, problemGo: routeOf(bad && bad.target), winGo: routeOf(opp && opp.target), risk, doNothing, actions: act.slice(0, 3), dti: s.dti };
 }
 
@@ -122,7 +128,7 @@ export function assessmentHtml(a, wealth, wl, part = "all") {
       <div class="oa-sub"><span>🛡️ <b>${esc(T("Main risk"))}:</b> ${esc(a.risk)}</span><span>⏳ <b>${esc(T("If you do nothing"))}:</b> ${esc(a.doNothing)}</span></div>
       ${potLine}
       <small class="oa-note">${esc(T("General information based on your own numbers. It is not personal financial advice."))} <button class="oa-tour" data-tour>${esc(T("Take the tour"))}</button></small></div>
-    <div class="nw-card oa-score" data-go="networth" title="${esc(T("Your Wealth Score – click to open Net Worth"))}"><small>${esc(T("Wealth Score"))}</small>${a.state === "start" ? ring(0, "–", "/100", 132) : ring(wealth, String(wealth), "/100", 132)}<b>${esc(a.state === "start" ? T("Add your data") : wl)}</b></div>
+    <div class="nw-card oa-score" data-go="networth" title="${esc(T("Your Wealth Score – click to open Net Worth"))}"><small>${esc(T("Wealth Score"))}</small>${a.state === "start" || a.state === "incomplete" ? ring(0, "–", "/100", 132) : ring(wealth, String(wealth), "/100", 132)}<b>${esc(a.state === "start" ? T("Add your data") : a.state === "incomplete" ? T("Not available") : wl)}</b></div>
   </section>`;
 }
 

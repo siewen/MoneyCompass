@@ -1,7 +1,7 @@
 // Module "Taxes & Payroll": a rough estimate gross ↔ net for an employment contract in Poland, with the tax bracket you fall into.
 // All rates live in tax-rates.js. This is an estimate, not tax advice.
 import { T, State, save, pln, num, plain, uuid, mainCur } from "./core.js";
-import { esc, card, field, numInput, textInput, select, check, confirmBox, toast, popup, download, stamp } from "./ui.js";
+import { esc, card, field, hint, numInput, textInput, select, check, confirmBox, toast, popup, download, stamp } from "./ui.js";
 import { donut } from "./charts.js";
 import { si, IC, ring } from "./page-head.js";
 
@@ -15,7 +15,10 @@ function calcEmp(gross, o = {}) {
   const ct = o.contract || "uop", noS = !!o.noSocial || ct === "dzielo" || (ct === "zlecenie" && !!o.student), noH = ct === "dzielo" || (ct === "zlecenie" && !!o.student), noSick = ct === "zlecenie" && !o.sickVol; let kupLeft = o.kupRate === TAX.zlecenie.kupCopyright ? TAX.zlecenie.copyrightLimit : Infinity;
   const z = TAX.zus, kup = (o.raisedCosts ? TAX.kup.raised : TAX.kup.standard), ben = o.benefit || 0, bonuses = o.bonuses || [], bonus = bonuses.reduce((a, b) => a + b.amount, 0);
   gross += o.allowance || 0;
-  let cum = 0, pen = 0, dis = 0, sick = 0, health = 0, base = 0, first = null, ppkEmp = 0, ppkEr = 0; const months = []; const pit = TAX.pit, red = o.pit2 === false ? 0 : pit.taxFree * pit.low, ex = o.under26 || (ct === "zlecenie" && o.student) ? TAX.youngLimit : 0; let tPaid = 0, taxableC = 0, zTax = 0, sickDays = 0;
+  let cum = 0, pen = 0, dis = 0, sick = 0, health = 0, base = 0, first = null, ppkEmp = 0, ppkEr = 0; const months = []; const pit = TAX.pit, red = o.pit2 === false ? 0 : pit.taxFree * pit.low;
+  // MC-CALC-01 (TAX-002): the under-26 relief covers employment and mandate contracts only, not a contract for specific work (art. 21 ust. 1 pkt 148 lit. a–e)
+  const young = (ct === "uop" || ct === "zlecenie") && (!!o.under26 || (ct === "zlecenie" && !!o.student));
+  let revC = 0, taxRevC = 0, socDedC = 0, kupC = 0; let tPaid = 0, taxableC = 0, zTax = 0, sickDays = 0;
   if (o.sick && o.sick.length) { var normal = calcEmp(gross - (o.allowance || 0), { ...o, sick: [] }).first; }
   let cnt = 0;
   for (let m = 0; m < 12; m++) {
@@ -28,12 +31,18 @@ function calcEmp(gross, o = {}) {
     const daily = gm * (1 - z.pension - z.disability - z.sickness) / 30 * TAX.sick.rate, sickPay = daily * dE, zusBen = daily * dZ, hz = zusBen * TAX.health, tz = zusBen * pit.low; zTax += tz;
     const g = gm * (30 - dE - dZ) / 30 + sickPay + ben + bonuses.filter(b => b.month === m).reduce((a, b) => a + b.amount, 0), pb = Math.min(g, Math.max(0, TAX.zusYearLimit - cum)); cum += g;
     const p = noS ? 0 : pb * z.pension, d = noS ? 0 : pb * z.disability, s = noS || noSick ? 0 : (g - sickPay) * z.sickness, soc = p + d + s, h = noH ? 0 : (g - soc) * TAX.health;
-    const kupM = o.kupRate ? Math.min(Math.max(0, g - soc) * o.kupRate, kupLeft) : kup; kupLeft -= kupM;
     const pe = o.ppk ? g * TAX.ppk.employee : 0, pr = o.ppk ? g * TAX.ppk.employer : 0;
+    // MC-CALC-01 (TAX-001): the under-26 relief exempts REVENUE (art. 21 ust. 1 pkt 148 PIT Act), in date order, up to TAX.youngLimit a year.
+    // Social contributions on the exempt part are not deductible (art. 26 ust. 1 pkt 2), percentage costs are counted only on the taxable
+    // part, and the flat monthly costs count for the whole year but never above the taxable revenue (art. 22 ust. 3b; MF objaśnienia 2022).
+    const rev = g + pr, exM = young ? Math.min(rev, Math.max(0, TAX.youngLimit - revC)) : 0, share = rev > 0 ? (rev - exM) / rev : 0; revC += rev;
+    const kupM = o.kupRate ? Math.min(Math.max(0, g * share - soc * share) * o.kupRate, kupLeft) : kup; kupLeft -= kupM;
     pen += p; dis += d; sick += s; health += h + hz; ppkEmp += pe; ppkEr += pr; base += Math.max(0, g - soc - kupM + pr);
+    taxRevC += rev - exM; socDedC += soc * share; kupC += kupM;
     // Polish payroll: tax is settled on the running total since January, so the 12% → 32% change happens in the month the total passes the threshold
-    taxableC = Math.max(0, base - ex);
-    const tCum = Math.max(tPaid, taxableC <= pit.threshold ? Math.max(0, taxableC * pit.low - red * cnt / 12) : pit.threshold * pit.low - red + (taxableC - pit.threshold) * pit.high);
+    taxableC = young ? Math.max(0, taxRevC - socDedC - (o.kupRate ? kupC : Math.min(kupC, taxRevC))) : base;
+    // MC-CALC-01 (TAX-008): the reduction stays 1/12 a month after the threshold too (art. 31b PIT Act sets no threshold condition)
+    const tCum = Math.max(tPaid, taxableC <= pit.threshold ? Math.max(0, taxableC * pit.low - red * cnt / 12) : pit.threshold * pit.low - red * cnt / 12 + (taxableC - pit.threshold) * pit.high);
     months.push({ m, gross: g - ben + zusBen, ins: p + d + s + h + hz, ppk: pe, tax: tCum - tPaid + tz, sick: sd, manualNet: manualNet ? manualNet.net : 0, high: taxableC > pit.threshold, bonus: bonuses.filter(b => b.month === m).reduce((a, b) => a + b.amount, 0) }); tPaid = tCum;
     if (!first) first = { pension: r2(p), disability: r2(d), sickness: r2(s), health: r2(h), ppk: r2(pe), base: Math.max(0, g - soc - kupM + pr) };
   }
@@ -50,25 +59,45 @@ function calcEmp(gross, o = {}) {
     over: Math.max(0, taxable - pit.threshold), room: Math.max(0, pit.threshold - taxable), effective: grossYear > 0 ? (social + health + tax) / grossYear : 0 };
 }
 /** Own business (B2B): `gross` = revenue a month without VAT; o.costs = business costs a month. Same result shape as calcEmp. */
+/** MC-CALC-01 (TAX-007): Mały ZUS Plus base = last year's business income ÷ calendar days of activity × 30 (to the grosz) × 0.5 (to the grosz),
+ *  between zusPlus.min and zusPlus.max (art. 18c ustawy o sus). o.zusPlusDays: days of activity last year (60–366, default 365 = a whole 2025).
+ *  The Labour and Solidarity Fund (2.45%) is due when the base is at least the minimum wage (art. 259 ustawy o rynku pracy). */
+function plusZus(o) {
+  const B = TAX.b2b, zp = B.zusPlus, g2 = v => Math.round(v * 100) / 100;
+  const days = o.zusPlusDays === undefined || o.zusPlusDays === null || o.zusPlusDays === "" ? 365 : +o.zusPlusDays;
+  const income = num(o.zusPlusIncome) || 0, ok = Number.isInteger(days) && days >= 60 && days <= 366;
+  const base = Math.min(zp.max, Math.max(zp.min, g2(g2(income / (ok ? days : 365) * 30) * zp.factor)));
+  return { ...B.zus.pref, base, fund: base >= TAX.minWage ? B.zus.full.fund : 0, daysProblem: !ok };
+}
 function calcB2B(gross, o = {}) {
-  const B = TAX.b2b, pit = TAX.pit, zt = o.zus || "full", zp = B.zusPlus, Z = zt === "plus" ? { ...B.zus.pref, base: Math.min(zp.max, Math.max(zp.min, Math.round((num(o.zusPlusIncome) || 0) / 365 * 30 * zp.factor * 100) / 100)) } : B.zus[zt], costs = o.costs || 0, form = o.taxForm || "linear", rate = o.lumpRate || 0.12;
+  const B = TAX.b2b, pit = TAX.pit, zt = o.zus || "full", zp = B.zusPlus, Z = zt === "plus" ? plusZus(o) : B.zus[zt], costs = o.costs || 0, form = o.taxForm || "linear", rate = o.lumpRate || 0.12;
   const socM = zt === "none" ? 0 : Z.base * (Z.pension + Z.disability + Z.accident + Z.fund + (o.zusSick ? Z.sickness : 0));
   const socP = zt === "none" ? 0 : Z.base * Z.pension, socD = zt === "none" ? 0 : Z.base * Z.disability, socS = zt === "none" ? 0 : socM - socP - socD;
   const red = pit.taxFree * pit.low, months = []; let base = 0, tPaid = 0, healthY = 0, taxableC = 0, dedLeft = B.healthDeductLimit;
-  const lumpHealth = B.health.lump.find(([lim]) => gross * 12 <= lim)[1] * B.health.scale;
+  // MC-CALC-01 (TAX-003): ryczałt health is paid each month from the bracket of the revenue since 1 January (art. 81 ust. 2f ustawy o
+  // świadczeniach); the yearly obligation uses the bracket of the whole year's revenue (ust. 2e), and the difference is paid with the April
+  // contribution of the next year (ust. 2j–2l). "health" below is that yearly obligation, months[].ins hold what is paid in the month.
+  const lumpBase = rev => B.health.lump.find(([lim]) => rev <= lim)[1], lumpYear = Math.round(12 * lumpBase(gross * 12) * B.health.scale * 100) / 100;
+  let revC = 0, lumpPaid = 0;
   for (let m = 0; m < 12; m++) {
     const inc = Math.max(0, gross - costs - socM), min = m === 0 ? B.health.minJan : B.health.min;
-    const h = form === "lump" ? lumpHealth : Math.max(min, inc * (form === "linear" ? B.health.linear : B.health.scale));
+    revC += gross;
+    const h = form === "lump" ? Math.round(lumpBase(revC) * B.health.scale * 100) / 100 : Math.max(min, inc * (form === "linear" ? B.health.linear : B.health.scale));
+    if (form === "lump") lumpPaid += h;
     let tCum;
     if (form === "linear") { const dd = Math.min(h, dedLeft); dedLeft -= dd; base += Math.max(0, inc - dd); taxableC = base; tCum = taxableC * B.linear; }
     else if (form === "lump") { base += Math.max(0, gross - socM); taxableC = base; tCum = taxableC * rate; }
-    else { base += inc; taxableC = Math.max(0, base - (o.under26 ? TAX.youngLimit : 0)); tCum = Math.max(tPaid, taxableC <= pit.threshold ? Math.max(0, taxableC * pit.low - (o.pit2 === false ? 0 : red) * (m + 1) / 12) : pit.threshold * pit.low - (o.pit2 === false ? 0 : red) + (taxableC - pit.threshold) * pit.high); }
+    // MC-CALC-01: business income is not covered by the under-26 relief (TAX-004: a stale flag from another contract type no longer counts);
+    // the reduction stays 1/12 a month after the threshold too (TAX-008)
+    else { base += inc; taxableC = base; tCum = Math.max(tPaid, taxableC <= pit.threshold ? Math.max(0, taxableC * pit.low - (o.pit2 === false ? 0 : red) * (m + 1) / 12) : pit.threshold * pit.low - (o.pit2 === false ? 0 : red) * (m + 1) / 12 + (taxableC - pit.threshold) * pit.high); }
     tCum = Math.max(tPaid, tCum); healthY += h;
     months.push({ m, gross, ins: socM + h, ppk: 0, tax: tCum - tPaid, deduct: costs, bonus: 0, sick: 0, high: form === "scale" && taxableC > pit.threshold }); tPaid = tCum;
   }
   let netYear = 0; for (const x of months) { x.net = x.gross - x.ins - x.tax - x.deduct; netYear += x.net; }
+  // ryczałt: the yearly health obligation, and the top-up still due for this year (paid in April of the next year)
+  const healthTopUp = form === "lump" ? Math.round((lumpYear - lumpPaid) * 100) / 100 : 0; if (form === "lump") { healthY = lumpYear; netYear -= healthTopUp; }
   const grossYear = gross * 12, f = months[0], first = { pension: r2(socP), disability: r2(socD), sickness: r2(socS), health: r2(f.ins - socM), ppk: 0, tax: r2(f.tax), deduct: r2(costs), base: Math.round(base / 12), net: r2(f.net) };
-  return { months, gross, grossYear, social: r2(socM * 12), health: r2(healthY), tax: r2(tPaid), ppk: 0, deductYear: r2(costs * 12), netYear: r2(netYear), netMonth: r2(netYear / 12), base: Math.round(base), taxable: taxableC, first, benefit: 0, bonus: 0,
+  return { healthTopUp, zusPlusDaysProblem: !!Z?.daysProblem, months, gross, grossYear, social: r2(socM * 12), health: r2(healthY), tax: r2(tPaid), ppk: 0, deductYear: r2(costs * 12), netYear: r2(netYear), netMonth: r2(netYear / 12), base: Math.round(base), taxable: taxableC, first, benefit: 0, bonus: 0,
     over: form === "scale" ? Math.max(0, taxableC - pit.threshold) : 0, room: form === "scale" ? Math.max(0, pit.threshold - taxableC) : 0, effective: grossYear > 0 ? (socM * 12 + healthY + tPaid) / grossYear : 0 };
 }
 export const calcYear = (gross, o = {}) => (o.contract === "b2b" ? calcB2B(gross, o) : calcEmp(gross, o));
@@ -85,7 +114,8 @@ const CNOTE = {
   uop: "Employment contract: social insurance and health insurance are taken from your pay. Bonuses, benefits, deductions and sick leave can be added below.",
   zlecenie: "Mandate contract: pension and disability insurance are due unless you are a student under 26 or already employed with at least the minimum wage; health insurance is due (not for students). Costs of earning income: 20%.",
   dzielo: "Contract for specific work: normally no ZUS and no health insurance. Costs of earning income 20% (50% for copyright work). Income tax 12% / 32%. If the contract is with your own employer, it is treated like an employment contract: use that type.",
-  b2b: "Own business: you pay your own ZUS and health insurance, and the tax form you choose decides the income tax. Not included: the deduction of health insurance from the tax (flat tax and lump sum), reliefs and VAT. Compare the three tax forms in the insights.",
+  // MC-CALC-01 Rev2 (MC-QA-01/TAX-005): the text said the health deduction was left out for the flat tax too, but the flat tax deducts it.
+  b2b: "Own business: you pay your own ZUS and health insurance, and the tax form you choose decides the income tax. With the flat tax, the health insurance paid is deducted from the income up to the yearly limit. Not included: the deduction of part of the health insurance from lump-sum (ryczałt) revenue, so the lump-sum tax shown is somewhat too high; reliefs and VAT. Compare the three tax forms in the insights.",
 };
 const KINDS = {
   bonus: ["🎁", "One-off pay in a month (bonus, 13th salary, holiday pay, overtime)"],
@@ -97,13 +127,16 @@ const KINDS = {
 const SHORT = { bonus: "Bonus", allowance: "Monthly extra pay", benefit: "Benefit", deduct: "Deduction from net", sick: "Sick leave" };
 const PRESETS = [["Private medical care", "benefit"], ["Sport card", "benefit"], ["Medical care for my child", "benefit"], ["Bonus", "bonus"], ["13th salary", "bonus"], ["Holiday pay", "bonus"], ["Overtime in one month", "bonus"], ["Overtime every month", "allowance"], ["Meal allowance", "allowance"], ["Union fee", "deduct"], ["Loan instalment", "deduct"], ["Sick leave", "sick"]];
 const MONTHS = () => Array.from({ length: 12 }, (_, i) => [String(i), new Intl.DateTimeFormat(({ en: "en-GB", pl: "pl-PL" })[document.documentElement.lang] || "en-GB", { month: "long" }).format(new Date(2026, i, 1))]);
-const plan = () => { const s = State.data.Settings; if (!s.TaxPlan) s.TaxPlan = { mode: "gross", amount: "", raised: false, pit2: true, under26: false, ppk: false, items: [] }; const q = s.TaxPlan; if (!q.contract) Object.assign(q, { contract: "uop", taxForm: "linear", zus: "full", lumpRate: "0.12", costs: "" }); if (!Array.isArray(s.TaxPlan.items)) s.TaxPlan.items = []; if (!Array.isArray(s.TaxPlan.jobs)) s.TaxPlan.jobs = []; return s.TaxPlan; };
+const plan = () => { const s = State.data.Settings; if (!s.TaxPlan) s.TaxPlan = { mode: "gross", amount: "", raised: false, pit2: true, under26: false, ppk: false, items: [] }; const q = s.TaxPlan;
+  // MC-CALC-01 (TAX-009): a saved lump-sum rate that is not a general flat rate (12.5%, 2%) is not applied silently: it is reset and named on screen
+  if (q.lumpRate && !TAX.b2b.lumpRates.includes(+q.lumpRate)) { q.lumpRateDropped = q.lumpRate; q.lumpRate = "0.12"; }
+  if (!q.contract) Object.assign(q, { contract: "uop", taxForm: "linear", zus: "full", lumpRate: "0.12", costs: "" }); if (!Array.isArray(s.TaxPlan.items)) s.TaxPlan.items = []; if (!Array.isArray(s.TaxPlan.jobs)) s.TaxPlan.jobs = []; return s.TaxPlan; };
 /** The saved extras → the options of the calculation. */
 export function planOpts(P) {
   const ct = P.contract || "uop", it = ct === "uop" ? P.items || [] : [], sum = k => it.filter(x => x.kind === k).reduce((a, x) => a + (x.amount || 0), 0);
   const mo = v => (v === undefined || v === "" || v === null ? null : +v);
-  return { from: ct === "b2b" ? 0 : mo(P.from) ?? 0, to: ct === "b2b" ? 11 : mo(P.to) ?? 11, raise: ct !== "b2b" && mo(P.raiseMonth) !== null && num(P.raiseGross) > 0 ? { month: mo(P.raiseMonth), gross: num(P.raiseGross) } : null, zusPlusIncome: P.zusPlusIncome, contract: ct, student: P.student, sickVol: P.sickVol, noSocial: P.otherJob, kupRate: ct === "zlecenie" || ct === "dzielo" ? (P.copyright ? TAX.zlecenie.kupCopyright : TAX.zlecenie.kup) : 0, zus: P.zus, zusSick: P.zusSick, costs: num(P.costs) || 0, taxForm: P.taxForm, lumpRate: +P.lumpRate || 0.12,
-    raisedCosts: P.raised, pit2: ct === "dzielo" ? false : P.pit2, under26: P.under26, ppk: ct === "uop" && P.ppk, allowance: sum("allowance"), benefit: sum("benefit"), deduct: sum("deduct"),
+  return { from: ct === "b2b" ? 0 : mo(P.from) ?? 0, to: ct === "b2b" ? 11 : mo(P.to) ?? 11, raise: ct !== "b2b" && mo(P.raiseMonth) !== null && num(P.raiseGross) > 0 ? { month: mo(P.raiseMonth), gross: num(P.raiseGross) } : null, zusPlusIncome: P.zusPlusIncome, zusPlusDays: num(P.zusPlusDays) ?? undefined, contract: ct, student: P.student, sickVol: P.sickVol, noSocial: P.otherJob, kupRate: ct === "zlecenie" || ct === "dzielo" ? (P.copyright ? TAX.zlecenie.kupCopyright : TAX.zlecenie.kup) : 0, zus: P.zus, zusSick: P.zusSick, costs: num(P.costs) || 0, taxForm: P.taxForm, lumpRate: +P.lumpRate || 0.12,
+    raisedCosts: P.raised, pit2: P.pit2, under26: (ct === "uop" || ct === "zlecenie") && P.under26, ppk: ct === "uop" && P.ppk, allowance: sum("allowance"), benefit: sum("benefit"), deduct: sum("deduct"),
     sick: it.filter(x => x.kind === "sick" && x.days > 0).flatMap(x => { const out = []; let m = +x.month >= 0 ? +x.month : 0, d = x.days; if (x.manual) return [{ month: m, days: Math.min(30, d), net: x.amount || 0 }]; while (d > 0 && m < 12) { out.push({ month: m, days: Math.min(30, d), net: 0 }); d -= 30; m++; } return out; }),
     bonuses: it.filter(x => x.kind === "bonus").map(x => ({ amount: x.amount || 0, month: +x.month >= 0 ? +x.month : 11 })) };
 }
@@ -116,23 +149,52 @@ export function taxFacts() {
   const P = plan(), v = num(P.amount) || 0;
   if (!(v > 0)) return null;
   const o = planOpts(P), g = P.mode === "gross" ? v : grossFromNet(v, o), y = calcYear(g, o);
-  return { g, o, y, ins: insights(g, o, y), bracket: o.contract !== "b2b" || o.taxForm === "scale" ? { over: y.over, room: y.room, share: y.taxable / TAX.pit.threshold } : null };
+  return { g, o, y, ins: insights(g, o, y), limits: taxLimits(o), bracket: o.contract !== "b2b" || o.taxForm === "scale" ? { over: y.over, room: y.room, share: y.taxable / TAX.pit.threshold } : null };
 }
+
+/** MC-TECH-01 Rev2 (§15): the parts of this estimate that are KNOWN to be incomplete (open findings MC-QA-01 TAX-005, TAX-006, TAX-011, TAX-014;
+ *  MC-CALC-01 L-05). Restricted, not corrected – no statutory interpretation is added: while one of them is part of the plan, the result is labelled as
+ *  not validated and no amount of it is ranked or compared (insights, family options, Tax Advisor). [finding, short text] each. */
+export function taxLimits(o) {
+  const out = [];
+  if (o.contract === "zlecenie") out.push(["TAX-011", T("a mandate contract (worked out with the employment-contract method; the student exemption is not checked)")]);
+  if (o.contract === "uop" && (o.sick || []).some(s => !(s.net > 0))) out.push(["TAX-006", T("sick leave worked out automatically (from that month's pay and without the shorter employer period for employees aged 50 or over)")]);
+  if (o.contract === "b2b" && o.zus === "plus") out.push(["TAX-014", T("Small ZUS Plus (whether you may use it is not checked)")]);
+  if (o.contract === "b2b" && o.taxForm === "lump") out.push(["TAX-005", T("lump-sum tax (the health-insurance deduction is not included and one rate is used for the whole year)")]);
+  return out;
+}
+/** The note shown above the result while taxLimits(o) is not empty. */
+export const limitsText = lim => T("Not a validated result: this estimate includes {0}. These parts are known to be incomplete and have not been checked by a tax specialist, so the amounts below are only a rough indication and are not compared with other options. Check them with a tax adviser, your payroll department or ZUS.", lim.map(x => x[1]).join("; "));
 
 /** Ways to keep more of the pay, worked out from the entered numbers. */
 function insights(g, o, y) {
   const list = [];
   if (o.contract === "b2b") {
-    const forms = [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")], ...TAX.b2b.lumpRates.filter(r => [0.12, 0.085, 0.15].includes(r)).map(r => ["lump:" + r, T("Lump-sum tax {0}%", r * 100)])];
-    const res = forms.map(([k, n]) => [n, k, calcYear(g, k.startsWith("lump") ? { ...o, taxForm: "lump", lumpRate: +k.split(":")[1] } : { ...o, taxForm: k }).netYear]).sort((a, b) => b[2] - a[2]);
+    // MC-TECH-01 (§27; MC-QA-01/TAX-005, MC-CALC-01/L-05): the lump-sum (ryczałt) result is known to be incomplete (the deduction of part of the health
+    // insurance is not applied and one rate is used for the whole year), which biases a comparison against it. Lump-sum tax is therefore not ranked
+    // against the other forms, and a profile on lump-sum tax gets no amount "you would keep more", only the limitation. Restricted, not corrected:
+    // the correction needs a reference checked by a specialist.
+    if (o.taxForm === "lump") {
+      list.push({ t: T("Compare the tax forms"), d: T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: 0, limited: "lump" });
+      list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
+      return list;
+    }
+    if (o.zus === "plus") {   // MC-TECH-01 Rev2 (§15, TAX-014): not ranked while the plan uses Small ZUS Plus, whose eligibility is not checked
+      list.push({ t: T("Compare the tax forms"), d: T("The tax forms are not compared here because this estimate uses Small ZUS Plus, which is not validated here (whether you may use it is not checked). Ask a tax adviser or accountant to compare them for your business."), v: 0, limited: "plus" });
+      list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
+      return list;
+    }
+    const forms = [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")]];
+    const res = forms.map(([k, n]) => [n, k, calcYear(g, { ...o, taxForm: k }).netYear]).sort((a, b) => b[2] - a[2]);
     const cur = y.netYear, best = res[0];
-    list.push(best[2] - cur > 1 ? { t: T("Compare the tax forms"), d: T("With the same revenue and costs, {0} would leave you about {1} more a year than your current choice. Lump-sum tax depends on your type of business, so check the rate for your activity.", best[0], pln(best[2] - cur)), v: best[2] - cur } : { t: T("Your tax form looks good"), d: T("Among flat tax, tax scale and the lump-sum rates 8.5%, 12% and 15%, your current choice leaves you the most. The best rate for lump-sum tax depends on your type of business."), v: 0 });
+    list.push(best[2] - cur > 1 ? { t: T("Compare the tax forms"), d: T("With the same revenue and costs, {0} would leave you about {1} more a year than your current choice.", best[0], pln(best[2] - cur)) + " " + T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: best[2] - cur } : { t: T("Your tax form looks good"), d: T("Between flat tax and tax scale, your current choice leaves you at least as much.") + " " + T("Lump-sum tax (ryczałt) is not compared here: this estimate does not include the deduction of part of the health insurance from lump-sum revenue, and it applies one rate to the whole year, so it would show lump-sum tax too high. Ask a tax adviser or accountant to compare it for your business."), v: 0 });
     list.push({ t: T("Check the ZUS options"), d: T("New businesses can use preferential ZUS for 24 months, and later the small ZUS Plus if the income is low. Check with ZUS what applies to you."), v: 0 });
     return list;
   }
   if (o.contract && o.contract !== "uop") { list.push({ t: T("Use the tax reliefs"), d: T("In your yearly tax return you can use reliefs that this estimate does not include, for example for children, internet or donations."), v: 0 }); if (!o.kupRate || o.kupRate < 0.5) list.push({ t: T("Copyright costs of 50%"), d: T("If your work creates copyrighted works (for example software, texts, designs), the costs of earning income can be 50%. Ask your payer or a tax adviser."), v: 0 }); return list; }
-  if (!o.raisedCosts) { const d = calcYear(g, { ...o, raisedCosts: true }).netYear - y.netYear; if (d > 1) list.push({ t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply and would give you about {1} more a year.", pln(TAX.kup.raised), pln(d)), v: d }); }
-  if (o.pit2 === false) { const d = calcYear(g, { ...o, pit2: true }).netYear - y.netYear; if (d > 1) list.push({ t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month: about {0} more a year.", pln(d)), v: d }); }
+  const lim = taxLimits(o).length > 0;   // MC-TECH-01 Rev2 (§15): an amount of a not-validated estimate is not offered as a gain
+  if (!o.raisedCosts) { const d = calcYear(g, { ...o, raisedCosts: true }).netYear - y.netYear; if (d > 1) list.push(lim ? { t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply.", pln(TAX.kup.raised)) + " " + T("The amount is not compared here because this estimate contains parts that are not validated (see the note at the top)."), v: 0, limited: true } : { t: T("Check the raised costs of earning income"), d: T("If you work in a different town than you live in, the raised costs ({0} a month) can apply and would give you about {1} more a year.", pln(TAX.kup.raised), pln(d)), v: d }); }
+  if (o.pit2 === false) { const d = calcYear(g, { ...o, pit2: true }).netYear - y.netYear; if (d > 1) list.push(lim ? { t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month.") + " " + T("The amount is not compared here because this estimate contains parts that are not validated (see the note at the top)."), v: 0, limited: true } : { t: T("Submit PIT-2 to your employer"), d: T("With PIT-2 your employer uses the tax-free amount every month: about {0} more a year.", pln(d)), v: d }); }
   if (!o.ppk) list.push({ t: T("Look at PPK"), d: T("With PPK the employer adds {0}% of your gross ({1} a year) to your retirement savings; you pay {2}%. You can leave the plan.", TAX.ppk.employer * 100, pln(y.grossYear * TAX.ppk.employer), TAX.ppk.employee * 100), v: 0 });
   if (y.over > 0 || (y.room > 0 && y.taxable / TAX.pit.threshold >= 0.85)) list.push({ t: T("Mind the 32% bracket"), d: T("{0} of your income is taxed at 32% (or soon will be). Ask your employer about the timing of bonuses and about tax reliefs you may use in your tax return, for example the internet relief or a child relief.", pln(Math.max(y.over, 0))), v: 0 });
   if (!list.length) list.push({ t: T("Verify additional tax reliefs"), d: T("In your yearly tax return you can use reliefs that this estimate does not include, for example for children or donations."), v: 0 });
@@ -157,18 +219,22 @@ export const Taxes = {
                 ${check("under26", T("Under 26 – no income tax up to {0} a year", pln(TAX.youngLimit)), P.under26)}</details>
               <details class="tp-fold"><summary><span>🎚️ ${esc(T("Advanced Options"))}</span>${chev}</summary>
                 ${check("ppk", T("I take part in PPK (you pay {0}%, the employer {1}%)", TAX.ppk.employee * 100, TAX.ppk.employer * 100), P.ppk)}</details>`;
-      if (CT === "zlecenie") return periodHtml() + fold("⚙️", "Tax Settings", `${check("student", T("Student or pupil under 26 (no ZUS and no health insurance from this contract)"), P.student)}
+      // MC-TECH-01 (§27, MC-QA-01/TAX-011): the mandate contract is worked out with the same monthly method as employment, and the student exemption is
+      // not checked against your documents; this is named here instead of being presented as a checked result (restricted, not corrected)
+      if (CT === "zlecenie") return periodHtml() + fold("⚙️", "Tax Settings", `${hint(T("Estimate only: the tax on a mandate contract is worked out here with the same monthly method as for an employment contract, and whether the student exemption applies to you is not checked. Your payer's calculation can differ."))}
+                ${check("student", T("Student or pupil under 26 (no ZUS and no health insurance from this contract)"), P.student)}
                 ${check("otherJob", T("I also have an employment contract with at least the minimum wage (then only health insurance is due here)"), P.otherJob)}
                 ${check("sickVol", T("I pay voluntary sickness insurance ({0}%)", TAX.zus.sickness * 100), P.sickVol)}
                 ${check("copyright", T("Copyright work (costs of earning income 50% instead of 20%)"), P.copyright)}
                 ${check("pit2", T("Tax-free amount used at this payer (PIT-2 submitted)"), P.pit2)}
                 ${check("under26", T("Under 26 – no income tax up to {0} a year", pln(TAX.youngLimit)), P.under26)}`);
       if (CT === "dzielo") return periodHtml() + fold("⚙️", "Tax Settings", `${check("copyright", T("Copyright work (costs of earning income 50% instead of 20%)"), P.copyright)}
-                ${check("under26", T("Under 26 – no income tax up to {0} a year", pln(TAX.youngLimit)), P.under26)}`);
+                ${check("pit2", T("Tax-free amount used at this payer (PIT-2 submitted)"), P.pit2)}
+                ${hint(T("The under-26 relief does not cover a contract for specific work (umowa o dzieło), so it is not applied here."))}`);
       return fold("⚙️", "Business Settings", `${field(T("Tax form"), select("taxForm", [["linear", T("Flat tax 19%")], ["scale", T("Tax scale 12% / 32%")], ["lump", T("Lump-sum tax (ryczałt)")]], P.taxForm || "linear"))}
-                ${P.taxForm === "lump" ? field(T("Lump-sum rate"), select("lumpRate", TAX.b2b.lumpRates.map(r => [String(r), pcx(r * 100)]), String(P.lumpRate || "0.12"))) : ""}
+                ${P.taxForm === "lump" ? field(T("Lump-sum rate"), select("lumpRate", TAX.b2b.lumpRates.map(r => [String(r), pcx(r * 100)]), String(P.lumpRate || "0.12"))) + (P.lumpRateDropped ? hint(T("Your saved rate of {0}% is not a general lump-sum rate (12.5% is only the upper band of rental-type revenue, 2% only for own farm products), so 12% is used. Choose the rate for your activity.", +P.lumpRateDropped * 100), "bad") : "") : ""}
                 ${field(T("ZUS (social insurance)"), select("zus", [["full", T("Full ZUS")], ["pref", T("Preferential ZUS (first 24 months)")], ["plus", T("Small ZUS Plus (income up to {0} last year)", pln(TAX.b2b.zusPlus.revenueLimit))], ["none", T("No ZUS (e.g. covered by an employment contract)")]], P.zus || "full"))}
-                ${P.zus === "plus" ? field(T("Business income last year (zł per year)"), numInput("zusPlusIncome", plain(P.zusPlusIncome), "0")) : ""}
+                ${P.zus === "plus" ? field(T("Business income last year (zł per year)"), numInput("zusPlusIncome", plain(P.zusPlusIncome), "0")) + field(T("Days your business ran last year (60–366)"), numInput("zusPlusDays", plain(P.zusPlusDays), "365")) + (P.zusPlusDays !== undefined && P.zusPlusDays !== "" && !(Number.isInteger(num(P.zusPlusDays)) && num(P.zusPlusDays) >= 60 && num(P.zusPlusDays) <= 366) ? hint(T("Small ZUS Plus needs at least 60 days of business last year; the calculation uses 365 days until a number from 60 to 366 is entered."), "bad") : "") + hint(T("Not checked here: whether you may use Small ZUS Plus (its yearly limit and how many years you may use it). Check this with ZUS before relying on the result.")) : ""}
                 ${check("zusSick", T("Voluntary sickness insurance"), P.zusSick)}
                 ${P.taxForm === "scale" ? check("pit2", T("Use the tax-free amount"), P.pit2) : ""}`);
     };
@@ -205,6 +271,7 @@ export const Taxes = {
     el.innerHTML = `<div class="ni-page tx-page tp">
       <div class="tp-head"><span class="tp-logo">⚖️</span><div><h2>${esc(T("Taxes & Payroll Intelligence Center"))}</h2><p>${esc(T("Estimate salary, taxes, contributions and discover optimization opportunities."))}</p><span class="tp-yr">${esc(T("Tax year {0}", TAX.year))}</span></div>
         <label class="tp-country"><svg class="tp-flag" viewBox="0 0 28 20" width="22" height="16" aria-hidden="true"><rect width="28" height="10" fill="#f8fafc"/><rect y="10" width="28" height="10" fill="#dc2626"/></svg> <select disabled aria-label="${esc(T("Country"))}"><option>${esc(T("Poland"))}</option></select></label></div>
+      <p class="tp-warn" id="tx-limits" hidden></p>
       <div class="ov-kpis" id="tx-kpis">${kpiRow([])}</div>
       <p class="tx-pl"><svg class="tp-flag" viewBox="0 0 28 20" width="22" height="16" aria-hidden="true"><rect width="28" height="10" fill="#f8fafc"/><rect y="10" width="28" height="10" fill="#dc2626"/></svg> ${esc(T("Poland only for now: these are Polish rules for {0}. Other countries may follow.", TAX.year))}</p>
       <div class="tp2">
@@ -252,8 +319,9 @@ export const Taxes = {
       const v = num(P.amount) || 0, o = planOpts(P);
       const other = P.mode === "gross" ? form.netamount : form.amount;
       const head = (ic, t) => `<div class="tp-h"><span class="tp-hi">${ic}</span><h3>${esc(t)}</h3></div>`;
-      if (!(v > 0)) { el.querySelector("#tx-all").hidden = true; el.querySelector("#tx-kpis").innerHTML = kpiRow([]); other.value = ""; for (const [id, ic, t] of [["tx-sum", "🧮", "Payroll Summary"], ["tx-brk", "🥧", "Salary Breakdown"], ["tx-ins", "💡", "MoneyCompass Optimization Insights"], ["tx-ann", "📈", "Annual Projection"], ["tx-mon", "📅", "Monthly Payment Overview"]]) set(id, head(ic, T(t)) + `<p class="hint mc-empty">${esc(empty)}</p>`); return; }
+      if (!(v > 0)) { el.querySelector("#tx-limits").hidden = true; el.querySelector("#tx-all").hidden = true; el.querySelector("#tx-kpis").innerHTML = kpiRow([]); other.value = ""; for (const [id, ic, t] of [["tx-sum", "🧮", "Payroll Summary"], ["tx-brk", "🥧", "Salary Breakdown"], ["tx-ins", "💡", "MoneyCompass Optimization Insights"], ["tx-ann", "📈", "Annual Projection"], ["tx-mon", "📅", "Monthly Payment Overview"]]) set(id, head(ic, T(t)) + `<p class="hint mc-empty">${esc(empty)}</p>`); return; }
       const g = P.mode === "gross" ? v : grossFromNet(v, o), y = calcYear(g, o), f = y.first, p = TAX.pit;
+      const lim = taxLimits(o); { const n = el.querySelector("#tx-limits"); n.hidden = !lim.length; n.textContent = lim.length ? "⚠️ " + limitsText(lim) : ""; }
       const extras = P.jobs.map(j => ({ j, y: calcYear(num(j.amount) || 0, { pit2: !!j.pit2 }) })).filter(e => e.y.grossYear > 0), ALL = [y, ...extras.map(e => e.y)];
       const sumA = k => ALL.reduce((a, x) => a + x[k], 0);
       const mm = extras.length ? y.months.map((x, i) => { const r = { m: x.m, bonus: x.bonus, high: ALL.some(a => a.months[i].high) }; for (const k of ["gross", "net", "tax", "ins", "ppk", "deduct"]) r[k] = ALL.reduce((a, z) => a + z.months[i][k], 0); return r; }) : y.months;
@@ -274,9 +342,10 @@ export const Taxes = {
       { const fr = el.querySelector("#tx-famres"), li = [];
         if (!fam.own) li.push(T("Family options apply to the scale tax (12% / 32%) and to employment-type contracts."));
         else {
-          if (fam.st === "joint") li.push(num(P.spouse) > 0 ? (fam.saving > 1 ? T("A joint tax return saves you about {0} a year compared to two separate returns.", pln(fam.saving)) : T("A joint tax return brings little here: both incomes are similar.")) : T("Enter your spouse's gross pay to see how a joint tax return changes the tax."));
+          if (lim.length && (fam.st === "joint" || fam.st === "parent")) li.push(T("A joint return or filing as a single parent is not compared here because this estimate contains parts that are not validated (see the note at the top)."));
+          else if (fam.st === "joint") li.push(num(P.spouse) > 0 ? (fam.saving > 1 ? T("A joint tax return saves you about {0} a year compared to two separate returns.", pln(fam.saving)) : T("A joint tax return brings little here: both incomes are similar.")) : T("Enter your spouse's gross pay to see how a joint tax return changes the tax."));
           if (fam.st === "joint") li.push(T("Joint return: married the whole year with joint property, and neither of you uses flat tax or lump-sum tax for business income. The income of both is added, halved, and the tax doubled."));
-          if (fam.st === "parent") li.push(fam.saving > 1 ? T("Filing as a single parent saves you about {0} a year (the tax is calculated on half of the income and doubled).", pln(fam.saving)) : T("Filing as a single parent brings little at this income."));
+          if (fam.st === "parent" && !lim.length) li.push(fam.saving > 1 ? T("Filing as a single parent saves you about {0} a year (the tax is calculated on half of the income and doubled).", pln(fam.saving)) : T("Filing as a single parent brings little at this income."));
           if (fam.n > 0) li.push(fam.relief > 0 ? T("Child relief lowers your yearly tax by {0}.", pln(fam.relief)) : T("With one child, the relief is lost when the income is above {0}.", pln(fam.st === "joint" || fam.st === "parent" ? TAX.family.limitOne.joint : TAX.family.limitOne.other)));
           if (fam.n > 0 && fam.st !== "joint" && fam.st !== "parent") li.push(T("If both parents claim the relief, it is split between you."));
         }
@@ -324,7 +393,7 @@ export const Taxes = {
           ${M.map(x => `<tr class="${x.high ? "hi" : ""}${x.bonus ? " bon" : ""}"><td>${esc(mn(x.m))}${x.bonus ? " 🎁" : ""}${x.sick ? " 🤒" : ""}${x.high ? ` <span class="tp-c32">32%</span>` : ""}</td><td>${esc(pln(x.gross))}</td><td><b class="good">${esc(pln(x.net))}</b></td><td>${esc(pln(x.tax))}</td><td>${esc(pln(x.ins))}</td><td>${esc(pln(x.ppk))}</td><td>${esc(pln(x.deduct))}</td></tr>`).join("")}
           </tbody><tfoot><tr><td>${esc(T("Year"))}</td><td>${esc(pln(sum("gross")))}</td><td><b class="good">${esc(pln(sum("net")))}</b></td><td>${esc(pln(sum("tax")))}</td><td>${esc(pln(sum("ins")))}</td><td>${esc(pln(sum("ppk")))}</td><td>${esc(pln(sum("deduct")))}</td></tr></tfoot></table></div>
           ${(() => { const k = M.findIndex(x => x.high); if (k < 0) return ""; const a = M[k + 1] && !M[k + 1].bonus ? M[k + 1] : M[k]; return `<p class="tp-warn">${esc(T("From {0} your income since January is above {1}, so the tax goes up from 12% to 32% on the rest of the year. Your net falls from about {2} to about {3} a month.", mn(M[k].m), pln(TAX.pit.threshold), pln(M[0].net), pln(a.net)))}</p>`; })()}
-          ${M.some(x => x.sick) ? `<p class="hint">🤒 ${esc(T("Sick leave: you get {0}% of your pay after social insurance (per day = that amount / 30). Your employer pays the first {1} days of the year, ZUS pays from day {2}. If you entered the net pay yourself, that number is used for the month.", TAX.sick.rate * 100, TAX.sick.employerDays, TAX.sick.employerDays + 1))}</p>` : ""}
+          ${M.some(x => x.sick) ? `<p class="hint">🤒 ${esc(T("Sick leave: you get {0}% of your pay after social insurance (per day = that amount / 30). Your employer pays the first {1} days of the year, ZUS pays from day {2}. If you entered the net pay yourself, that number is used for the month.", TAX.sick.rate * 100, TAX.sick.employerDays, TAX.sick.employerDays + 1))} ${esc(T("For employees aged 50 or over the employer pays fewer days; this is not calculated here."))} ${esc(T("The amount is estimated from the pay of that month; the actual sick pay is worked out from your average pay of earlier months, so it can differ."))}</p>` : ""}
           ${extras.length ? `<p class="hint">${esc(T("With more than one income, the tax in this table is what your employers withhold. The difference to the real yearly tax is settled in your tax return (see above)."))}</p>` : ""}
           <div class="tp-exp"><button class="btn main" data-mon-csv>⬇ ${esc(T("Export to Excel (CSV)"))}</button><button class="btn second" data-mon-print>🖨 ${esc(T("Print / save as PDF"))}</button><button class="btn second" data-mon-income>💾 ${esc(T("Save net pay to my Income"))}</button></div>
           <p class="hint">${esc(T("Month by month, as it would arrive on your account. Polish payroll counts your income from January onward, so the tax steps up in the month the total passes the threshold. A month with a bonus 🎁 pays more tax. Estimate only."))}</p>`); }
@@ -380,10 +449,10 @@ export const Taxes = {
     form.addEventListener("input", ev => { const n = ev.target.name; if (n === "amount" || n === "netamount") { P.mode = n === "amount" ? "gross" : "net"; P.amount = ev.target.value; save(); draw(); } });
     form.addEventListener("change", ev => {
       const n = ev.target.name; if (!n) return;
-      if (ev.target.type === "checkbox") P[n] = ev.target.checked; else if (["contract", "taxForm", "lumpRate", "zus", "from", "to", "raiseMonth"].includes(n)) P[n] = ev.target.value;
+      if (ev.target.type === "checkbox") P[n] = ev.target.checked; else if (["contract", "taxForm", "lumpRate", "zus", "from", "to", "raiseMonth"].includes(n)) { P[n] = ev.target.value; if (n === "lumpRate") delete P.lumpRateDropped; }
       save(); if (n === "contract" || n === "taxForm" || n === "zus" || (n === "student" && P.student)) { if (n === "student") P.under26 = true; Taxes.render(el); return; } draw();
     });
-    form.addEventListener("input", ev => { const nn = ev.target.name; if (nn === "costs" || nn === "raiseGross" || nn === "zusPlusIncome") { P[nn] = ev.target.value; save(); draw(); } });
+    form.addEventListener("input", ev => { const nn = ev.target.name; if (nn === "costs" || nn === "raiseGross" || nn === "zusPlusIncome" || nn === "zusPlusDays") { P[nn] = ev.target.value; save(); draw(); } });
     el.querySelector("#acc-items").hidden = CT !== "uop";
     el.querySelector("#tx-kpis").onclick = ev => { const k = ev.target.closest("[data-txgo]"); if (k) showTab(k.dataset.txgo); };
     bindItems(); bindJobs(); draw();

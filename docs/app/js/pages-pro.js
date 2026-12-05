@@ -4,7 +4,7 @@ import { improvements } from "./engine/index.js";
 import { infoBtn as scoreInfoBtn } from "./score-info.js";
 import {
   T, State, save, Calc, Advisor, pln, rate, num, plain, fmtDate, parseDate, isoDate, inputDate, today, addMonths, monthName,
-  uuid, categories, findCategory, categoryLabel, license, moduleOn, OTHER, RECEIVED, COLORS, BELKA, goalSaved, fromPln } from "./core.js";
+  uuid, categories, findCategory, categoryLabel, license, moduleOn, OTHER, RECEIVED, COLORS, BELKA, goalSaved, goalMonthly, fromPln, loanRateProblem } from "./core.js";
 import { ico } from "./nw.js";
 import { pageHead, band, si, IC, ring } from "./page-head.js";
 import { lineChart } from "./ov-charts.js";
@@ -14,11 +14,11 @@ import { debtAdvice, extraEffect, applyExtra } from "./debts.js";
 import { NEW_CAT } from "./ui.js";
 import { esc, card, heading, hint, row, field, textInput, numInput, dateInput, select, check, button, values, popup, confirmBox, alertBox, toast, pickFile, ICONS, headingTip } from "./ui.js";
 import { App, requirePro } from "./app.js";
-import { moves } from "./advice.js";
+import { moves, offerKind, verifiedText, missingText, offerFacts, offerStatus, notCompared } from "./advice.js";
 import { Rates, BOND_CODES, BONDS_WEBSITE, SAVINGS_RANKING, DEPOSITS_RANKING } from "./rates.js";
 import { budgetBars, offerSalary, binCard, bindBin } from "./pages-main.js";
 import * as Csv from "./csv.js";
-import { toBin, loanPlan, planLoan, loanNextPayment, lang, ruleFor, healthCheck, loanSchedule } from "./core.js";
+import { toBin, loanPlan, planLoan, loanNextPayment, lang, ruleFor, healthCheck, loanSchedule, mainCur, canSave } from "./core.js";
 
 const D = () => State.data;
 const locked = (title, text) => `<div class="grid">${card(`<div class="locked">🔒<h3>${esc(title)}</h3><p>${esc(text)}</p>${button(esc(T("Enter license key")), "unlock", "main")}</div>`)}</div>`;
@@ -44,46 +44,45 @@ export const Savings = {
     const A = num(f.Amount) || (safe > 0 ? Math.round(safe) : 10000);
     const period = Math.round(num(f.PeriodDays) || 365);
     const after = bankAfter ?? 0;
-    const bankRows = [...Rates.savings.map(o => ({ o, kind: T("Savings account") })), ...Rates.deposits.map(o => ({ o, kind: T("12-month deposit") }))].map(x => {
-      const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: after, PeriodDays: period, ApplyTax: f.ApplyTax !== false };
-      return { ...x, offer, r: Calc.savings(offer) };
-    }).sort((a, b) => b.r.net - a.r.net);
+    const bankRows = bankRowsFor(A, period, after, f.ApplyTax !== false);
     const mine = (num(f.Amount) || 0) > 0 ? r : null;
-    const bestBank = bankRows[0];
+    const bestBank = bankRows[0]?.o.Current ? bankRows[0] : null;   // MC-RATES-01: only an offer verified within 36 hours is put first as the highest
     const diff = v => mine ? `<span class="${v - mine.net >= 0 ? "good" : "bad"}">${v - mine.net >= 0 ? "+" : "−"}${pln(Math.abs(v - mine.net))}</span>` : "";
     const chartItems = [...(mine ? [{ label: (f.Name || T("Your offer")).slice(0, 22), value: mine.net, color: "#7E22CE", text: pln(mine.net) }] : []),
       ...bankRows.slice(0, 5).map((x, i) => ({ label: x.o.Bank.slice(0, 22), value: x.r.net, color: ["#2a78d6", "#1baf7a", "#eda100", "#e87ba4", "#008300"][i], text: pln(x.r.net) }))];
-    const checked = String(Rates.checked);
-    const checkedText = checked.length > 10 ? fmtDate(checked.slice(0, 10)) + " " + new Date(checked).toTimeString().slice(0, 5) : fmtDate(checked);
+    const statusText = offerStatus();
     const bankCard = card(heading(T("Today's bank offers compared"), "🏦") +
-      `<div class="sync-line"><span>🔄 ${esc(T("Bank offers last updated: {0}", checkedText))}${Rates.updating ? " · " + esc(T("Updating rates…")) : ""}</span>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>` +
-      hint(T("The best savings accounts and 12-month deposits right now, calculated for {0} over {1} days{2}.", pln(A), period, f.ApplyTax !== false ? ", " + T("after the 19% Belka tax") : "")) +
-      `<div class="two">${field(T("Amount to compare (zł)"), numInput("bank-amount", plain(A)))}${field(T("Rate after the promotion, for all offers (% per year)"), numInput("bank-after", plain(after), "0"))}</div>` +
-      hint(T("Most banks pay much less after a promotion ends, and the rankings don't say how much. 0% shows only what the promotion itself brings.")) +
+      `<div class="sync-line"><span>🔄 ${esc(statusText)}${Rates.updating ? " · " + esc(T("Updating rates…")) : ""}</span>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>` +
+      hint(T("Savings accounts and deposits verified on the banks' own websites, calculated for {0} over {1} days{2}.", pln(A), period, f.ApplyTax !== false ? ", " + T("after the 19% Belka tax") : "")) +
+      `<div class="two">${field(T("Amount to compare (zł)"), numInput("bank-amount", plain(A)))}${field(T("Rate after the promotion where the bank does not state it (% per year)"), numInput("bank-after", plain(after), "0"))}</div>` +
+      hint(T("Where the bank states the rate after the promotion, that rate is used. Otherwise the value above is used – 0% shows only what the promotion itself brings.")) +
       (mine && bestBank ? `<p class="${bestBank.r.net > mine.net ? "good" : ""}"><b>${esc(bestBank.r.net > mine.net
         ? T("{0} would bring about {1} more than your offer.", `${bestBank.o.Bank}${bestBank.o.Name ? " – " + bestBank.o.Name : ""}`, pln(bestBank.r.net - mine.net))
         : T("Your offer pays more than today's best bank offer."))}</b></p>` : "") +
       hbars(chartItems) +
-      `<div class="list bank-list">${bankRows.map((x, i) => `<div class="item${i === 0 ? " best" : ""}">
-        <div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Bank)}</b>${x.o.Name ? ` – ${esc(x.o.Name)}` : ""}
-          <span class="hint">${esc(x.kind)} · ${rate(x.o.Rate)} · ${esc(x.o.MaxAmount > 0 ? T("up to {0}", pln(fromPln(x.o.MaxAmount))) : T("no limit"))} · ${esc(T("{0} days", Math.min(x.o.Days || 365, period)))}${x.o.Details ? " · " + esc(x.o.Details) : ""}</span></div>
+      `<div class="list bank-list">${bankRows.map((x, i) => `<div class="item${i === 0 && bestBank ? " best" : ""}">
+        <div><b>${i === 0 && bestBank ? "🏆 " : ""}${esc(x.o.Bank)}</b>${x.o.Name ? ` – ${esc(x.o.Name)}` : ""}
+          <span class="hint">${esc(x.kind)} · ${rate(x.o.Rate)} · ${esc(x.o.MaxAmount > 0 ? T("up to {0}", money(fromPln(x.o.MaxAmount))) : T("no limit"))} · ${esc(T("{0} days", Math.min(x.o.Days || 365, period)))}${offerFacts(x.o).length ? " · " + esc(offerFacts(x.o).join(" · ")) : ""}${x.o.Details ? " · " + esc(x.o.Details) : ""}</span>
+          <span class="hint${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}${missingText(x.o) ? " · " + esc(missingText(x.o)) : ""}</span></div>
         <div class="right"><b class="good">${pln(x.r.net)}</b><span class="hint">${rate(x.r.effective)} ${diff(x.r.net)}</span></div>
-        <div class="row-actions"><a class="btn second small" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Open offer"))}</a>
+        <div class="row-actions"><a class="btn second small" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Bank's page"))}</a>
         <button class="btn second small" data-bank="${i}">＋ ${esc(T("Compare"))}</button></div></div>`).join("")}</div>` +
-      hint(T("Top rates from the {0} rankings, checked {1}. Conditions apply – always check the bank's own terms.", "rankomat.pl", fmtDate(String(Rates.checked).slice(0, 10)))), "wide");
+      (bankRows.length ? "" : `<p class="hint">${esc(T("No current verified offers"))}</p>`) +
+      hint(T("Conditions apply – always read the bank's own terms before you open an account.")) +
+      `<p class="hint"><a href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))} ↗</a></p>`, "wide");
     const avgNet = bankRows.length ? bankRows.reduce((a, x) => a + x.r.net, 0) / bankRows.length : 0, avgRate = bankRows.length ? bankRows.reduce((a, x) => a + x.o.Rate, 0) / bankRows.length : 0;
     const bestNet = bestBank ? bestBank.r.net : 0, extra = Math.max(0, bestNet - avgNet);
     const topHead = pageHead({ icon: "scale", title: T("Compare Offers"), sub: T("Compare savings accounts, deposits and promotional offers to maximize your returns."),
-        kpis: [{ l: T("Best Offer Return"), v: pln(bestNet), icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(bankRows.length), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
-      (bestBank ? `<div class="rec-band"><div class="rec-l"><div class="rec-t">${si(IC.star, 30)}<span>${esc(T("Recommended Offer"))}</span></div>
-        <div class="rec-b"><span class="rec-logo">${esc((bestBank.o.Bank || "?").trim().charAt(0).toUpperCase())}</span><div><b class="rec-name">${esc(bestBank.o.Bank)}</b><small>${esc(bestBank.o.Name || "")}</small><span class="rec-stars">★★★★★</span></div></div></div>
+        kpis: [{ l: T("Highest Verified Return"), v: bestBank ? pln(bestNet) : "–", icon: "trophy" }, { l: T("Average Yield"), v: rate(avgRate), icon: "trend", cls: "in" }, { l: T("Potential Extra Profit"), v: pln(extra), icon: "coins", cls: "left" }, { l: T("Compared Banks"), v: String(new Set(bankRows.map(x => x.o.Bank)).size), icon: "bank", cls: "rate", hi: true }], btn: `<button class="btn main rp-gen" data-action="add-offer">＋ ${esc(T("Add Offer"))}</button>` }) +
+      (bestBank ? `<div class="rec-band"><div class="rec-l"><div class="rec-t">${si(IC.star, 30)}<span>${esc(T("Highest Verified Offer"))}</span></div>
+        <div class="rec-b"><span class="rec-logo">${esc((bestBank.o.Bank || "?").trim().charAt(0).toUpperCase())}</span><div><b class="rec-name">${esc(bestBank.o.Bank)}</b><small>${esc(bestBank.o.Name || "")}</small><small>${esc(verifiedText(bestBank.o))}</small></div></div></div>
         <div class="rec-f"><small>${esc(T("Deposit Amount"))}</small><b>${esc(pln(A))}</b></div>
         <div class="rec-f"><small>${esc(T("Annual Return After Tax"))}</small><b class="good">${esc(pln(bestNet))}</b></div>
         <div class="rec-f"><small>${esc(T("Annual Yield"))}</small><b>${esc(A > 0 ? rate(bestNet / A * 100) : "–")}</b></div>
         <div class="rec-f"><small>${esc(T("Advantage Over Average"))}</small><b class="good">+${esc(pln(extra))}</b><button type="button" class="rec-btn" data-offer-detail="0">${esc(T("View Offer Details"))} →</button></div></div>` : "");
-    const bottomBand = bestBank ? band(T("Profit Projection"), "bars", [{ l: T("Deposit"), v: pln(A) }, { l: T("Best Current Offer"), v: pln(bestNet) }, { l: T("Average Offer"), v: pln(avgNet) }, { l: T("Additional Profit"), v: pln(extra), cls: "good" }, { l: T("Projected Additional Profit Over 5 Years"), v: pln(extra * 5), big: true, cls: "good" }], "rp-trend2") : "";
+    const bottomBand = bestBank ? band(T("Profit Projection"), "bars", [{ l: T("Deposit"), v: pln(A) }, { l: T("Highest Verified Offer"), v: pln(bestNet) }, { l: T("Average Offer"), v: pln(avgNet) }, { l: T("Additional Profit"), v: pln(extra), cls: "good" }, { l: T("Projected Additional Profit Over 5 Years"), v: pln(extra * 5), big: true, cls: "good" }], "rp-trend2") : "";
     const savedCard = card(`<div class="nw-ch"><span class="rp-si i-save">${si(IC.save, 24)}</span><h3>${esc(T("My Saved Offers"))}</h3></div>` + hint(T("Best offer on top. Tap an offer to load it into the form.")) + (ranked.length ? `<div class="list">${ranked.map((x, i) => `
-        <div class="item clickable${i === 0 ? " best" : ""}" data-load="${x.o.Id}"><div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Name)}</b><span class="hint">${esc(T("{0} · {1} for {2} days{3}, then {4} · over {5} days", pln(x.o.Amount), rate(x.o.PromoRate), x.o.PromoDays, x.o.PromoLimit > 0 ? " (" + T("up to {0}", pln(x.o.PromoLimit)) + ")" : "", rate(x.o.StandardRate), x.o.PeriodDays))}</span></div>
+        <div class="item clickable${i === 0 ? " best" : ""}" data-load="${x.o.Id}"><div><b>${i === 0 ? "🏆 " : ""}${esc(x.o.Name)}</b><span class="hint">${esc(T("{0} · {1} for {2} days{3}, then {4} · over {5} days", pln(x.o.Amount), rate(x.o.PromoRate), x.o.PromoDays, x.o.PromoLimit > 0 ? " (" + T("up to {0}", pln(x.o.PromoLimit)) + ")" : "", x.o.StandardRate == null ? T("unknown – counted as 0% until you enter it") : rate(x.o.StandardRate), x.o.PeriodDays))}</span>${x.o.VerifiedAt ? `<span class="hint">${esc(T("Verified {0}", fmtDate(String(x.o.VerifiedAt).slice(0, 10))))}</span>` : ""}</div>
         <div class="right"><b class="good">${pln(x.r.net)}</b><span class="hint">${rate(x.r.effective)}</span></div><button class="icon-btn danger" data-del-offer="${x.o.Id}">🗑</button></div>`).join("")}</div>` : hint(T("No saved offers yet."))));
     const formCard = card(`<form id="offer"><div class="nw-ch"><span class="rp-si i-calc">${si(IC.calc, 24)}</span><h3>${esc(T("Savings Offer Calculator"))}</h3></div>
         ${d.Holdings.length ? field(T("Fill in from Savings"), select("from-holding", [["", T("Choose…")], ...d.Holdings.map(h => [h.Id, `${h.Name} · ${pln(Calc.toPln(h.Amount, h.Currency, d.Settings))} · ${rate(h.RatePercent || 0)}`])], "")) +
@@ -100,19 +99,24 @@ export const Savings = {
     const top5 = bankRows.slice(0, 5), barMax = Math.max(1, ...top5.map(x => x.r.net)), barCol = ["#1FBF85", "#22C7A0", "#3B9BEA", "#5B7CF0", "#8B5CF6"];
     const okIc = `<span class="nw-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span>`;
     const rankCard = `<div class="nw-card cmp-rank"><div class="nw-ch"><span class="rp-si i-rank">${si(IC.bars, 24)}</span><h3>${esc(T("Offer Comparison Ranking"))}</h3></div>${top5.map((x, i) => `<div class="cr-row"><b class="cr-n">${i + 1}.</b><span class="cr-name">${esc(x.o.Bank)}</span><span class="cr-bar"><i style="width:${Math.max(8, x.r.net / barMax * 100)}%;background:${barCol[i]}"></i></span><span class="cr-v">${esc(pln(x.r.net))}</span></div>`).join("") || `<p class="hint">–</p>`}</div>`;
-    const soonest = bankRows.filter(x => x.o.Days && x.o.Days < 60).length;
+    const soonest = bankRows.filter(x => x.o.Type === "savings" && ["promotional", "conditional"].includes(x.o.RateKind) && x.o.Days && x.o.Days < 60).length;
     const ins = [bestBank ? T("{0} currently provides the highest return.", bestBank.o.Bank) : null,
       bestBank ? T("Switching from a standard 2% account could generate an additional {0} annually.", pln(Math.max(0, bestNet - A * 0.02 * (f.ApplyTax !== false ? 0.81 : 1)))) : null,
       soonest ? T("{0} promotional rates expire within 60 days.", soonest) : null,
       top5.length ? T("Expected annual returns range from {0} to {1}.", pln(top5[top5.length - 1].r.net), pln(top5[0].r.net)) : null,
-      T("Current savings rates remain attractive.")].filter(Boolean);
+      statusText].filter(Boolean);
     const insCard = `<div class="nw-card cmp-ins"><div class="nw-ch"><span class="rp-si i-bulb">${si(IC.bulb, 24)}</span><h3>${esc(T("AI Offer Insights"))}</h3></div><ul class="nw-ul">${ins.map(x => `<li>${okIc}<span>${esc(x)}</span></li>`).join("")}</ul></div>`;
     const tableCard = `<div class="nw-card cmp-table"><div class="nw-ch"><span class="rp-si i-table">${si(IC.table, 24)}</span><h3>${esc(T("Comparison Table"))}</h3>${button("⟳ " + esc(T("Refresh rates")), "refresh-offers", "second small")}</div>
-      <div class="cmp-ctl"><label>${esc(T("Amount to compare (zł)"))}${numInput("bank-amount", plain(A))}</label><label>${esc(T("Rate after the promotion, for all offers (% per year)"))}${numInput("bank-after", plain(after), "0")}</label></div>
-      <p class="hint">${esc(T("Bank offers last updated: {0}", checkedText))}</p><table><thead><tr><th>${esc(T("Bank"))}</th><th>${esc(T("Promotional Rate"))}</th><th>${esc(T("Effective Annual Yield"))}</th><th>${esc(T("Expected Profit"))}</th><th>${esc(T("Risk Rating"))}</th><th></th></tr></thead><tbody>${bankRows.slice(0, 8).map((x, i) => `<tr><td class="ct-bank">${i === 0 ? '<span class="ct-tr">🏆</span>' : `<span class="ct-dot">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</span>`}<span>${esc(x.o.Bank)}${x.o.Name ? `<small class="ct-sub">${esc(x.o.Name)}</small>` : ""}</span></td><td>${esc(rate(x.o.Rate))}</td><td>${esc(rate(x.r.effective))}</td><td><b>${esc(pln(x.r.net))}</b></td><td><span class="ct-risk" title="${esc(T("Covered by the deposit guarantee scheme"))}">A</span></td><td class="ct-act"><button class="nw-pill ct-details" data-offer-detail="${i}">${esc(T("Details"))} →</button> <button class="nw-pill" data-bank="${i}">＋ ${esc(T("Compare"))}</button></td></tr>`).join("")}</tbody></table></div>`;
+      <div class="cmp-ctl"><label>${esc(T("Amount to compare (zł)"))}${numInput("bank-amount", plain(A))}</label><label>${esc(T("Rate after the promotion where the bank does not state it (% per year)"))}${numInput("bank-after", plain(after), "0")}</label></div>
+      <p class="hint">${esc(statusText)}</p><table><thead><tr><th>${esc(T("Bank"))}</th><th>${esc(T("Promotional Rate"))}</th><th>${esc(T("Effective Annual Yield"))}</th><th>${esc(T("Expected Profit"))}</th><th>${esc(T("Risk Rating"))}</th><th></th></tr></thead><tbody>${bankRows.map((x, i) => `<tr><td class="ct-bank">${i === 0 && bestBank ? '<span class="ct-tr">🏆</span>' : `<span class="ct-dot">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</span>`}<span>${esc(x.o.Bank)}${x.o.Name ? `<small class="ct-sub">${esc(x.o.Name)} · ${esc(x.kind)}</small>` : ""}<small class="ct-sub${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}</small></span></td><td>${esc(rate(x.o.Rate))}</td><td>${esc(rate(x.r.effective))}</td><td><b>${esc(pln(x.r.net))}</b></td><td><span class="ct-risk" title="${esc(T("Covered by the deposit guarantee scheme"))}">A</span></td><td class="ct-act"><button class="nw-pill ct-details" data-offer-detail="${i}">${esc(T("Details"))} →</button> <button class="nw-pill" data-bank="${i}">＋ ${esc(T("Compare"))}</button></td></tr>`).join("")}</tbody></table></div>`;
     const bestCard = `<div class="nw-card cmp-best"><div class="nw-ch"><span class="rp-si">${si(IC.trend, 24)}</span><h3>${esc(T("Best Opportunity Summary"))}</h3></div><div class="cb-body"><div><small>${esc(T("Current Selection"))}:</small><b>${esc(bestBank ? bestBank.o.Bank : "–")}</b>
       <p><span>${esc(T("Expected Profit"))}:</span><em>${esc(pln(bestNet))}</em></p><p><span>${esc(T("Average Competitor"))}:</span><b>${esc(pln(avgNet))}</b></p></div><div class="cb-box"><small>${esc(T("Additional Earnings"))}:</small><b>${esc(pln(extra))}</b></div></div></div>`;
-    el.innerHTML = topHead + `<div class="cmp-saved">${savedCard}</div><div class="cmp-grid">${rankCard}${insCard}<div class="cmp-calc">${formCard}${resultCard}</div>${tableCard}${bestCard}</div>
+    // Owner request 2026-12-04: every stored offer that is NOT compared, by bank, with the plain reason (the rule itself is unchanged)
+    const nc = notCompared(), ncN = nc.reduce((a, g) => a + g.offers.length, 0);
+    const exclCard = ncN ? `<div class="nw-card cmp-excl" id="not-compared"><div class="nw-ch"><span class="rp-si i-table">${si(IC.bank, 24)}</span><h3>${esc(T("Not compared: {0} offers from {1} banks", ncN, nc.length))}</h3></div>
+      <p class="hint">${esc(T("These offers are stored but left out of the comparison and the ranking above, because something that changes the result is not confirmed on the bank's own website. MoneyCompass does not guess missing facts. Check the bank's own page."))}</p>
+      <div class="ce-list">${nc.map(g => `<div class="ce-bank"><b>${esc(g.bank)}</b><ul>${g.offers.map(o => `<li><span class="ce-o">${esc(o.Name || "")} · ${esc(T(o.Type === "deposit" ? "Deposit" : "Savings account"))} · ${rate(o.Rate)}${String(o.Url || "").startsWith("https://") ? ` · <a href="${esc(o.Url)}" target="_blank" rel="noopener">${esc(T("Bank's page"))} ↗</a>` : ""}</span><small>${esc(T("Not compared: {0}.", o.why))}</small></li>`).join("")}</ul></div>`).join("")}</div></div>` : "";
+    el.innerHTML = topHead + `<div class="cmp-saved">${savedCard}</div><div class="cmp-grid">${rankCard}${insCard}<div class="cmp-calc">${formCard}${resultCard}</div>${tableCard}${bestCard}${exclCard}</div>
     <div class="grid">
       ${binCard(["offer"])}
     </div>` + bottomBand;
@@ -140,12 +144,12 @@ export const Savings = {
       const o = d.Offers.find(y => y.Id === x.dataset.load);
       form = { ...o }; toast(T("Loaded \"{0}\". Change it and save again to add a new version.", o.Name)); App.refresh(); window.scrollTo({ top: 0, behavior: "smooth" });
     });
-    el.querySelector('[data-action="refresh-offers"]').onclick = async () => { await Rates.refresh(true); App.refresh(); toast(T("Bank offers last updated: {0}", fmtDate(String(Rates.checked).slice(0, 10)))); };
+    el.querySelectorAll('[data-action="refresh-offers"]').forEach(b => b.onclick = async () => { await Rates.refresh(true); App.refresh(); toast(offerStatus()); });
     el.querySelector('[name="bank-amount"]').onchange = e => { const v = num(e.target.value); form = { ...(form || f), Amount: v > 0 ? v : "" }; App.refresh(); };
     el.querySelector('[name="bank-after"]').onchange = e => { bankAfter = Math.max(0, num(e.target.value) || 0); App.refresh(); };
     el.querySelectorAll("[data-bank]").forEach(b => b.onclick = () => {
       const x = bankRows[+b.dataset.bank];
-      const o = { Id: uuid(), Name: x.o.Name ? `${x.o.Bank} – ${x.o.Name}` : x.o.Bank, ...x.offer };
+      const o = { Id: uuid(), Name: x.o.Name ? `${x.o.Bank} – ${x.o.Name}` : x.o.Bank, ...x.offer, SourceUrl: x.o.Url || "", VerifiedAt: x.o.VerifiedAt || null };
       d.Offers.push(o); save(); toast(T("Saved \"{0}\" to the comparison.", o.Name)); App.refresh();
     });
 
@@ -158,11 +162,14 @@ export const Savings = {
 };
 
 /** Rows of today's best bank offers calculated for one amount (as in the Comparison Table). */
-export function bankRowsFor(A, period = 365, after = 0) {
-  return [...Rates.savings.map(o => ({ o, kind: T("Savings account") })), ...Rates.deposits.map(o => ({ o, kind: T("12-month deposit") }))].map(x => {
-    const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: after, PeriodDays: period, ApplyTax: true };
+export function bankRowsFor(A, period = 365, after = 0, tax = true) {
+  // MC-RATES-01: only verified offers (Rates.savings/deposits pass the central eligibility gate). The bank's own rate after the
+  // promotion is used when it states one; otherwise the rate the user entered (0 by default) – never an assumed rate.
+  // MC-CALC-01: an offer with a złoty limit cannot be calculated in another main currency without the rate: it is left out
+  return [...Rates.savings, ...Rates.deposits].filter(o => !(o.MaxAmount > 0) || fromPln(o.MaxAmount) !== null).map(o => ({ o, kind: offerKind(o) })).map(x => {
+    const offer = { Amount: A, PromoRate: x.o.Rate, PromoLimit: x.o.MaxAmount ? fromPln(x.o.MaxAmount) : 0, PromoDays: Math.min(Math.max(x.o.Days || 365, 1), period), StandardRate: x.o.StandardRate ?? after, PeriodDays: period, ApplyTax: tax };
     return { ...x, offer, r: Calc.savings(offer) };
-  }).sort((a, b) => b.r.net - a.r.net);
+  }).sort((a, b) => b.r.net - a.r.net || (a.o.Id < b.o.Id ? -1 : 1));
 }
 /** The offer details window: score, what we like / don't, similar offers. */
 export function offerDetailWindow(bankRows, A, idx) {
@@ -180,11 +187,12 @@ export function offerDetailWindow(bankRows, A, idx) {
     if (!lim) like.push(T("No limit on the amount."));
     else if (lim >= A) like.push(T("The limit ({0}) covers your amount ({1}).", pln(lim), pln(A)));
     else dont.push(T("The rate applies only up to {0} – your amount is {1}.", pln(lim), pln(A)));
-    if ((o.Days || 365) >= 365) like.push(T("The rate is paid for a full year.")); else dont.push(T("The rate is paid for {0} days only, then it usually drops – the ranking does not say to what.", o.Days));
-    if (/zmienn|wibor|variable/.test(txt)) dont.push(T("The rate is variable and can change."));
-    if (/now(e|ych|i)|new/.test(txt)) dont.push(T("Only for new money or new customers."));
-    if (/konto osobiste|z kontem|personal account/.test(txt)) dont.push(T("Needs a personal account at the bank."));
-    if (!/now(e|ych|i)|new|konto osobiste|z kontem/.test(txt)) like.push(T("No extra conditions are listed."));
+    if ((o.Days || 365) >= 365) like.push(T("The rate is paid for a full year.")); else if (o.StandardRate != null) dont.push(T("The rate is paid for {0} days only, then {1}.", o.Days, rate(o.StandardRate))); else dont.push(T("The rate is paid for {0} days only, then it usually drops – the bank's page does not say to what.", o.Days));
+    if (o.RateKind === "variable" || /zmienn|wibor|variable/.test(txt)) dont.push(T("The rate is variable and can change."));
+    if (o.NewCustomers || o.NewFunds || /now(e|ych|i)|new/.test(txt)) dont.push(T("Only for new money or new customers."));
+    if (o.AccountRequired || /konto osobiste|z kontem|personal account/.test(txt)) dont.push(T("Needs a personal account at the bank."));
+    if (o.ConditionsStatus === "none-confirmed") like.push(T("The bank states that there are no extra conditions."));
+    else dont.push(T("Not every condition may be listed here – read the bank's terms."));
     like.push(T("Deposits are guaranteed by the BFG up to €100,000 per bank."));
     return { like, dont };
   };
@@ -196,12 +204,13 @@ export function offerDetailWindow(bankRows, A, idx) {
       <div class="od-grid"><aside><h4>${esc(T("Similar offers"))}</h4>${others.map(k => { const y = bankRows[k]; return `<div class="od-sim"><div class="od-logo">${esc((y.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><b>${esc(y.o.Bank)}</b><small>${esc(y.o.Name || y.kind)}</small></div><div class="od-r"><b>${esc(rate(y.o.Rate))}</b><span class="od-st">${stars(scoreOf(y))}</span></div><button class="sv-btn ghost" data-od="${k}">${esc(T("Details"))} →</button></div>`; }).join("")}</aside>
       <main><div class="od-h"><h2>${esc(x.o.Bank)}</h2><span class="od-sc"><b>${sc}</b> / 100 <small class="od-sl">${esc(T("Offer score"))}</small></span><span class="od-st">${stars(sc)}</span></div>
         <small class="od-name">${esc(x.o.Name || "")} · ${esc(x.kind)}</small>
+        <p class="hint${x.o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(x.o))}${offerFacts(x.o).length ? " · " + esc(offerFacts(x.o).join(" · ")) : ""}</p>
         <p class="hint">${esc(T("MoneyCompass score: 40 points for the rate, 25 for how well the amount limit covers your amount, 20 for how long the rate is paid, 15 if there are no extra conditions. Based on the listed data, not an editorial review."))}</p>
         <div class="od-cols"><div><h3 class="od-l">✓ ${esc(T("What we like"))}</h3><ul>${pc.like.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div><div><h3 class="od-d">✕ ${esc(T("What we don't"))}</h3><ul>${(pc.dont.length ? pc.dont : [T("Nothing negative found in the listed data.")]).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div></div>
-        <div class="od-today"><div class="od-logo big">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><small>${esc(T("Rate"))}</small><b>${esc(rate(x.o.Rate))}</b></div><div><small>${esc(T("Limit"))}</small><b>${esc(x.o.MaxAmount > 0 ? pln(fromPln(x.o.MaxAmount)) : T("no limit"))}</b></div><div><small>${esc(T("You keep (after tax)"))}</small><b class="good">${esc(pln(x.r.net))}</b></div><div class="od-btns"><a class="sv-btn" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("View offer"))} →</a><button class="sv-btn ghost" data-od-add="${i}">＋ ${esc(T("Compare"))}</button></div></div>
-        ${x.o.Details ? `<p class="hint">${esc(x.o.Details)}</p>` : ""}</main></div>`;
+        <div class="od-today"><div class="od-logo big">${esc((x.o.Bank || "?").trim().charAt(0).toUpperCase())}</div><div><small>${esc(T("Rate"))}</small><b>${esc(rate(x.o.Rate))}</b></div><div><small>${esc(T("Limit"))}</small><b>${esc(x.o.MaxAmount > 0 ? money(fromPln(x.o.MaxAmount)) : T("no limit"))}</b></div><div><small>${esc(T("You keep (after tax)"))}</small><b class="good">${esc(pln(x.r.net))}</b></div><div class="od-btns"><a class="sv-btn" href="${esc(Rates.link(x.o))}" target="_blank" rel="noopener">${esc(T("Bank's page"))} →</a><button class="sv-btn ghost" data-od-add="${i}">＋ ${esc(T("Compare"))}</button></div></div>
+        ${x.o.Details ? `<p class="hint">${esc(x.o.Details)}</p>` : ""}${missingText(x.o) ? `<p class="hint warn">${esc(missingText(x.o))}</p>` : ""}</main></div>`;
       pp.el.querySelectorAll("[data-od]").forEach(b => b.onclick = () => draw(+b.dataset.od));
-      pp.el.querySelector("[data-od-add]").onclick = () => { const y = bankRows[i]; d.Offers.push({ Id: uuid(), Name: y.o.Name ? `${y.o.Bank} – ${y.o.Name}` : y.o.Bank, ...y.offer }); save(); toast(T("Saved \"{0}\" to the comparison.", y.o.Bank)); pp.close(); App.refresh(); };
+      pp.el.querySelector("[data-od-add]").onclick = () => { const y = bankRows[i]; d.Offers.push({ Id: uuid(), Name: y.o.Name ? `${y.o.Bank} – ${y.o.Name}` : y.o.Bank, ...y.offer, SourceUrl: y.o.Url || "", VerifiedAt: y.o.VerifiedAt || null }); save(); toast(T("Saved \"{0}\" to the comparison.", y.o.Bank)); pp.close(); App.refresh(); };
     };
     draw(idx);
   };
@@ -237,7 +246,7 @@ export async function openOptimize() {
     });
     showTab(optTab);
     p.el.querySelector('[data-action="refresh-rates"]').onclick = () => Rates.refresh(true);
-    const openOd = o => { const A = exampleAmount(), rows = bankRowsFor(A), i = rows.findIndex(x => x.o === o); if (i >= 0) offerDetailWindow(rows, A, i); };
+    const openOd = o => { const A = exampleAmount(), rows = bankRowsFor(A), i = rows.findIndex(x => x.o.Id === o?.Id); if (i >= 0) offerDetailWindow(rows, A, i); };
     p.el.querySelectorAll("[data-od-offer]").forEach(b => b.onclick = () => { const [list, i] = b.dataset.odOffer.split(":"); openOd((list === "s" ? Rates.savings : Rates.deposits)[+i]); });
     p.el.querySelectorAll("[data-od-top]").forEach(b => b.onclick = () => { const m = moves(D())[0]; if (m) openOd(m.o); });
     p.el.querySelectorAll("[data-compare]").forEach(b => b.onclick = async () => {
@@ -245,7 +254,7 @@ export async function openOptimize() {
       const o = (list === "s" ? Rates.savings : Rates.deposits)[+i];
       const offer = Rates.toCompare(o, exampleAmount());
       D().Offers.push(offer); save();
-      await alertBox(T("Added to Compare offers"), T("{0} is now in the Compare offers tab. Enter the rate after the promotion there – it is 0% until you do.", offer.Name));
+      await alertBox(T("Added to Compare offers"), offer.StandardRate == null ? T("{0} is now in the Compare offers tab. Enter the rate after the promotion there – it is 0% until you do.", offer.Name) : T("{0} is now in the Compare offers tab.", offer.Name));
     });
   };
   const listener = () => { if (!p.closed) draw(); };
@@ -262,7 +271,7 @@ function optHero(d, advice, gain, parts) {
   const eng = currentAssessment(), engOn = !!(eng && eng.snap && eng.snap.has), nCount = engOn ? eng.potential.counted.length : advice.length, nActive = engOn ? improvements(eng).length : advice.length;
   const hc = healthCheck(d), score = hc.length ? Math.round(hc.filter(x => x.state === "good").length / hc.length * 100) : 0;
   const money = advice.filter(a => a.kind === "money" || a.kind === "tip"), quick = advice.filter(a => a.kind !== "warning");
-  const mv = moves(d)[0], isDep = !!mv && Rates.deposits.includes(mv.o), p = Calc.portfolio(d), inc = Calc.totalIncome(d), avg = Calc.spending(d), spend = avg.essential + avg.nonEssential;
+  const mv = moves(d)[0], isDep = !!mv && mv.o.Type === "deposit", p = Calc.portfolio(d), inc = Calc.totalIncome(d), avg = Calc.spending(d), spend = avg.essential + avg.nonEssential;
   const debt = d.Loans.reduce((x, l) => x + (l.Remaining > 0 ? loanPlan(l).remainingNow : 0), 0), em = Calc.emergency(d.Settings);
   const kp = (l, v, sub, icon, cls = "") => `<div class="nw-card opt-k"><span class="opt-ki">${si(IC[icon], 30)}</span><div><small>${l.includes("<button") ? l : esc(l)}</small><b class="${cls}">${v}</b><em>${esc(sub)}</em></div></div>`;
   const top = mv ? { title: T("Move Savings to a Better Account"), text: T("Your money can work harder. Move your savings to an account with a higher interest rate and earn about {0} more per year with little effort.", pln(mv.gain)), gain: mv.gain, from: mv.h.Name, to: mv.o.Bank, amount: Calc.toPln(mv.h.Amount, mv.h.Currency, d.Settings), url: Rates.link(mv.o) }
@@ -302,14 +311,14 @@ function optimizeHtml() {
   const ref = r.ReferenceRate > 0 ? rate(r.ReferenceRate) : null;
   const amt = exampleAmount();
   const offerRows = (list, key) => list.slice(0, 5).map((o, i) => {
-    const inOffer = o.MaxAmount > 0 ? Math.min(amt, fromPln(o.MaxAmount)) : amt, days = Math.min(Math.max(o.Days || 365, 1), 365);
+    const inOffer = o.MaxAmount > 0 ? (fromPln(o.MaxAmount) === null ? NaN : Math.min(amt, fromPln(o.MaxAmount))) : amt, days = Math.min(Math.max(o.Days || 365, 1), 365);
     const net = inOffer * o.Rate / 100 * days / 365 * (1 - BELKA);
-    return `<div class="offer"><div><b>${esc(o.Bank)}</b>${o.Name ? `<div>${esc(o.Name)}</div>` : ""}${o.Details ? `<span class="hint">${esc(o.Details)}</span>` : ""}
+    return `<div class="offer"><div><b>${esc(o.Bank)}</b>${o.Name ? `<div>${esc(o.Name)} · ${esc(offerKind(o))}</div>` : ""}${o.Details ? `<span class="hint">${esc(o.Details)}</span>` : ""}<span class="hint${o.Status === "aging" ? " warn" : ""}">${esc(verifiedText(o))}</span>
       <div class="good small">${esc(days >= 365 ? (key === "s" ? T("On {0}: about {1} a year after tax – a savings account, your money stays available.", pln(inOffer), pln(net)) : T("On {0}: about {1} after tax in a year.", pln(inOffer), pln(net))) : T("On {0}: about {1} after tax in {2} days.", pln(inOffer), pln(net), days))}</div></div>
       <div class="offer-right"><b class="rate">${rate(o.Rate)}</b><button class="nw-pill ct-details" data-od-offer="${key}:${i}">${esc(T("Details"))} →</button>
       <button class="btn second small" data-compare="${key}:${i}">＋ ${esc(T("Compare"))}</button></div></div>`;
   }).join("<hr>");
-  const offersStatus = T("Top rates from the {0} rankings, checked {1}. Conditions apply – always check the bank's own terms.", "rankomat.pl", fmtDate(String(Rates.checked).slice(0, 10)));
+  const offersStatus = offerStatus() + " " + T("Conditions apply – always read the bank's own terms before you open an account.");
   const kind = { warning: [ICONS.alert, "bad"], safety: [ICONS.shield, "primary"], money: [ICONS.coins, "good"], tip: [ICONS.bulb, "warn"], insight: [ICONS.chart, "info"] };
   const option = (icon, title, text, now, risk, access, best) => card(`<h3><span class="h-icon">${icon}</span>${esc(title)}</h3><p>${esc(text)}</p>
     <div class="facts"><span>${esc(T("Now"))}</span><div><b>${now}</b></div><span>${esc(T("Risk"))}</span><div><span class="risk ${risk[0]}">${esc(T(RISK_LABEL[risk[0]]))}</span> ${esc(risk[1].includes(" – ") ? risk[1].slice(risk[1].indexOf(" – ") + 3) : risk[1])}</div>
@@ -335,8 +344,8 @@ function optimizeHtml() {
         hc.map(x => `<div class="h-row"><span class="h-dot ${x.state}"></span><span class="h-label">${esc(x.label)}</span><b class="h-val ${x.state === "good" ? "" : x.state}">${esc(x.value)}</b><span class="h-aim">${esc(T("aim: {0}", x.aim))}</span></div>`).join("") + "</div>");
     })()}
   </div></div><div class="opt-panel" data-optp="accounts" hidden><div class="grid optimize-grid">
-    ${card(heading(T("Best savings accounts now"), "🏦") + hint(offersStatus) + offerRows(Rates.savings, "s") + `<a class="btn second" href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("Open the full ranking"))}</a>`)}
-    ${card(heading(T("Best 12-month deposits now"), "🔒") + hint(offersStatus) + offerRows(Rates.deposits, "d") + `<a class="btn second" href="${DEPOSITS_RANKING}" target="_blank" rel="noopener">${esc(T("Open the full ranking"))}</a>`)}
+    ${card(heading(T("Verified savings accounts"), "🏦") + hint(offersStatus) + offerRows(Rates.savings, "s") + `<a class="btn second" href="${SAVINGS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))}</a>`)}
+    ${card(heading(T("Verified deposits"), "🔒") + hint(offersStatus) + offerRows(Rates.deposits, "d") + `<a class="btn second" href="${DEPOSITS_RANKING}" target="_blank" rel="noopener">${esc(T("More offers on {0} (not verified by MoneyCompass)", "rankomat.pl"))}</a>`)}
   </div></div><div class="opt-panel" data-optp="ways" hidden><div class="grid optimize-grid">
     ${card(heading(T("Ways to save money in Poland"), "🗺️") + hint(T("From the safest and most flexible to long-term. Rates change often – always check the current conditions.")) + `<p>📈 ${esc(status)}</p>` + button("⟳ " + esc(T("Refresh rates")), "refresh-rates"))}
     ${option("🏦", T("Savings account (konto oszczędnościowe)"), T("Pay in and take out any time. Banks pay the best rates as 3–6 month promotions for new money, then much less."),
@@ -348,7 +357,7 @@ function optimizeHtml() {
       `<div class="bonds">${bonds}</div><span class="hint">${esc(T("Interest in the first period for the bonds on sale now. Inflation-linked bonds then pay inflation plus a margin."))}</span><br><a class="btn second small" href="${BONDS_WEBSITE}" target="_blank" rel="noopener">${esc(T("Open the official bond website"))}</a>`,
       ["low", T("Very low – backed by the State")], T("Early redemption possible for a small fee"), T("Protecting savings against inflation"))}
     ${option("👤", T("IKE / IKZE (retirement accounts)"), T("Special accounts with tax benefits: IKE – no 19% Belka tax when you withdraw after 60. IKZE – payments lower your income tax every year. Can hold deposits, bonds or funds."),
-      esc(T("Yearly limits in {0}: IKE {1}, IKZE {2} (self-employed: {3}).", LIMITS_YEAR, pln(fromPln(IKE)), pln(fromPln(IKZE)), pln(fromPln(IKZE_SELF)))), ["mid", T("Depends on what you put inside")], T("Long-term (until retirement)"), T("Saving for retirement with less tax"))}
+      esc(T("Yearly limits in {0}: IKE {1}, IKZE {2} (self-employed: {3}).", LIMITS_YEAR, money(fromPln(IKE)), money(fromPln(IKZE)), money(fromPln(IKZE_SELF)))), ["mid", T("Depends on what you put inside")], T("Long-term (until retirement)"), T("Saving for retirement with less tax"))}
     ${option("💼", T("PPK (employee capital plan)"), T("Workplace plan: you pay a small part of your salary, your employer and the State add extra money on top. Leaving it means losing that free money."),
       esc(T("You pay 2% of your salary (0.5–4% possible), your employer at least 1.5%, and the State adds 250 zł once and 240 zł every year.")), ["mid", T("Medium – invested in funds")], T("Long-term"), T("Almost everyone who is employed"))}
     ${option("📊", T("Crypto savings"), T("Higher rates on stablecoins and crypto, often without time limits. But no state guarantee: if the platform fails, your money can be lost."),
@@ -361,8 +370,9 @@ function optimizeHtml() {
 // ================================================================= Savings goals
 
 /** How much to set aside per month for the goals not reached yet. */
-const monthsTo = date => Math.max(1, (parseDate(date).getFullYear() - today().getFullYear()) * 12 + parseDate(date).getMonth() - today().getMonth());
-export const goalsPerMonth = d => d.Goals.map(x => ({ ...x, Saved: goalSaved(x, d) })).filter(x => x.Saved < x.Target).reduce((s, x) => s + (x.Target - x.Saved) / monthsTo(x.TargetDate), 0);
+// MC-CALC-01: one calculation for every screen (core.goalMonthly); null when any goal's need cannot be known (shown as "–")
+export const goalsPerMonth = d => { let s = 0; for (const g of d.Goals) { const p = goalMonthly(g, d).perMonth; if (p === null) return null; s += p; } return s; };
+const money = v => v === null || v === undefined ? "–" : pln(v);
 let editGoal = null;
 export const Goals = {
   route: "goals", title: "Savings goals",
@@ -370,20 +380,17 @@ export const Goals = {
     const d = D();
     const g = editGoal ? d.Goals.find(x => x.Id === editGoal) : null;
     const f = g || { Name: "", Target: "", Saved: "", TargetDate: isoDate(addMonths(today(), 12)) };
-    const perMonth = goal => {
-      const months = Math.max(1, (parseDate(goal.TargetDate).getFullYear() - today().getFullYear()) * 12 + parseDate(goal.TargetDate).getMonth() - today().getMonth());
-      return Math.max(0, goal.Target - goal.Saved) / months;
-    };
+    const perMonth = goal => goalMonthly(goal.ref || goal, d).perMonth;
     const goals = d.Goals.map(x => ({ ...x, Saved: goalSaved(x, d), ref: x }));
     const target = goals.reduce((s, x) => s + x.Target, 0), saved = goals.reduce((s, x) => s + Math.min(x.Saved, x.Target), 0);
     el.innerHTML = `<div class="grid">
       ${dcard("pie","res",T("All goals together"), row(T("Goal amount (zł)"), pln(target)) + row(T("Already saved"), pln(saved)) +
-        row(T("To save per month for all goals"), pln(goals.filter(x => x.Saved < x.Target).reduce((s, x) => s + perMonth(x), 0))) + (target > 0 ? progress(saved / target, "var(--goals)") : ""))}
+        row(T("To save per month for all goals"), money(goalsPerMonth(d))) + (target > 0 ? progress(saved / target, "var(--goals)") : ""))}
       ${dcard("star","save",T("Your goals"), hint(T("Tap a goal to edit it, for example to update how much you have saved.")) + (goals.length ? [...goals].sort((a, b) => parseDate(a.TargetDate) - parseDate(b.TargetDate)).map(x => {
         const fr = x.Target > 0 ? x.Saved / x.Target : 0, done = x.Target > 0 && x.Saved >= x.Target;
         return `<div class="bar-item clickable" data-edit-goal="${x.Id}"><div class="bar-head"><b>${esc(x.Name)}</b><button class="icon-btn danger" data-del-goal="${x.Id}">🗑</button></div>
-          ${progress(fr, done ? COLORS.leftOver : "var(--goals)")}<span class="hint">${esc(T("{0} of {1} ({2}%) · by {3}", pln(Math.min(x.Saved, x.Target)), pln(x.Target), Math.round(Math.min(100, fr * 100)), fmtDate(x.TargetDate)))}${x.HoldingId && d.Holdings.some(h => h.Id === x.HoldingId) ? " · 🔗 " + esc(d.Holdings.find(h => h.Id === x.HoldingId).Name) : ""}</span>
-          <span class="${done ? "good" : ""}">${esc(done ? T("Goal reached – well done!") : T("Save about {0} per month to reach it in time.", pln(perMonth(x))))}</span></div>`;
+          ${progress(fr, done ? COLORS.leftOver : "var(--goals)")}<span class="hint">${esc(T("{0} of {1} ({2}%) · by {3}", x.Saved === null ? "–" : pln(Math.min(x.Saved, x.Target)), pln(x.Target), Math.round(Math.min(100, fr * 100)), fmtDate(x.TargetDate)))}${x.HoldingId && d.Holdings.some(h => h.Id === x.HoldingId) ? " · 🔗 " + esc(d.Holdings.find(h => h.Id === x.HoldingId).Name) : ""}</span>
+          <span class="${done ? "good" : ""}">${esc(done ? T("Goal reached – well done!") : T("Save about {0} per month to reach it in time.", money(perMonth(x))))}</span></div>`;
       }).join("") : hint(T("No goals yet. Add your first one above."))))}
       ${dcard("plus","res",g ? T("Edit goal") : T("Add a goal"), `<form id="goal">
         ${field(T("Name"), textInput("name", f.Name, T("e.g. {0}", T("New car, holiday, flat"))))}
@@ -483,7 +490,7 @@ export const Loans = {
     const debtFree = !running.length ? "–" : ends.some(p => p.never) ? T("never – see the warning") : monthName(new Date(Math.max(...ends.map(p => p.end.getTime()))));
     const ld = loansDash(d, debtFree);
     const lHead = pageHead({ icon: "bank", title: T("Loans & Debts"), sub: T("Track debts, reduce interest costs and accelerate your journey to financial freedom."),
-      kpis: [{ l: T("Total Debt Remaining"), v: pln(ld.kpis.rem), icon: "coins", cls: "in" }, { l: T("Monthly Payments"), v: pln(ld.kpis.payments), icon: "calx", cls: "in" }, { l: T("Debt-Free Date"), v: debtFree, icon: "flag", cls: "in" }, { l: T("Debt Score"), v: ld.kpis.dScore + " / 100", icon: "gauge", cls: "in", hi: true }],
+      kpis: [{ l: T("Total Debt Remaining"), v: pln(ld.kpis.rem), icon: "coins", cls: "in" }, { l: T("Monthly Payments"), v: pln(ld.kpis.payments), icon: "calx", cls: "in" }, { l: T("Debt-Free Date"), v: debtFree, icon: "flag", cls: "in" }, { l: T("Debt Score"), v: ld.kpis.dScore === null ? "–" : ld.kpis.dScore + " / 100", icon: "gauge", cls: "in", hi: true }],
       btn: `<button class="btn main rp-gen" data-action="l-new">＋ ${esc(T("Add Loan"))}</button>` });
     el.innerHTML = lHead + ld.html + `<details class="cal-fold bp-manage"><summary>⚙ ${esc(T("Manage loans and overpayments"))}</summary><div class="grid">
       ${loanChartCard(d)}
@@ -570,6 +577,7 @@ export const Loans = {
       if (!v.name.trim() || !(rem > 0)) { toast(T("Please enter a name and the amount still to pay back."), "bad"); return; }
       const orig = num(v.original) || 0;
       if (orig > 0 && orig < rem) { toast(T("The amount at the start can't be smaller than what is still to pay back."), "bad"); return; }
+      const rateErr = loanRateProblem(v.rate); if (rateErr) { toast(rateErr, "bad"); return; }   // MC-CALC-01 (CALC-013)
       // Rate change: kept in the loan's history, like on the bank's statement
       const newRate = num(v.rate) || 0;
       if (l && (+l.RatePercent || 0) !== newRate) (l.RateChanges ||= []).push({ Date: isoDate(today()), From: +l.RatePercent || 0, To: newRate });
@@ -590,6 +598,7 @@ export const Loans = {
         const v = values(xf), loan = d.Loans.find(y => y.Id === v.loan), amt = num(v.amount) || 0, monthly = num(v.monthly) || 0, out = el.querySelector("#extra-result");
         if (!loan || (!(amt > 0) && !(monthly > 0))) { out.innerHTML = `<div class="ln-pr"><div class="ln-pr-h"><span class="nw-ok">✓</span>${esc(T("Projected Result"))}</div><div class="ln-pr-g"><div><small>${esc(T("Debt-Free"))}</small><b>–</b></div><div><small>${esc(T("Interest Saved"))}</small><b>–</b></div><div><small>${esc(T("Time Saved"))}</small><b>–</b></div></div></div>`; return; }
         const e = extraEffect(loan, amt, v.mode, monthly);
+        if (e.invalid) { out.innerHTML = `<p class="hint bad">${esc(T("Enter an amount between 0 and the principal still owed ({0}).", pln(loanPlan(loan).remainingNow)))}</p>`; return; }
         const lines = [];
         if (v.mode === "lower" && amt > 0) lines.push(T("New monthly payment: about {0} instead of {1}.", pln(e.newPayment), pln(loan.MonthlyPayment)));
         if (e.after.months !== Infinity && e.after.months !== e.before.months) lines.push(T("Debt-free in {0} instead of {1}.", monthName(addMonths(e.next, e.after.months - 1)), e.before.months === Infinity ? T("never") : monthName(addMonths(e.next, e.before.months - 1))));
@@ -642,13 +651,13 @@ export const Budget = {
     const total = limits.reduce((s, b) => s + b.MonthlyLimit, 0), spent = limits.reduce((s, b) => s + Calc.spentThisMonth(b.Category), 0);
     const bd = budgetDash(d);
     const bHead = pageHead({ icon: "wallet", title: T("Budget Plan"), sub: T("Plan spending, control expenses and maximize savings."),
-      kpis: [{ l: T("Monthly Budget"), v: pln(bd.kpis.total), icon: "wallet", cls: "in" }, { l: T("Spent This Month"), v: pln(bd.kpis.spent), icon: "cart", cls: "src" }, { l: T("Remaining Budget"), v: pln(bd.kpis.left), icon: "check", cls: "in", vcls: bd.kpis.left < 0 ? "bad" : "" }, { l: T("Budget Health Score"), v: bd.kpis.score + " / 100", icon: "heart", cls: "in", hi: true }],
+      kpis: [{ l: T("Monthly Budget"), v: pln(bd.kpis.total), icon: "wallet", cls: "in" }, { l: T("Spent This Month"), v: pln(bd.kpis.spent), icon: "cart", cls: "src" }, { l: T("Remaining Budget"), v: pln(bd.kpis.left), icon: "check", cls: "in", vcls: bd.kpis.left < 0 ? "bad" : "" }, { l: T("Budget Health Score"), v: bd.kpis.score === null ? "–" : bd.kpis.score + " / 100", icon: "heart", cls: "in", hi: true }],
       btn: `<button class="btn main rp-gen" data-action="b-new">＋ ${esc(T("Create Budget"))}</button>` });
     el.innerHTML = bHead + bd.html;
     // Goals summary in the middle slot of the second row
     { const gl = d.Goals.map(x => ({ t: x.Target, v: Math.min(goalSaved(x, d), x.Target) })), gt = gl.reduce((a, x) => a + x.t, 0), gs = gl.reduce((a, x) => a + x.v, 0);
       el.querySelector(".bp-goals-slot").replaceWith(Object.assign(document.createElement("div"), { innerHTML: dcard("flag", "res", T("Savings goals"),
-        `<div class="bp-ov-f">${stat(T("Goal amount (zł)"), pln(gt))}${stat(T("Already saved"), pln(gs), "good")}${stat(T("To save per month for all goals"), pln(goalsPerMonth(d)))}</div>${gt > 0 ? progress(gs / gt, "var(--goals)") : `<p class="hint">${esc(T("No goals yet. Add your first one above."))}</p>`}`,
+        `<div class="bp-ov-f">${stat(T("Goal amount (zł)"), pln(gt))}${stat(T("Already saved"), pln(gs), "good")}${stat(T("To save per month for all goals"), money(goalsPerMonth(d)))}</div>${gt > 0 ? progress(gs / gt, "var(--goals)") : `<p class="hint">${esc(T("No goals yet. Add your first one above."))}</p>`}`,
         { extra: PM("b-goals", T("Edit savings goals")) }) }).firstElementChild); }
     // ± windows: edit, delete and add
     const openLimits = () => {
@@ -661,7 +670,7 @@ export const Budget = {
         p.el.innerHTML = `<div class="nw-hd"><span class="nw-hi">💶</span><div><h2>${esc(T("Budget limits"))}</h2><p class="nw-sub">${esc(T("Set how much you want to spend per month in each category."))}</p></div><button class="nw-x" data-close aria-label="${esc(T("Close"))}">✕</button></div>
           <div class="sc-body bl2-body">
             <div class="ow-bigs">${`<div class="ow-big"><small>${esc(T("Your limits together"))}</small><b>${esc(pln(tot))}</b></div><div class="ow-big"><small>${esc(T("Spent this month"))}</small><b class="${spentAll > tot && tot > 0 ? "bad" : ""}">${esc(pln(spentAll))}</b></div>`}</div>
-            ${D().Goals.length ? `<p class="ow-note">🎯 ${esc(T("To set aside for savings goals"))}: <b>${esc(pln(goalsPerMonth(D())))}</b></p>` : ""}
+            ${D().Goals.length ? `<p class="ow-note">🎯 ${esc(T("To set aside for savings goals"))}: <b>${esc(money(goalsPerMonth(D())))}</b></p>` : ""}
             <div class="bl2-list">${lim.map(b => { const sp = spentBy[b.Category] || 0, pc = Math.min(100, Math.round(sp / b.MonthlyLimit * 100)), over = sp > b.MonthlyLimit;
               return `<div class="bl2-row ${over ? "over" : pc >= 80 ? "warn" : ""}"><div class="bl2-top"><b>${esc(categoryLabel(b.Category))}</b><span class="bl2-in"><input type="text" inputmode="decimal" value="${esc(plain(b.MonthlyLimit))}" data-edit-limit="${esc(b.Category)}" aria-label="${esc(T("Limit per month (zł)"))}"><em>zł</em></span><button class="icon-btn danger" data-del-limit="${esc(b.Category)}" title="${esc(T("Delete"))}">🗑</button></div>
                 <div class="bl2-bar"><i style="width:${pc}%"></i></div><small>${esc(T("{0} of {1} spent this month", pln(sp), pln(b.MonthlyLimit)))} · ${over ? esc(T("over by {0}", pln(sp - b.MonthlyLimit))) : esc(T("{0} left", pln(b.MonthlyLimit - sp)))}</small></div>`; }).join("") || `<p class="hint mc-empty">${esc(T("No limits yet. Set your first one below."))}</p>`}</div>
@@ -709,6 +718,112 @@ export const Budget = {
 
 // ================================================================= Bank import (pop-up)
 
+/** MC-CALC-01 Rev2: what a bank statement adds to the profile, worked out without the screen: the import screen shows exactly this
+ *  (preview) and stores it with applyStatementPlan, and the tests check the same code. Amounts are in the main currency of the profile. */
+export function statementPlan(d, file, { from = null, to = null, mode = "all" } = {}) {
+  // MC-CALC-01: Csv.transactions already gives every row in the main currency (row.amount), or null when the rate is missing.
+  // This screen used to convert row.amount a SECOND time from the row's currency (a 10 € payment became 44 zł × 4.4 = 193.60 zł).
+  const inMain = r => r.amount === null || r.amount === undefined ? null : r.amount;
+  const sameDay = (a, b) => parseDate(a).getTime() === new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
+
+  const all = Csv.transactions(file, file.columns);
+  const rows = all.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+  let state = { allDates: all.map(r => r.date) };
+  const sign = r => r.amount ?? r.original;   // a row without a rate keeps its direction, so it is counted as skipped below
+  const outgoing = rows.filter(r => sign(r) < 0), incoming = rows.filter(r => sign(r) > 0);
+  const items = [], known = [], rejected = []; let dup = 0, foreign = 0, ownIn = 0;
+  // MC-TECH-01 (L-15): a row that cannot be converted (no exchange rate for its currency) is never stored as 0 or 1:1 and never dropped silently:
+  // it is counted and listed with its reason. Rows in another currency keep their own currency and amount (OriginalCurrency, OriginalAmount).
+  const reject = (r, reason) => { foreign++; rejected.push({ date: r.date, description: r.description, currency: r.currency, original: r.original, reason }); };
+  // Your own accounts – from this file and from every bank you imported before. Money moved between them
+  // (e.g. Pekao → Millennium) is neither an expense nor income, also when the bank calls it a normal transfer.
+  const digits = a => String(a || "").replace(/\D/g, "").slice(-26);
+  const mine = new Set([...d.Expenses, ...d.Received, ...d.Transfers].map(x => digits(x.Info?.Account)).filter(x => x.length >= 10));
+  all.forEach(r => { const a = digits(r.info?.Account); if (a.length >= 10) mine.add(a); });
+  const ownMove = r => Csv.isOwnTransfer(r) || mine.has(digits(r.info?.OtherAccount));
+  // Already imported earlier: only the bank details (ⓘ) are added, if they are missing
+  const remember = (x, r) => { if (x && r.info && Object.keys(r.info).length > Object.keys(x.Info || {}).length) known.push([x, r.info]); };
+  for (const r of outgoing.filter(r => !ownMove(r))) {
+    const v = inMain(r) === null ? null : -inMain(r);
+    if (v === null) { reject(r, "no exchange rate"); continue; }
+    const old = d.Expenses.find(e => sameDay(e.Date, r.date) && Math.abs(e.Amount - v) < 0.005 && e.Description === r.description);
+    if (old) { dup++; remember(old, r); continue; }
+    items.push({ row: r, pln: v, category: ruleFor(d, r.description) || Csv.category(r) });
+  }
+  for (const r of rows.filter(ownMove)) if (inMain(r) === null) reject(r, "no exchange rate (move between your own accounts)");
+  const transfers = outgoing.filter(ownMove).filter(r => inMain(r) !== null)
+    .filter(r => { const old = d.Transfers.find(t => sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description); remember(old, r); return !old; })
+    .map(r => ({ row: r, pln: -r.amount,
+      // To your current account in another bank: a move, not savings (unless it says so)
+      toSavings: mine.has(digits(r.info?.OtherAccount)) ? Csv.isSavingsTransfer(r) : !r.ownAccount || Csv.isSavingsTransfer(r) })).sort((a, b) => b.row.date - a.row.date);
+  // Money coming back from your own accounts (e.g. from savings to the current account): not income – but it lowers the savings
+  const back = incoming.filter(ownMove).filter(r => inMain(r) !== null)
+    .filter(r => !d.Transfers.some(t => t.Back && sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description))
+    .map(r => ({ row: r, pln: r.amount }));
+  const received = [];
+  for (const r of incoming) {
+    const v = inMain(r);
+    if (v === null) { if (!ownMove(r)) reject(r, "no exchange rate"); continue; }   // (an own-account row without a rate was listed above)
+    const old = d.Received.find(x => sameDay(x.Date, r.date) && Math.abs(x.Amount - v) < 0.005 && x.Description === r.description);
+    if (old) { remember(old, r); continue; }
+    // From your own account (e.g. salary account in another bank): "Not income" at first – a move between your accounts.
+    // Still listed, because when that bank's statement is not imported, this may be your only sign of the salary: switch it to Salary.
+    if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r), ...origin(r) }); continue; }
+    received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r), ...origin(r) });
+  }
+  received.sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
+  // Only part of the statement: the other side is left out (nothing of it is added)
+  if (mode === "out") { received.length = 0; back.length = 0; }
+  if (mode === "in") { items.length = 0; transfers.length = 0; }
+  return { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, rejected, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
+}
+
+
+/** MC-CALC-01 Rev2: writes a statement plan into the profile, with the categories (cat-n) and kinds (kind-n) chosen on the screen.
+ *  Returns how many earlier entries turned out to be moves between your own accounts. Saving is left to the caller. */
+export function applyStatementPlan(d, state, v = {}) {
+  const { items, transfers, received, known } = state;
+  for (const [x, info] of known) x.Info = info;
+  items.forEach((i, n) => { if (v["cat-" + n]) i.category = v["cat-" + n]; });
+  received.forEach((r, n) => { if (v["kind-" + n]) r.Kind = v["kind-" + n]; });
+  for (const i of items) {
+    const c = findCategory(i.category);
+    d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row), ...origin(i.row) });
+  }
+  d.Received.push(...received);
+  // Money received earlier from an account that turns out to be yours (now that this bank is imported too): not income
+  let fixedOwn = 0;
+  for (const x of d.Received) if (x.Kind !== RECEIVED.none && state.mine.has(state.digits(x.Info?.OtherAccount))) { x.Kind = RECEIVED.none; fixedOwn++; }
+  // …and money sent earlier to such an account: a move between your accounts, not an expense
+  const moved = d.Expenses.filter(x => state.mine.has(state.digits(x.Info?.OtherAccount)));
+  if (moved.length) {
+    d.Expenses = d.Expenses.filter(x => !moved.includes(x));
+    d.Transfers.push(...moved.map(x => ({ Id: uuid(), Date: x.Date, Amount: x.Amount, Description: x.Description, Saved: false, ...(x.Info ? { Info: x.Info } : {}) })));
+    fixedOwn += moved.length;
+  }
+  // Transfers to your own accounts (savings, another bank): kept as moves, never as expenses – and they never change a
+  // savings account. Its balance comes only from its own statement (Savings → Import savings account statement).
+  for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row), ...origin(t.row) });
+  return fixedOwn;
+}
+
+/**
+ * MC-TECH-01 (L-16): stores a statement import as ONE change and resolves only after the storage transaction has committed it: { ok: true, fixedOwn }, or
+ * { ok: false, error: "not-writable" | "conflict" | "save-failed", restored }. When it was not stored, this window's data goes back to what it was before
+ * the import (unless something else was typed meanwhile), so trying again adds the same rows once, never twice. A conflict with another window keeps the
+ * imported version as a recovery copy (core.js). `d` must still be the open profile: a profile switch or reload since the preview is refused.
+ */
+export async function commitStatementImport(d, state, v = {}) {
+  if (d !== State.data || !canSave()) return { ok: false, error: State.conflict ? "conflict" : "not-writable", restored: true };
+  const before = JSON.stringify(d);
+  const fixedOwn = applyStatementPlan(d, state, v);
+  const after = JSON.stringify(d);
+  if (await save()) return { ok: true, fixedOwn };
+  const untouched = State.data === d && JSON.stringify(d) === after;
+  if (untouched) { const orig = JSON.parse(before); for (const k of Object.keys(d)) if (!(k in orig)) delete d[k]; Object.assign(d, orig); }
+  return { ok: false, error: State.conflict ? "conflict" : "save-failed", restored: untouched };
+}
+
 /** mode: "all" (salary, income and expenses together), "out" (only the expenses) or "in" (only the money received). */
 export async function openBankImport(fileObj = null, mode = "all") {
   if (!(await requirePro(T("Import bank statement")))) return;
@@ -724,56 +839,7 @@ export async function openBankImport(fileObj = null, mode = "all") {
   let state = null;
   // Which dates to import: the whole file, or only some of it (e.g. 1 month of a 3-month statement)
   let from = null, to = null;
-  const toPln = (a, cur) => cur === "PLN" ? a : ((cur === "USD" || cur === "EUR") && !Calc.rateMissing(cur, s)) ? Math.round(Calc.toPln(a, cur, s) * 100) / 100 : null;
-  const sameDay = (a, b) => parseDate(a).getTime() === new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
-
-  const compute = () => {
-    const all = Csv.transactions(file, file.columns);
-    const rows = all.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
-    state = { allDates: all.map(r => r.date) };
-    const outgoing = rows.filter(r => r.amount < 0), incoming = rows.filter(r => r.amount > 0);
-    const items = [], known = []; let dup = 0, foreign = 0, ownIn = 0;
-    // Your own accounts – from this file and from every bank you imported before. Money moved between them
-    // (e.g. Pekao → Millennium) is neither an expense nor income, also when the bank calls it a normal transfer.
-    const digits = a => String(a || "").replace(/\D/g, "").slice(-26);
-    const mine = new Set([...d.Expenses, ...d.Received, ...d.Transfers].map(x => digits(x.Info?.Account)).filter(x => x.length >= 10));
-    all.forEach(r => { const a = digits(r.info?.Account); if (a.length >= 10) mine.add(a); });
-    const ownMove = r => Csv.isOwnTransfer(r) || mine.has(digits(r.info?.OtherAccount));
-    // Already imported earlier: only the bank details (ⓘ) are added, if they are missing
-    const remember = (x, r) => { if (x && r.info && Object.keys(r.info).length > Object.keys(x.Info || {}).length) known.push([x, r.info]); };
-    for (const r of outgoing.filter(r => !ownMove(r))) {
-      const v = toPln(-r.amount, r.currency);
-      if (v === null) { foreign++; continue; }
-      const old = d.Expenses.find(e => sameDay(e.Date, r.date) && Math.abs(e.Amount - v) < 0.005 && e.Description === r.description);
-      if (old) { dup++; remember(old, r); continue; }
-      items.push({ row: r, pln: v, category: ruleFor(d, r.description) || Csv.category(r) });
-    }
-    const transfers = outgoing.filter(ownMove).filter(r => r.currency === "PLN")
-      .filter(r => { const old = d.Transfers.find(t => sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description); remember(old, r); return !old; })
-      .map(r => ({ row: r, pln: -r.amount,
-        // To your current account in another bank: a move, not savings (unless it says so)
-        toSavings: mine.has(digits(r.info?.OtherAccount)) ? Csv.isSavingsTransfer(r) : !r.ownAccount || Csv.isSavingsTransfer(r) })).sort((a, b) => b.row.date - a.row.date);
-    // Money coming back from your own accounts (e.g. from savings to the current account): not income – but it lowers the savings
-    const back = incoming.filter(ownMove).filter(r => r.currency === "PLN")
-      .filter(r => !d.Transfers.some(t => t.Back && sameDay(t.Date, r.date) && Math.abs(t.Amount + r.amount) < 0.005 && t.Description === r.description))
-      .map(r => ({ row: r, pln: r.amount }));
-    const received = [];
-    for (const r of incoming) {
-      const v = toPln(r.amount, r.currency);
-      if (v === null) continue;
-      const old = d.Received.find(x => sameDay(x.Date, r.date) && Math.abs(x.Amount - v) < 0.005 && x.Description === r.description);
-      if (old) { remember(old, r); continue; }
-      // From your own account (e.g. salary account in another bank): "Not income" at first – a move between your accounts.
-      // Still listed, because when that bank's statement is not imported, this may be your only sign of the salary: switch it to Salary.
-      if (ownMove(r)) { ownIn++; received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.none, Own: true, ...withInfo(r) }); continue; }
-      received.push({ Id: uuid(), Date: isoDate(r.date), Amount: v, Description: r.description, Kind: RECEIVED.income, ...withInfo(r) });
-    }
-    received.sort((a, b) => parseDate(b.Date) - parseDate(a.Date));
-    // Only part of the statement: the other side is left out (nothing of it is added)
-    if (mode === "out") { received.length = 0; back.length = 0; }
-    if (mode === "in") { items.length = 0; transfers.length = 0; }
-    state = { ...state, mine, digits, items, transfers, received, back, known, dup, foreign, ownIn, total: rows.length, skippedByDate: all.length - rows.length };
-  };
+  const compute = () => { state = statementPlan(d, file, { from, to, mode }); };
 
   const p = popup("", { width: 1000, cls: "wide-popup nw-win nw-imp" });
   const draw = () => {
@@ -789,6 +855,9 @@ export async function openBankImport(fileObj = null, mode = "all") {
     if (transfers.length) lines.push(T("{0} transfers to your own accounts – not expenses (listed in Outflows).", transfers.length));
     if (received.length) lines.push(T("{0} payments received – choose below how each one counts.", received.length));
     if (foreign) lines.push(T("{0} payments in other currencies are skipped (no exchange rate).", foreign));
+    // MC-TECH-01 (L-15): each row that is not imported is named with its reason
+    for (const x of (state.rejected || []).slice(0, 10)) lines.push("– " + T("Not imported: {0} · {1} · {2} {3} – {4}", fmtDate(x.date), x.description, x.original, x.currency, T(x.reason)));
+    if ((state.rejected || []).length > 10) lines.push("– " + T("and {0} more not imported for the same reasons", state.rejected.length - 10));
     if (state.ownIn) lines.push(T("{0} payments came from your own accounts – marked \"Not income\". If your salary arrives in an account whose statement you don't import, choose Salary for them below.", state.ownIn));
     const cols = Csv.columnCount(file);
     const colOptions = [[-1, "–"], ...Array.from({ length: cols }, (_, i) => [i, Csv.columnName(file, i)])];
@@ -856,30 +925,18 @@ export async function openBankImport(fileObj = null, mode = "all") {
   };
   const doImport = async () => {
     const v = values(p.el);
-    const { items, transfers, received, known } = state;
-    for (const [x, info] of known) x.Info = info;
-    items.forEach((i, n) => { if (v["cat-" + n]) i.category = v["cat-" + n]; });
-    received.forEach((r, n) => { if (v["kind-" + n]) r.Kind = v["kind-" + n]; });
-    for (const i of items) {
-      const c = findCategory(i.category);
-      d.Expenses.push({ Id: uuid(), Date: isoDate(i.row.date), Description: i.row.description, Category: c ? c.Name : OTHER, Amount: i.pln, Essential: !!c?.Essential, ...withInfo(i.row) });
+    const { items, transfers, received } = state;
+    // MC-TECH-01 (L-16): "Import finished" only after the import is stored; otherwise the dialog stays open with the same file, ready to try again
+    const r = await commitStatementImport(d, state, v);
+    if (!r.ok) {
+      await alertBox(T("Import not saved"), r.error === "conflict" ? T("This profile was changed in another window, so the import was not stored and nothing was overwritten. The imported version is kept in Recovery copies. Resolve the conflict first, then import the file again if needed.")
+        : r.error === "not-writable" ? T("Your profile cannot be saved right now, so nothing was imported. Reload the page and import the file again.")
+        : r.restored ? T("The browser could not store the import, so nothing was imported and your data is as before. You can try again: nothing will be added twice.")
+        : T("The browser could not store the import yet. The entries stay in this window and saving is tried again; save your profile to a file to be safe."));
+      if (d === State.data) draw(); return;
     }
-    d.Received.push(...received);
-    // Money received earlier from an account that turns out to be yours (now that this bank is imported too): not income
-    let fixedOwn = 0;
-    for (const x of d.Received) if (x.Kind !== RECEIVED.none && state.mine.has(state.digits(x.Info?.OtherAccount))) { x.Kind = RECEIVED.none; fixedOwn++; }
-    // …and money sent earlier to such an account: a move between your accounts, not an expense
-    const moved = d.Expenses.filter(x => state.mine.has(state.digits(x.Info?.OtherAccount)));
-    if (moved.length) {
-      d.Expenses = d.Expenses.filter(x => !moved.includes(x));
-      d.Transfers.push(...moved.map(x => ({ Id: uuid(), Date: x.Date, Amount: x.Amount, Description: x.Description, Saved: false, ...(x.Info ? { Info: x.Info } : {}) })));
-      fixedOwn += moved.length;
-    }
+    const fixedOwn = r.fixedOwn;
     if (fixedOwn) toast(T("{0} earlier payments were moves between your own accounts in different banks – no longer counted as income or expenses.", fixedOwn), "good");
-    // Transfers to your own accounts (savings, another bank): kept as moves, never as expenses – and they never change a
-    // savings account. Its balance comes only from its own statement (Savings → Import savings account statement).
-    for (const t of transfers) d.Transfers.push({ Id: uuid(), Date: isoDate(t.row.date), Amount: t.pln, Description: t.row.description, Saved: t.toSavings, ...withInfo(t.row) });
-    save();
     let msg = !received.length ? T("{0} expenses were added. You find them in the Outflows tab.", items.length)
       : !items.length ? T("{0} payments received were added. You find them in the Inflows tab.", received.length)
       : T("{0} expenses were added (Outflows tab) and {1} payments received (Inflows tab).", items.length, received.length);
@@ -896,6 +953,8 @@ export async function openBankImport(fileObj = null, mode = "all") {
 
 // The bank's details of an imported transaction (accounts, name, title), for the ⓘ button
 const withInfo = r => r.info && Object.keys(r.info).length ? { Info: r.info } : {};
+// MC-TECH-01 (L-15): a row in another currency than the profile's keeps the statement's own currency and amount next to the converted Amount
+const origin = r => r.currency && r.currency !== mainCur() && Number.isFinite(r.original) ? { OriginalCurrency: r.currency, OriginalAmount: Math.abs(r.original) } : {};
 /** "ING ··2874": your bank and the end of your account number, as the "from" of a regular deposit */
 function accountName(info) {
   if (!info) return "";

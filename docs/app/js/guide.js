@@ -32,10 +32,11 @@ const STEPS = [
     text: "Outflows: import your current account statement (CSV) – one Import button, or drop the file on the page – or write down what you spend. Then sort what landed in \"Other\" by shop in one go.",
     done: d => d.Expenses.length > 0,
     form: () => `<div class="three">${field(T("What"), textInput("desc", "", T("e.g. Rent")))}${field(T("Amount"), numInput("amount", "", "2400"))}${field(T("Category"),
-      select("cat", categories().map(c => [c.Name, categoryLabel(c.Name)]), "Housing / rent"))}</div>`,
+      select("cat", [["", T("Choose a category")], ...categories().map(c => [c.Name, categoryLabel(c.Name)])], ""))}</div>`,
     save: v => {
       const amt = num(v.amount);
       if (!(amt > 0)) return { err: T("Please enter an amount bigger than 0.") };
+      if (!v.cat) return { err: T("Please choose a category.") };   // FR-16
       const c = categories().find(x => x.Name === v.cat);
       D().Expenses.push({ Id: uuid(), Date: isoDate(today()), Description: (v.desc || "").trim() || T(v.cat || OTHER), Category: v.cat || OTHER, Amount: amt, Essential: !!c?.Essential, Repeat: "" });
       return T("Added: {0}.", `${(v.desc || "").trim() || T(v.cat)} · ${pln(amt)}`);
@@ -81,9 +82,9 @@ const STEPS = [
     actions: [["optimize", "⚡ " + "Optimize my finances", false]] },
   { key: "safe", route: null, color: "#7E22CE", icon: "🔒", title: "Protect your data",
     why: "Your data stays on this device only – protect it and keep a backup.",
-    text: "Protect your data: set a PIN or fingerprint/face unlock in your profile, and turn on the automatic encrypted backup (Settings). Install MoneyCompass as an app on your phone or computer.",
+    text: "Protect your data: turn on the automatic backup and set a file password (Settings, free) – only then are your backups encrypted. A PIN or fingerprint/face unlock in your profile locks the screen. Install MoneyCompass as an app on your phone or computer.",
     done: d => !!d.Settings.LastProfileSaved || !!d.Settings.PinHash,
-    checks: d => [[!!d.Settings.PinHash, T("PIN or fingerprint/face unlock")], [!!d.Settings.LastProfileSaved, T("Profile saved (encrypted backup)")]],
+    checks: d => [[!!d.Settings.PinHash, T("PIN or fingerprint/face unlock")], [!!d.Settings.LastProfileSaved, T("Profile saved (backup)")]],
     actions: [["profile", "🔑 " + "PIN & fingerprint", true], ["options", "💾 " + "Automatic backup", true], ["install", "📲 " + "Install as an app", false]] },
 ];
 let current = 0;

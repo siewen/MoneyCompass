@@ -1,7 +1,7 @@
-// A short "what to do here" window for pages that are still empty. The person can hide it for a page or for all pages,
-// and bring it back in Settings (General and Reset).
+// MC-RELEASE-01 (FR-18): a short "what to do here" panel at the top of pages that are still empty (it used to open as a window by itself and blocked the page).
+// The person can hide it for a page or for all pages, and bring it back in Settings (General and Reset).
 import { T, State, save } from "./core.js";
-import { esc, popup, toast } from "./ui.js";
+import { esc, toast } from "./ui.js";
 import { App } from "./app.js";
 
 
@@ -62,39 +62,25 @@ const HINTS = {
 };
 
 const hidden = () => (State.data.Settings.HintsHidden = State.data.Settings.HintsHidden || []);
-let shown = "";   // the page we last looked at: the window comes once per visit, not on every redraw
-
 /** Called after a page is drawn. ctx: { smartImport, startDemo, openSavingsCheck } */
 export function maybeHint(route, ctx) {
-  if (route === shown) return; shown = route;
-  const h = HINTS[route], s = State.data.Settings;
-  if (!h || s.HintsOff || s.IsDemo || has(hidden(), route) || !h.empty()) return;
-  setTimeout(() => {
-    if (document.querySelector(".popup-back") || !document.getElementById("page") || document.documentElement.dataset.page !== route) return;
-    openHint(route, ctx);
-  }, 700);
-}
-
-export function openHint(route, ctx) {
-  const h = HINTS[route]; if (!h) return;
-  const p = popup(`<div class="ph-hd"><span class="ph-mark">${ico(h.icon)}</span><div class="ph-ht"><h2>${esc(T(h.title))}</h2><p class="ph-text">${esc(T(h.text))}</p></div><button class="nw-x" data-close aria-label="Close">✕</button></div>
-    <div class="ph-body"><div class="ph-acts">${h.acts.map((a, i) => `<button class="ph-act${i === 0 ? " main" : ""}" data-i="${i}"><span class="ph-i">${ico(a.i)}</span><span class="ph-t"><b>${esc(T(a.l))}</b><small>${esc(T(a.d))}</small></span><span class="ph-go" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></button>`).join("")}</div></div>
-    <div class="ph-foot"><label class="ph-sw"><input type="checkbox" name="hide"${has(hidden(), route) ? " checked" : ""}><i></i><span>${esc(T("Don't show this again on this page"))}</span></label>
-      <button class="btn second ph-later" data-close>${esc(T("Later"))}</button></div>`, { width: 540, cls: "ph-popup nw-win" });
-  p.el.querySelector('[name="hide"]').onchange = e => { const l = hidden(), i = l.indexOf(route); if (e.target.checked && i < 0) l.push(route); if (!e.target.checked && i >= 0) l.splice(i, 1); save(); };
-  p.el.querySelectorAll(".ph-act").forEach(b => b.onclick = () => {
-    const a = h.acts[+b.dataset.i]; p.close();
+  const h = HINTS[route], s = State.data.Settings, page = document.getElementById("page");
+  if (!h || !page || s.HintsOff || s.IsDemo || has(hidden(), route) || !h.empty()) return;
+  const box = document.createElement("section"); box.className = "nw-card ph-inline"; box.dataset.setup = route; box.setAttribute("aria-label", T(h.title));
+  box.innerHTML = `<div class="ph-hd"><span class="ph-mark">${ico(h.icon)}</span><div class="ph-ht"><h2>${esc(T(h.title))}</h2><p class="ph-text">${esc(T(h.text))}</p></div></div>
+    <div class="ph-acts">${h.acts.map((a, i) => `<button type="button" class="ph-act${i === 0 ? " main" : ""}" data-i="${i}"><span class="ph-i">${ico(a.i)}</span><span class="ph-t"><b>${esc(T(a.l))}</b><small>${esc(T(a.d))}</small></span></button>`).join("")}</div>
+    <button type="button" class="ph-hide" data-ph-hide>${esc(T("Don't show this again on this page"))}</button>`;
+  const nav = page.querySelector(":scope > .ux-subnav"); nav ? nav.after(box) : page.prepend(box);
+  box.querySelector("[data-ph-hide]").onclick = () => { hidden().push(route); save(); box.remove(); page.querySelector("button,a,input,select")?.focus(); };
+  box.querySelectorAll(".ph-act").forEach(b => b.onclick = () => {
+    const a = h.acts[+b.dataset.i];
     if (a.fn === "import") return ctx.smartImport();
     if (a.fn === "importSavings") return ctx.openSavingsCheck();
-    if (a.fn === "demo") { ctx.startDemo(); App.rebuild(); return; }
+    if (a.fn === "demo") { ctx.startDemo().then(() => App.rebuild()); return; }
     if (a.go) App.go(a.go);
-    setTimeout(() => {
-      const el = (a.click || a.focus) && document.querySelector("#page " + (a.click || a.focus).replace(/^#page /, ""));
-      if (!el) return;
-      if (a.click) el.click(); else { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.focus({ preventScroll: true }); }
-    }, a.go ? 350 : 80);
+    const el = a.click && document.querySelector("#page " + a.click.replace(/^#page /, "")); if (el) el.click();
   });
 }
 
 /** Settings: bring every tip back. */
-export function resetHints() { const s = State.data.Settings; s.HintsHidden = []; s.HintsOff = false; shown = ""; save(); toast(T("Setup guidance restored.")); }
+export function resetHints() { const s = State.data.Settings; s.HintsHidden = []; s.HintsOff = false; save(); App.refresh(); toast(T("Setup guidance restored.")); }

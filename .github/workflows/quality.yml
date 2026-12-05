@@ -1,0 +1,44 @@
+# MoneyCompass quality gate (MC-TEST-01). TEST ONLY: this workflow never deploys, publishes, commits, pushes, tags,
+# touches rates.json or the rates workflow, and has read-only repository access. It needs no secrets.
+# First run on GitHub Actions: pull request 2 (2026-12-04). It found what a local run could not: tests that compare with an older commit need the whole history,
+# the result files are in a hidden folder, and a wider Linux font made two pages wider than a phone (corrected in the app).
+name: Quality gate (test only)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75        # MC-RELEASE-01: the gate alone allows the browser suite 40 minutes (O-17), plus Node tests, self-test and installation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0              # TC-ENT-001 and TC-TAX-110 compare with the reviewed commit 91e4b5a
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc   # one Node version for local development and CI (26.14.0, the only version this suite has been run on)
+          cache: npm
+      - run: npm ci
+      - name: Gate self-test (the gate must detect stale, missing, incomplete and unexpected results)
+        run: npm run test:gate-selftest
+      - run: npx playwright install --with-deps chromium
+      - name: Baseline quality gate (known defects reported; unexpected failures/passes fail the job)
+        run: npm run test:baseline
+      - name: Keep gate results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-gate-results
+          path: |
+            tests/.artifacts/gate-*.json
+            tests/.artifacts/gate-*.md
+            tests/.artifacts/runs/**
+            tests/.artifacts/playwright/**
+          include-hidden-files: true    # the results are in tests/.artifacts
+          retention-days: 14

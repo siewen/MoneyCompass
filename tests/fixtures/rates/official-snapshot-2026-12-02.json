@@ -1,0 +1,11 @@
+{
+  "_note": "Facts transcribed from the MC-QA-01 Rev2 official-source verification (retrieved 2026-12-02): reports 06/07 and evidence/banks/A_savings.md, B_deposits.md, C_other_banks.md. Used only as the expected values of regression tests; the snapshot ages and is NOT a live reference.",
+  "retrieved": "2026-12-02",
+  "ingOkoBonusHeadlineRate": 4.5,
+  "raiffeisenPromotionWindow": { "from": "12.11.2026", "to": "12.12.2026", "staleTextInDataset": "12.10.2026" },
+  "inbankPerDepositMax": 100000,
+  "higherYieldSavingsOfficiallyVerified": [
+    { "bank": "Nest", "rate": 6.1 }, { "bank": "Pekao", "rate": 6.0 }, { "bank": "Millennium", "rate": 6.0 },
+    { "bank": "mBank", "rate": 6.0 }, { "bank": "VeloBank", "rate": 6.0 }, { "bank": "Alior", "rate": 5.5 }, { "bank": "ING", "rate": 5.5 }
+  ]
+}

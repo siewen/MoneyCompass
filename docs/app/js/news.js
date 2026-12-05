@@ -6,6 +6,34 @@ import { esc, popup } from "./ui.js";
 import { WEB_BUILD } from "./version.js";
 
 export const NEWS = [
+  { build: 315, date: "2026-12-04", items: {
+    en: [
+      "✨ Averages per month now come from complete calendar months only. Amounts per month, and everything calculated from them, can therefore differ from before.",
+      "✨ Reports contain exactly the period you choose, show recorded and planned payments separately, and say so when there are no entries or an amount is not known.",
+      "✨ The Calendar forecast includes your usual spending as an estimate. Regular payments can have a first payment, deposits an end of term with a reminder.",
+      "✨ Add to calendar (Pro): a calendar file for Google Calendar, Outlook and others. Names and amounts stay out unless you switch them on.",
+      "✨ Excel and Word reports work without the internet.",
+      "✨ The search at the top finds your recorded entries in every interface. Reminders no longer wait for the guide.",
+      "✨ Before the first backup you choose whether to protect it with a password.",
+      "✨ A new expense asks for its category. Empty pages show the first steps in the page instead of a window.",
+      "✨ Without an emergency fund target no progress or rating is shown.",
+      "✨ Better on tablets and small laptops, and with the keyboard.",
+      "Known limits: the list of bank offers is not complete, and tax results are estimates that are not validated. See ? → User Guide."
+    ],
+    pl: [
+      "✨ Średnie miesięczne pochodzą teraz tylko z pełnych miesięcy kalendarzowych. Kwoty miesięczne i wszystko, co z nich wynika, mogą więc różnić się od poprzednich.",
+      "✨ Raporty obejmują dokładnie wybrany okres, osobno pokazują płatności zapisane i zaplanowane oraz informują, gdy nie ma wpisów lub kwota jest nieznana.",
+      "✨ Prognoza w Kalendarzu uwzględnia Twoje zwykłe wydatki jako szacunek. Regularne płatności mogą mieć datę pierwszej płatności, a lokaty – koniec okresu z przypomnieniem.",
+      "✨ Dodaj do kalendarza (Pro): plik kalendarza dla Kalendarza Google, Outlooka i innych. Nazwy i kwoty są pomijane, chyba że je włączysz.",
+      "✨ Raporty Excel i Word działają bez internetu.",
+      "✨ Wyszukiwarka u góry znajduje Twoje wpisy w każdym interfejsie. Przypomnienia nie czekają już na przewodnik.",
+      "✨ Przed pierwszą kopią zapasową wybierasz, czy zabezpieczyć ją hasłem.",
+      "✨ Nowy wydatek wymaga wybrania kategorii. Puste strony pokazują pierwsze kroki na stronie zamiast w oknie.",
+      "✨ Bez ustalonego celu poduszki finansowej nie są pokazywane postęp ani ocena.",
+      "✨ Lepsza obsługa na tabletach i małych laptopach oraz z klawiatury.",
+      "Znane ograniczenia: lista ofert banków nie jest pełna, a wyniki podatkowe to niezweryfikowane szacunki. Zobacz ? → Podręcznik."
+    ],
+  } },
   { build: 100, date: "2026-11-08", items: {
     en: ["✨ The Import window is a little bigger again."],
     pl: ["✨ Okno importu jest nieco większe."],
@@ -155,8 +183,8 @@ export const NEWS = [
     pl: ["✨ Spokojniejszy Przegląd: sugestie i „Optymalizuj moje finanse” w jednej karcie, jeden wykres miesięczny zamiast trzech, wyjaśnienia pod małym ⓘ (na telefonie dotknij) i czyste nagłówki bez emoji. Raporty są w zakładce Raporty."],
   } },
   { build: 63, date: "2026-11-02", items: {
-    en: ["🔒 Saved profile files are now always encrypted (.mcbak) and can't be read in Notepad. Set a password for profile files in Options so that only you can open them. Older .json files still load."],
-    pl: ["🔒 Zapisane pliki profilu są teraz zawsze szyfrowane (.mcbak) i nie da się ich odczytać w Notatniku. Ustaw hasło do plików profilu w Opcjach, aby tylko Ty mógł je otworzyć. Starsze pliki .json nadal się wczytują."],
+    en: ["🔒 Profile files are saved as .mcbak. Only a password for profile files (Options) protects them: without one, anyone who can open the file can read it (MC-TECH-01: the earlier scrambling used a key that is public, so it is no longer used). Older .json files still load."],
+    pl: ["🔒 Pliki profilu są zapisywane jako .mcbak. Chroni je tylko hasło do plików profilu (Opcje): bez niego każdy, kto otworzy plik, może go odczytać (MC-TECH-01: wcześniejsze szyfrowanie używało publicznego klucza, więc nie jest już stosowane). Starsze pliki .json nadal się wczytują."],
   } },
   { build: 62, date: "2026-11-02", items: {
     en: ["👆 Fingerprint and face unlock is more reliable, and if it fails the lock screen now says why."],
@@ -219,8 +247,8 @@ export const NEWS = [
     pl: ["📈 Wykres oszczędności z importu konta osobistego: przelewy na rachunek oszczędnościowy i z niego dają teraz saldo miesiąc po miesiącu, uznania i obciążenia – nawet bez wyciągu z rachunku oszczędnościowego. Jeśli saldo spadłoby poniżej 0, MoneyCompass podpowiada, ile prawdopodobnie było na rachunku wcześniej.", "🧩 Przesunięte karty są teraz zapamiętywane po tytule, więc nie mieszają się, gdy jakaś karta się pojawia lub znika."],
   } },
   { build: 47, date: "2026-11-02", items: {
-    en: ["⭐ All backups are now part of MoneyCompass Pro: saving your profile as a file, the file password and the automatic backup. The free version is a demo – \"Load a profile…\" still works there."],
-    pl: ["⭐ Wszystkie kopie zapasowe są teraz częścią MoneyCompass Pro: zapis profilu do pliku, hasło do plików i automatyczna kopia. Wersja darmowa to demo – „Wczytaj profil…” nadal tam działa."],
+    en: ["⭐ All backups are now part of MoneyCompass Pro: saving your profile as a file, the file password and the automatic backup. The free version is a demo – \"Load a profile…\" still works there.", "ℹ️ Later change (MC-TECH-01): saving your profile, the automatic backup and the file password are free for everyone."],
+    pl: ["⭐ Wszystkie kopie zapasowe są teraz częścią MoneyCompass Pro: zapis profilu do pliku, hasło do plików i automatyczna kopia. Wersja darmowa to demo – „Wczytaj profil…” nadal tam działa.", "ℹ️ Późniejsza zmiana (MC-TECH-01): zapis profilu, automatyczna kopia i hasło do plików są bezpłatne dla wszystkich."],
   } },
   { build: 46, date: "2026-11-02", items: {
     en: ["⭐ PIN, fingerprint/face unlock, automatic lock and the automatic backup are now part of MoneyCompass Pro. A PIN you already set keeps protecting your profile, and you can always remove it. Saving your profile as a file stays free."],
@@ -271,8 +299,8 @@ export const NEWS = [
     pl: ["📈 Wykres salda oszczędności na górze zakładki Oszczędności: saldo końcowe każdego miesiąca dla wszystkich rachunków, z uznaniami, odsetkami, obciążeniami i opłatami. Od najstarszych danych do dziś – opcjonalnie z prognozą na 1–6 miesięcy.", "🎯 Cele oszczędnościowe przeniesione do Planu budżetu, obok miesięcznych limitów – cel można powiązać z rachunkiem, wtedy postęp aktualizuje się sam.", "🏦 Bardziej fachowe nazwy: saldo początkowe i końcowe, uznania i obciążenia, oprocentowanie brutto i netto, podatek od odsetek, opłaty i prowizje.", "🖱️ Paski przewijania są ukryte, dopóki nie najedziesz myszą na okno."],
   } },
   { build: 34, date: "2026-11-02", items: {
-    en: ["🛡️ Automatic backup: choose a file once (for example in Documents or OneDrive) and MoneyCompass keeps an encrypted copy of your profile up to date after every change. If the browser data is ever deleted, \"Load a profile…\" brings everything back. Chrome and Edge on a computer; other browsers remind you to save your profile.", "🏦 Account checks: each saved check shows the balance on the last day, the fees per month (and a fees column per month), and can be added to Your savings with one click – so the Savings overview is filled too.", "🧩 Cards no longer get mixed up when a card appears or disappears, and they rearrange when you open a section. Windows no longer show needless scrollbars."],
-    pl: ["🛡️ Automatyczna kopia: wybierz plik raz (np. w Dokumentach lub OneDrive), a MoneyCompass po każdej zmianie aktualizuje zaszyfrowaną kopię Twojego profilu. Jeśli dane przeglądarki zostaną usunięte, „Wczytaj profil…” przywróci wszystko. Chrome i Edge na komputerze; inne przeglądarki przypominają o zapisaniu profilu.", "🏦 Sprawdzenia kont: każde zapisane sprawdzenie pokazuje saldo w ostatnim dniu, opłaty miesięcznie (i kolumnę opłat dla każdego miesiąca) oraz można je jednym kliknięciem dodać do oszczędności – wtedy podsumowanie oszczędności też jest wypełnione.", "🧩 Karty nie mieszają się już, gdy jakaś karta się pojawia lub znika, i układają się na nowo po otwarciu sekcji. Okna nie pokazują już zbędnych pasków przewijania."],
+    en: ["🛡️ Automatic backup: choose a file once (for example in Documents or OneDrive) and MoneyCompass keeps an encrypted copy of your profile up to date after every change. If the browser data is ever deleted, \"Load a profile…\" brings everything back. Chrome and Edge on a computer; other browsers remind you to save your profile.", "🏦 Account checks: each saved check shows the balance on the last day, the fees per month (and a fees column per month), and can be added to Your savings with one click – so the Savings overview is filled too.", "🧩 Cards no longer get mixed up when a card appears or disappears, and they rearrange when you open a section. Windows no longer show needless scrollbars.", "ℹ️ Later change (MC-TECH-01): a backup is encrypted only when you set a file password (Settings) – which is free."],
+    pl: ["🛡️ Automatyczna kopia: wybierz plik raz (np. w Dokumentach lub OneDrive), a MoneyCompass po każdej zmianie aktualizuje zaszyfrowaną kopię Twojego profilu. Jeśli dane przeglądarki zostaną usunięte, „Wczytaj profil…” przywróci wszystko. Chrome i Edge na komputerze; inne przeglądarki przypominają o zapisaniu profilu.", "🏦 Sprawdzenia kont: każde zapisane sprawdzenie pokazuje saldo w ostatnim dniu, opłaty miesięcznie (i kolumnę opłat dla każdego miesiąca) oraz można je jednym kliknięciem dodać do oszczędności – wtedy podsumowanie oszczędności też jest wypełnione.", "🧩 Karty nie mieszają się już, gdy jakaś karta się pojawia lub znika, i układają się na nowo po otwarciu sekcji. Okna nie pokazują już zbędnych pasków przewijania.", "ℹ️ Późniejsza zmiana (MC-TECH-01): kopia jest szyfrowana tylko wtedy, gdy ustawisz hasło do plików (Opcje) – jest ono bezpłatne."],
   } },
   { build: 33, date: "2026-11-02", items: {
     en: ["👆 Unlock with fingerprint or face: with a PIN set, turn it on in your profile (top right). Works with Windows Hello, Android fingerprint, Touch ID and Face ID – only on that device, and the PIN still works."],

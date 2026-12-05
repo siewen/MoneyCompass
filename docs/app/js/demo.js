@@ -25,13 +25,15 @@ export function buildDemo() {
 }
 
 /** Opens the demo as its own profile. */
-export function startDemo() { createProfile(T("Demo profile"), buildDemo()); }
+export async function startDemo() { return createProfile(T("Demo profile"), buildDemo()); }
 
 /** Leaves the demo: back to the user's own profile (a new empty one if there is none) and removes the demo. */
-export function leaveDemo() {
+export async function leaveDemo() {
   const demo = State.id, own = profiles().find(p => p.id !== demo);
-  if (own) switchTo(own.id); else createProfile(T("My profile"));
-  deleteProfile(demo);
-  if (State.id === demo) createProfile(T("My profile"));
+  if (own) { if (!(await switchTo(own.id, { discard: true })).ok) return false; }    // (demo changes are not kept: the demo is being removed)
+  else if (!(await createProfile(T("My profile")))) return false;
+  await deleteProfile(demo);
+  if (State.id === demo) await createProfile(T("My profile"));
+  return true;
 }
 export const isDemo = () => !!State.data.Settings.IsDemo;

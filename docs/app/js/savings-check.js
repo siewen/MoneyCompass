@@ -33,7 +33,9 @@ function readRows(file) {
       || r.filter(x => Csv.parseAmount(x) === null && !Csv.parseDate(x)).join(" ");
     const desc = [cell(c.Counterparty), cell(c.Description)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
     // A Polish savings statement is in złoty: amounts and balances go into the profile's main currency
-    const k = Calc.toPln(1, "PLN", State.data.Settings) || 1, b0 = bal >= 0 ? Csv.parseAmount(cell(bal)) : null;
+    // MC-CALC-01: złoty → main currency; without the rate nothing is converted 1:1 (was "|| 1"): the statement cannot be read
+    const k = Calc.toPln(1, "PLN", State.data.Settings); if (k === null) throw new Error(T("The exchange rate of your main currency is not known yet, so this statement in PLN cannot be converted. Enter the rate in Savings → Exchange rates."));
+    const b0 = bal >= 0 ? Csv.parseAmount(cell(bal)) : null;
     list.push({ date: dayOf(date), amount: amount * k, text, desc, balance: b0 === null ? null : b0 * k });
   }
   // Banks list the newest first: put them in date order, keeping the order within one day
@@ -102,7 +104,10 @@ export async function openSavingsCheck(fileObj = null) {
   if (inv.isNexoCsv(raw)) { inv.openInvestImport(fileObj); return; }   // a Nexo export: its own preview, also saved as a savings account
   try { file = Csv.parse(raw); }
   catch (e) { await alertBox(T("Import bank statement"), T("The file could not be read: {0}", e.message)); return; }
-  const { rows, hasBalance } = readRows(file);
+  let rows, hasBalance;
+  try { ({ rows, hasBalance } = readRows(file)); }
+  catch (e) { await alertBox(T("Import bank statement"), e.message); return; }
+  if (rows.length && file.warning === "unbalanced-quote") await alertBox(T("Import bank statement"), T("A quotation mark in this file is never closed. Each line was read as one row; check the entries before you import them."));
   if (!rows.length) { await alertBox(T("Import bank statement"), T("No transactions found in this file. Please choose the CSV export of your account history.")); return; }
   // Balance at the start: from the bank's balance column, or entered by you
   let opening = hasBalance && rows[0].balance !== null ? Math.round((rows[0].balance - rows[0].amount) * 100) / 100 : 0;
@@ -117,7 +122,7 @@ export async function openSavingsCheck(fileObj = null) {
   const draw = () => {
     const r = analyse(rows, opening);
     // Compared with the best savings ACCOUNT (money stays available), not with a locked deposit
-    const best = [...Rates.savings].sort((a, b) => b.Rate - a.Rate)[0];
+    const best = [...Rates.savings].filter(o => o.Current).sort((a, b) => b.Rate - a.Rate)[0];   // MC-RATES-01: verified within 36 hours
     const bestGain = best ? r.avg * best.Rate / 100 * r.days / 365 * (1 - BELKA) - r.netEarned : 0;
     const warn = r.avg <= 0 ? `<p class="bad">${esc(T("The average balance is 0 or below – enter the balance at the start of the statement."))}</p>` : "";
     // No window title (the button already says what this is). Cards in two even columns, the month table across the bottom.

@@ -7,6 +7,7 @@ export const App = {
   refresh: () => {},        // draw the current tab again
   rebuild: () => {},        // tabs, theme and language changed
   openProfile: () => {},
+  openRecovery: () => {},   // recover an unreadable profile / recovery copies
   openOptions: () => {},
   openHelp: () => {},
   openExport: () => {},

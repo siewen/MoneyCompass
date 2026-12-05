@@ -26,14 +26,15 @@ function findDelimiter(lines) {
   }
   return best;
 }
-function splitRows(text, d) {
+// quotes = false reads every quotation mark literally: used when a quote is never closed (DATA-017), which would otherwise swallow every following row
+function splitRows(text, d, quotes = true) {
   const rows = []; let row = [], cell = "", q = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) {
       if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
       else cell += (ch === "\n" || ch === "\r") ? " " : ch;
-    } else if (ch === '"') q = true;
+    } else if (quotes && ch === '"') q = true;
     else if (ch === d) { row.push(cell); cell = ""; }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
@@ -41,6 +42,7 @@ function splitRows(text, d) {
     } else cell += ch;
   }
   row.push(cell); rows.push(row);
+  rows.unbalanced = q;
   return rows;
 }
 function cleanCell(c) {
@@ -181,8 +183,10 @@ export function columnName(f, i) {
 export function parse(text) {
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const d = findDelimiter(lines);
-  let rows = splitRows(text, d).map(r => r.map(cleanCell)).filter(r => r.some(c => c.length));
-  const file = { header: [], rows: [], columns: { Date: -1, Amount: -1, Debit: -1, Credit: -1, Description: -1, Counterparty: -1, Category: -1, Currency: -1, OwnAccount: -1, OtherAccount: -1, Type: -1 }, bank: "", ownAccount: "" };
+  let split = splitRows(text, d), warning = "";
+  if (split.unbalanced) { split = splitRows(text, d, false); warning = "unbalanced-quote"; }   // one line = one row; the user is told (MC-DATA-01, DATA-017)
+  let rows = split.map(r => r.map(cleanCell)).filter(r => r.some(c => c.length));
+  const file = { warning, header: [], rows: [], columns: { Date: -1, Amount: -1, Debit: -1, Credit: -1, Description: -1, Counterparty: -1, Category: -1, Currency: -1, OwnAccount: -1, OtherAccount: -1, Type: -1 }, bank: "", ownAccount: "" };
   const hi = rows.findIndex(isHeader);
   if (hi >= 0) {
     file.header = rows[hi]; file.rows = rows.slice(hi + 1);
@@ -235,9 +239,10 @@ export function transactions(file, c) {
     if (!amount) continue;
     const cur = /\b(PLN|EUR|USD|GBP|CHF)\b/.exec(cell(c.Currency) + " " + cell(c.Amount));
     // Bank statements are in their own currency (Polish banks: złoty): amounts go into the profile's main currency
-    const currency = cur ? cur[1] : "PLN", inMain = Math.round(Calc.toPln(amount, currency, State.data.Settings) * 100) / 100 || amount;
+    // MC-CALC-01: without a rate the amount is NOT taken 1:1 (it was: "|| amount"); it stays unconverted (amount null, rateMissing)
+    const currency = cur ? cur[1] : "PLN", conv = Calc.toPln(amount, currency, State.data.Settings), inMain = conv === null ? null : Math.round(conv * 100) / 100;
     list.push({
-      date, amount: inMain, original: amount, currency,
+      date, amount: inMain, original: amount, currency, rateMissing: conv === null,
       description: describe(cell(c.Counterparty), cell(c.Description), r),
       bankCategory: cell(c.Category),
       allText: r.filter(x => parseAmount(x) === null && !parseDate(x)).join(" "),

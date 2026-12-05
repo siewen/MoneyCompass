@@ -25,6 +25,12 @@ export function paymentFor(A, n, ratePct) {
 export function extraEffect(l, amount, mode, extraMonthly = 0) {
   const p = loanPlan(l), now = p.remainingNow, payment = +l.MonthlyPayment || 0;
   const before = simulate(now, payment, l.RatePercent);
+  // MC-CALC-01: an overpayment must be a finite amount between 0 and the principal still owed (a negative one used to RAISE the debt);
+  // with neither a one-off nor a monthly extra there is nothing to calculate
+  const ok = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  if (amount === undefined || amount === null || amount === "") amount = 0;
+  if (!ok(amount) || !ok(extraMonthly) || amount > now + 0.005 || (amount === 0 && extraMonthly === 0))
+    return { invalid: true, before, after: before, newPayment: payment, saved: null, left: now, next: p.next || loanNextPayment(l), monthsEarlier: null };
   const left = Math.max(0, now - (amount || 0));
   if (mode === "lower") {
     const n = before.months === Infinity ? 0 : before.months;
@@ -40,6 +46,7 @@ export function extraEffect(l, amount, mode, extraMonthly = 0) {
 /** Records an extra repayment: lowers what is left and, if chosen, the monthly payment. */
 export function applyExtra(l, amount, mode, date) {
   const e = extraEffect(l, amount, mode);
+  if (e.invalid) return e;   // MC-CALC-01: nothing is recorded for an impossible overpayment
   (l.Extra ||= []).push({ Date: isoDate(date || today()), Amount: amount, Mode: mode });
   l.Remaining = Math.round(e.left * 100) / 100;
   l.NextPayment = isoDate(e.next);
@@ -55,7 +62,7 @@ const endOf = (months, next) => months === Infinity ? T("never") : monthName(add
 export function debtAdvice(d) {
   const loans = d.Loans.filter(l => l.Remaining > 0).map(l => ({ l, p: loanPlan(l) })).filter(x => x.p.remainingNow > 0);
   if (!loans.length) return "";
-  const best = [...Rates.savings, ...Rates.deposits].sort((a, b) => b.Rate - a.Rate)[0];
+  const best = [...Rates.savings, ...Rates.deposits].filter(o => o.Current).sort((a, b) => b.Rate - a.Rate)[0];   // MC-RATES-01: verified within 36 hours
   const saveNet = best ? best.Rate * TAX : 0;
   const pf = Calc.portfolio(d), target = Calc.emergency(d.Settings).target, spare = target > 0 ? pf.safe - target : 0;
   const income = Calc.totalIncome(d), payments = loans.reduce((s, x) => s + (+x.l.MonthlyPayment || 0), 0);
@@ -132,7 +139,26 @@ const LOAN_TYPES = [["mortgage", "Mortgage"], ["cash", "Cash loan"], ["car", "Ca
 /** Switching costs we subtract: valuation, notary and court fees for a mortgage; the early repayment fee (at most 1%) for other loans. */
 export const switchCost = (kind, amount) => kind === "mortgage" ? 1500 : Math.round(amount * 0.01);
 
-/** Your loan against today's best offers: the same remaining amount and end date at each offer's rate.
+/** MC-CALC-01 Rev2: the NOMINAL interest rate an offer states, or null when it states none. 0 % is a real rate; a missing, empty or
+ *  unreadable value is not. RRSO (the total cost of the loan including fees) is never used in its place. */
+export function nominalRate(o) {
+  const v = o ? o.Rate : undefined;
+  if (v === null || v === undefined || v === "") return null;
+  const x = typeof v === "number" ? v : typeof v === "string" && /\d/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(x) && x >= 0 ? x : null;
+}
+/** The refinancing comparison of each offer against your loan, over the same remaining amount and the same number of payments.
+ *  Only offers with a stated nominal rate are compared (compared: true); the others are listed without numbers (compared: false). */
+export function loanSwitchRows(offers, remaining, months, ownRatePct, costs) {
+  return offers.map(o => {
+    const nr = nominalRate(o);
+    if (nr === null) return { o, or: null, pay: null, diff: null, total: null, net: null, compared: false };
+    // Compared with your own rate over the same months, so rounding in your payment does not count as a saving
+    const pay = paymentFor(remaining, months, nr), diff = paymentFor(remaining, months, ownRatePct) - pay, total = diff * months;
+    return { o, or: nr, pay, diff, total, net: total - costs, compared: true };
+  });
+}
+/** Your loan against today's best offers: the same remaining amount and end date at each offer's nominal rate.
  *  Calculated again every time Optimize opens – with your current loan and the newest offers. */
 export function compareLoan(x, kind) {
   const l = x.l, r = +l.RatePercent || 0, rem = x.p.remainingNow, n = x.p.left;
@@ -140,23 +166,33 @@ export function compareLoan(x, kind) {
   const link = LOAN_RANKINGS[kind === "car" ? "cash" : kind];
   if (x.p.never || !(n > 0) || rem <= 0) return "";
   const costs = switchCost(kind, rem);
-  const rows = Rates.loanOffers(kind).slice(0, 4).map(o => {
-    // Compared with your own rate over the same months, so rounding in your payment does not count as a saving
-    const or = o.Rate || o.Rrso, pay = paymentFor(rem, n, or), diff = paymentFor(rem, n, r) - pay, total = diff * n, net = total - costs;
-    return { o, or, pay, diff, total, net };
-  });
+  // MC-RATES-01: only verified loan offers are compared. Loan rankings cannot be verified with the banks, so usually there are none:
+  // then the user is told so and pointed to the ranking, and no saving is calculated from unverified data.
+  if (!Rates.loanOffers(kind).length) return `<div class="advice primary loan-compare"><b>${esc(T("{0}: no verified loan offers to compare", l.Name))}</b>
+    <p>${esc(T("Loan offers are listed by comparison sites, but MoneyCompass cannot verify them with the banks, so no refinancing comparison is calculated. Your bank's offer depends on your income and credit history."))}</p>
+    ${link ? `<p class="hint"><a href="${esc(link)}" target="_blank" rel="noopener">${esc(T("Open the ranking (not verified by MoneyCompass)"))} ↗</a></p>` : ""}</div>`;
+  const rows = loanSwitchRows(Rates.loanOffers(kind).slice(0, 4), rem, n, r, costs);
   if (!rows.length) return "";
-  const best = rows.reduce((a, b) => b.net > a.net ? b : a);
+  const calc = rows.filter(x => x.compared);
+  const rrso = o => Number.isFinite(o.Rrso) ? T("RRSO {0}", rate(o.Rrso)) : "";
+  // MC-CALC-01 Rev2: without a stated nominal rate the monthly payment cannot be worked out (RRSO is not an interest rate), so no saving is shown
+  if (!calc.length) return `<div class="advice primary loan-compare"><b>${esc(T("{0}: the verified offers do not state a nominal interest rate", l.Name))}</b>
+    <p>${esc(T("The monthly payment depends on the nominal interest rate. RRSO also includes fees and other costs, so it cannot be used in its place: no refinancing comparison is calculated."))}</p>
+    ${rows.map(({ o }) => `<div class="loan-offer"><div><b>${esc(o.Bank)}</b><span class="hint">${esc(o.Name)}</span></div><div class="lo-rate"><b>–</b><span class="hint">${esc(rrso(o))}</span></div><div class="lo-net hint small">${esc(T("nominal rate not stated"))}</div></div>`).join("")}</div>`;
+  const best = calc.reduce((a, b) => b.net > a.net ? b : a), lowest = calc.reduce((a, b) => b.or < a.or ? b : a);
   const worth = best.net > Math.max(1000, costs);
   const head = worth
     ? "🔁 " + esc(T("{0}: better offers exist", l.Name))
     : "✔ " + esc(T("{0}: your rate is close to today's market", l.Name));
   const intro = worth
     ? T("You pay {0}. With {1} at {2} you could pay about {3} less per month – about {4} less in total, or {5} after switching costs.", rate(r), best.o.Bank, rate(best.or), pln(best.diff), pln(best.total), pln(best.net))
-    : T("You pay {0}; the best new {1} offers are from {2}. After switching costs, refinancing is probably not worth it right now.", rate(r), what, rate(rows[0].or));
-  const list = rows.map(({ o, or, pay, diff, net }) => `<div class="loan-offer">
-      <div><b>${esc(o.Bank)}</b><span class="hint">${esc(o.Name)}${o.Fixed === true ? " · " + esc(T("fixed rate")) : o.Fixed === false ? " · " + esc(T("variable rate")) : ""}</span></div>
-      <div class="lo-rate"><b class="${or < r ? "good" : ""}">${rate(or)}</b><span class="hint">${esc(o.Rate ? T("RRSO {0}", rate(o.Rrso)) : "RRSO")}</span></div>
+    : T("You pay {0}; the best new {1} offers are from {2}. After switching costs, refinancing is probably not worth it right now.", rate(r), what, rate(lowest.or));
+  const list = rows.map(({ o, or, pay, diff, net, compared }) => !compared ? `<div class="loan-offer">
+      <div><b>${esc(o.Bank)}</b><span class="hint">${esc(o.Name)}</span></div>
+      <div class="lo-rate"><b>–</b><span class="hint">${esc(rrso(o))}</span></div>
+      <div class="lo-net hint small">${esc(T("nominal rate not stated – not compared"))}</div></div>` : `<div class="loan-offer">
+      <div><b>${esc(o.Bank)}</b><span class="hint">${esc(o.Name)}${o.RateKind === "fixed" ? " · " + esc(T("fixed rate")) : o.RateKind === "variable" ? " · " + esc(T("variable rate")) : ""}</span></div>
+      <div class="lo-rate"><b class="${or < r ? "good" : ""}">${rate(or)}</b><span class="hint">${esc(rrso(o))}</span></div>
       <div class="lo-pay"><span>${esc(T("{0} / month", pln(pay)))}</span><span class="${diff > 0 ? "good" : "bad"} small">${diff > 0 ? "−" : "+"}${esc(pln(Math.abs(diff)))}</span></div>
       <div class="lo-net ${net > 0 ? "good" : "hint"} small">${esc(net > 0 ? T("saves about {0}", pln(net)) : T("not worth it"))}</div></div>`).join("");
   return `<div class="advice ${worth ? "good" : "primary"} loan-compare"><b>${head}</b><p>${esc(intro)}</p>${list}

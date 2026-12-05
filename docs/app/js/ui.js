@@ -1,5 +1,5 @@
 // Small UI helpers: escaping, cards, fields, pop-up windows, messages.
-import { T, State, save } from "./core.js";
+import { T, State, save, numberProblem } from "./core.js";
 
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -59,15 +59,63 @@ export function values(root) {
 // ---------------------------------------------------------------- pop-up windows (same pop style as the app)
 
 const stack = [];
+// MC-RELEASE-01 (FR-13): the window on top holds the keyboard focus. Everything behind it is "inert" (no focus, no click, not read out), Tab and Shift+Tab go
+// round inside the window, and after closing the focus returns to the control that opened it – also when the page was drawn again meanwhile.
+const FOCUSABLE = 'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
+const canFocus = el => !el.disabled && el.type !== "hidden" && el.tabIndex >= 0 && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[inert]");
+/** The controls Tab stops at, in order (of a radio group only the chosen one, or the first). */
+const tabStops = box => [...box.querySelectorAll(FOCUSABLE)].filter(canFocus).filter((el, i, all) => el.type !== "radio" || !el.name || el.checked
+  || (!all.some(x => x.type === "radio" && x.name === el.name && x.form === el.form && x.checked) && all.find(x => x.type === "radio" && x.name === el.name && x.form === el.form) === el));
+function syncInert() {
+  const top = stack[stack.length - 1]?.back || null;
+  for (const el of document.body.children) {
+    if (el.id === "toast" || el.matches("script,.cat-pop")) continue;
+    if (el.matches(".lock-screen") && !(top && el.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING)) { el.inert = false; continue; }   // the screen lock stays usable over windows that were open before it
+    const want = !!top && el !== top && !(el.classList.contains("popup-back") && el.classList.contains("closing"));
+    if (want && !el.inert) { el.inert = true; el.dataset.behind = "1"; } else if (!want && el.dataset.behind) { el.inert = false; delete el.dataset.behind; }
+  }
+}
+/** How to find a control again after the page was drawn anew: its id, or its name and data attributes. */
+const signature = el => {
+  if (el.id) return "#" + CSS.escape(el.id);
+  const at = [...el.attributes].filter(a => (a.name.startsWith("data-") && !/^data-(behind|prev)$/.test(a.name)) || a.name === "name").map(a => `[${a.name}="${CSS.escape(a.value)}"]`);
+  return at.length ? el.tagName.toLowerCase() + at.join("") : "";
+};
+let lastInPage = null, returnTo = null;   // the control last used outside a window (a menu that opened the window is gone by then); where the focus goes back to
+document.addEventListener("focusin", e => { if (e.target instanceof Element && e.target.closest("#app")) lastInPage = { el: e.target, sel: signature(e.target) }; });
+function openerNow() {
+  const a = document.activeElement, w = a?.closest?.(".popup-back");
+  if (w?.classList.contains("closing")) return returnTo;             // one window after another: both go back to where the first one was opened
+  if (a && a !== document.body && a.closest("#app, .popup-back")) return { el: a, sel: signature(a), box: w };
+  return returnTo || lastInPage;
+}
+function giveBack(to) {
+  returnTo = to;
+  setTimeout(() => {
+    if (returnTo !== to) return; returnTo = null;
+    const a = document.activeElement; if (a && a !== document.body && a.isConnected && !a.closest(".popup-back.closing")) return;   // something else has the focus already
+    const scope = stack.length ? stack[stack.length - 1].el : document.getElementById("app"); if (!scope) return;
+    const el = [to?.el?.isConnected && scope.contains(to.el) ? to.el : null, ...(to?.sel ? scope.querySelectorAll(to.sel) : [])].find(x => x && canFocus(x));
+    if (el) el.focus({ preventScroll: true }); else if (stack.length) { scope.tabIndex = -1; scope.focus({ preventScroll: true }); } else { const p = document.getElementById("page"); if (p) { p.tabIndex = -1; p.focus({ preventScroll: true }); } }
+  }, 60);
+}
+function trapTab(e, box) {
+  if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || stack[stack.length - 1]?.el !== box) return;
+  const stops = tabStops(box), a = document.activeElement, i = stops.indexOf(a);
+  if (!stops.length) { e.preventDefault(); box.focus(); return; }
+  if (e.shiftKey ? i <= 0 && (i === 0 || a === box || !box.contains(a)) : i === stops.length - 1 || !box.contains(a)) { e.preventDefault(); stops[e.shiftKey ? stops.length - 1 : 0].focus(); }
+}
+
 export function popup(html, { width = 560, onClose, cls = "", anchor = "", beforeClose = null } = {}) {
   const back = document.createElement("div");
   back.className = "popup-back" + (anchor ? " anchor-" + anchor : "");
   back.innerHTML = `<div class="popup ${cls}" role="dialog" aria-modal="true" style="max-width:${width}px">${html}</div>`;
+  const opener = openerNow(); returnTo = null;
   document.body.appendChild(back);
-  const box = back.firstElementChild;
+  const box = back.firstElementChild; box.tabIndex = -1;
   requestAnimationFrame(() => back.classList.add("open"));
   const api = {
-    el: box,
+    el: box, back,
     close(result, force = false) {
       if (api.closed || api.asking) return;
       // beforeClose (e.g. "not saved yet – close anyway?"): only closes when it answers yes
@@ -76,14 +124,21 @@ export function popup(html, { width = 560, onClose, cls = "", anchor = "", befor
       back.classList.remove("open"); back.classList.add("closing");
       setTimeout(() => back.remove(), 180);
       const i = stack.indexOf(api); if (i >= 0) stack.splice(i, 1);
+      syncInert(); giveBack(opener);
       onClose && onClose(result);
     },
   };
   back.addEventListener("mousedown", e => { if (e.target === back) api.close(); });
   box.addEventListener("click", e => { if (e.target.closest("[data-close]")) api.close(); });
-  stack.push(api);
-  const first = box.querySelector("input:not([type=checkbox]),select,textarea");
-  if (first && !first.matches("[data-nofocus]")) setTimeout(() => first.focus(), 60);
+  back.addEventListener("keydown", e => trapTab(e, box));
+  stack.push(api); syncInert();
+  // The first field as before; a window without a field gets the focus itself, so that the keyboard and a screen reader start inside it
+  setTimeout(() => {
+    if (api.closed || stack[stack.length - 1] !== api || box.contains(document.activeElement)) return;
+    if (!box.hasAttribute("aria-label") && !box.hasAttribute("aria-labelledby")) { const h = box.querySelector("h1,h2,h3"); if (h) box.setAttribute("aria-label", h.textContent.trim()); }
+    const first = box.querySelector("input:not([type=checkbox]):not([type=hidden]),select,textarea");
+    (first && !first.matches("[data-nofocus]") && canFocus(first) ? first : box).focus({ preventScroll: first ? false : true });
+  }, 60);
   return api;
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && stack.length) stack[stack.length - 1].close(); });
@@ -255,10 +310,41 @@ export function promptBox(title, label, value = "") {
   });
 }
 
+// ---------- MC-CALC-01: typed numbers that cannot be read (letters, broken grouping, Polish "1.234") ----------
+// Every number field (numInput: inputmode="decimal") is checked here, once for the whole app: the field is marked (aria-invalid) with
+// the reason under it, its own change/input handlers do not run while it is unreadable (so nothing stores 0 or a stale guess), and a
+// save button next to it does nothing until it is fixed. Empty stays allowed (it means "not given").
+const NUM_FIELD = 'input[inputmode="decimal"]';
+/** Marks or clears one number field; true when it can be used. */
+export function checkNumberField(inp, typing = false) {
+  const v = inp.value.trim(), msg = typing && /^[-−+]?$|[.,]$/.test(v) ? "" : numberProblem(inp.value);
+  let note = inp.nextElementSibling && inp.nextElementSibling.classList.contains("num-err") ? inp.nextElementSibling : null;
+  if (msg) {
+    if (!note) { note = document.createElement("small"); note.className = "num-err"; note.id = "num-err-" + Math.random().toString(36).slice(2, 9); note.setAttribute("role", "alert"); inp.after(note); }
+    note.textContent = msg; inp.setAttribute("aria-invalid", "true"); inp.setAttribute("aria-describedby", note.id);
+  } else if (inp.hasAttribute("aria-invalid")) { inp.removeAttribute("aria-invalid"); inp.removeAttribute("aria-describedby"); note?.remove(); }
+  return !numberProblem(inp.value);
+}
+for (const type of ["input", "change"]) document.addEventListener(type, e => {
+  const inp = e.target; if (!(inp instanceof HTMLInputElement) || !inp.matches(NUM_FIELD)) return;
+  if (!checkNumberField(inp, type === "input")) e.stopImmediatePropagation();   // the field's own handlers wait for a readable number
+}, true);
+const blockUnreadable = (e, scope) => {
+  const bad = [...scope.querySelectorAll(NUM_FIELD)].filter(i => !checkNumberField(i));
+  if (!bad.length) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  bad[0].focus(); toast(numberProblem(bad[0].value), "bad");
+};
+document.addEventListener("click", e => {
+  const btn = e.target instanceof Element ? e.target.closest('button[data-action^="save"], button[data-action^="add-"], button.btn.main, button[type="submit"]') : null; if (!btn) return;
+  blockUnreadable(e, btn.closest(".popup") || btn.closest("form") || btn.closest(".card, section, details") || document.body);
+}, true);
+document.addEventListener("submit", e => { if (e.target instanceof HTMLFormElement) blockUnreadable(e, e.target); }, true);   // Enter in a field
+
 let toastTimer;
 export function toast(text, kind = "good") {
   let t = document.getElementById("toast");
-  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.textContent = text; t.className = "show " + kind;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.className = "", 2600);
