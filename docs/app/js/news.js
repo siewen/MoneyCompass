@@ -6,6 +6,22 @@ import { esc, popup } from "./ui.js";
 import { WEB_BUILD } from "./version.js";
 
 export const NEWS = [
+  { build: 316, date: "2026-12-05", items: {
+    en: [
+      "✨ The menu is grouped into clear categories: Overview, Money management, Financial planning, and Analysis & tools.",
+      "✨ The toolbar runs across the full width, with your save status, backup, notifications and profile aligned at the right.",
+      "✨ Refined light and dark themes with calmer colours and better contrast.",
+      "✨ Dashboard pages share one consistent layout, with a clear header on every page.",
+      "✨ Easier to read, and better on small laptops, tablets and phones."
+    ],
+    pl: [
+      "✨ Menu jest podzielone na czytelne kategorie: Przegląd, Zarządzanie pieniędzmi, Planowanie finansowe oraz Analizy i narzędzia.",
+      "✨ Pasek narzędzi zajmuje całą szerokość, a stan zapisu, kopia zapasowa, powiadomienia i profil są wyrównane do prawej.",
+      "✨ Dopracowane jasny i ciemny motyw ze spokojniejszymi kolorami i lepszym kontrastem.",
+      "✨ Strony pulpitu mają jeden spójny układ z wyraźnym nagłówkiem na każdej stronie.",
+      "✨ Łatwiejsze czytanie i lepszy wygląd na małych laptopach, tabletach i telefonach."
+    ],
+  } },
   { build: 315, date: "2026-12-04", items: {
     en: [
       "✨ Averages per month now come from complete calendar months only. Amounts per month, and everything calculated from them, can therefore differ from before.",
