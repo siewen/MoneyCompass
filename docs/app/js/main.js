@@ -118,11 +118,10 @@ function buildShell() {
   const NAMES = { income: "Income", expenses: "Expenses", emergency: "Emergency Fund", portfolio: "My Savings", loans: "Loans & Debts", budget: "Budget Plan", savings: "Compare Offers" };
   const tabBtn = t => `<button class="tab${t.route === "reports" ? " tab-reports" : ""}" data-tab="${t.route}" style="--accent:${ACCENT[t.route]}"><span class="ti">${TAB_ICON[t.route] || ""}</span><span class="tl">${esc(lang() === "en" && NAMES[t.route] || T(t.title))}${t.route === "investments" ? ` <span class="beta-tag">${esc(T("Beta"))}</span>` : ""}</span></button>`;
   const main = list.filter(t => t.route !== "reports"), foot = list.filter(t => t.route === "reports");
-  const mode = uiMode(), model = navModel(mode, list.filter(t => t.route !== "transactions").map(t => t.route));
-  const modeBtn = (r, label, hub = "") => `<button class="tab" data-tab="${r}"${hub ? ` data-hub="${hub}"` : ""} style="--accent:${ACCENT[r]}"><span class="ti">${TAB_ICON[r] || ""}</span><span class="tl">${esc(label)}${r === "investments" ? ` <span class="beta-tag">${esc(T("Beta"))}</span>` : ""}</span></button>`;
-  const navItems = mode === "workspace" ? model.map(g => `<div class="nav-group" role="group" aria-label="${esc(T(g.label))}"><span class="nav-gl" aria-hidden="true">${esc(T(g.label))}</span>${g.routes.map(r => modeBtn(r, routeLabel(r, mode))).join("")}</div>`).join("")
+  const mode = uiMode(), model = navModel(mode, list.filter(t => t.route !== "transactions").map(t => t.route), !!(license.isPro && Array.isArray(State.data.Settings.TabOrder)));
+  const modeBtn = (r, label, hub = "") => `<button class="tab" data-tab="${r}"${hub ? ` data-hub="${hub}"` : ""} title="${esc(label)}" style="--accent:${ACCENT[r]}"><span class="ti">${TAB_ICON[r] || ""}</span><span class="tl">${esc(label)}${r === "investments" ? ` <span class="beta-tag">${esc(T("Beta"))}</span>` : ""}</span></button>`;
+  const navItems = mode === "workspace" || mode === "modern" ? model.map(g => `<div class="nav-group" role="group" aria-label="${esc(T(g.label))}"><span class="nav-gl" aria-hidden="true">${esc(T(g.label))}</span>${g.routes.map(r => modeBtn(r, routeLabel(r, mode))).join("")}</div>`).join("")
     : mode === "simple" ? model.map(h => modeBtn(h.routes[0], T(h.label), h.id)).join("")
-    : mode === "modern" ? list.map(t => modeBtn(t.route, routeLabel(t.route, mode))).join("")
     : `${main.map(t => tabBtn(t)).join("")}${foot.map(tabBtn).join("")}`;
   document.getElementById("app").innerHTML = `
     <header class="top">

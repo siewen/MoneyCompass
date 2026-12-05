@@ -36,21 +36,33 @@ test("TC-UX-002 navigation: in every mode and every module combination each page
   for (const avail of combos()) for (const m of modes.MODES) {
     assert.deepEqual(modes.unreachable(m, avail), [], `${m} with ${avail.join(",")}: every page reachable`);
     const model = modes.navModel(m, avail);
-    if (m === "classic" || m === "modern") { assert.equal(model, null, `${m} keeps the classic menu`); continue; }
+    if (m === "classic") { assert.equal(model, null, "Classic keeps its own menu"); continue; }
     const shown = model.flatMap(g => g.routes);
     for (const r of avail) assert.ok(shown.includes(r), `${m}: ${r} (allowed for this user) is in the menu`);   // against the user's pages, not the mode's own list (UMUT-04)
-    assert.deepEqual(shown.filter(r => !avail.includes(r)), ["transactions"], `${m}: only the Transactions view is added (a view of existing records)`);
+    assert.deepEqual(shown.filter(r => !avail.includes(r)), m === "modern" ? [] : ["transactions"], `${m}: nothing is added except the shared Transactions view of Workspace and Simple (a view of existing records)`);
     assert.equal(new Set(shown).size, shown.length, `${m}: no page appears twice in the menu`);
     assert.ok(model.every(g => g.routes.length), `${m}: no empty group`);
     for (const r of PRO_MODULES) if (!avail.includes(r)) assert.ok(!shown.includes(r), `${m}: the Pro/module page ${r} is not offered when it is off`);
   }
 });
 
-test("TC-UX-003 navigation structure of the brief: Workspace groups and Simple hubs", () => {
+test("TC-UX-003 navigation structure: Modern and Workspace use the owner's four menu categories (MC-RELEASE-01 visual correction), Simple keeps its hubs", () => {
   const all = [...CLASSIC_FREE.slice(0, 7), ...PRO_MODULES, ...CLASSIC_FREE.slice(7)];
+  const CATS = ["Overview", "Money management", "Financial planning", "Analysis & tools"];
   const ws = modes.navModel("workspace", all);
-  assert.deepEqual(ws.map(g => g.label), ["Workspace", "Manage money", "Plan ahead", "Tools & analysis"]);
-  assert.deepEqual(ws.map(g => g.routes), [["overview", "transactions"], ["income", "expenses", "budget", "calendar"], ["portfolio", "emergency", "loans", "networth", "investments"], ["optcenter", "savings", "taxes", "reports"]]);
+  assert.deepEqual(ws.map(g => g.label), CATS);
+  assert.deepEqual(ws.map(g => g.routes), [["overview"], ["income", "expenses", "transactions", "budget", "calendar"], ["emergency", "portfolio", "loans", "networth"], ["optcenter", "savings", "taxes", "investments", "reports"]]);
+  const mo = modes.navModel("modern", all);
+  assert.deepEqual(mo.map(g => g.label), CATS);
+  assert.deepEqual(mo.map(g => g.routes), [["overview"], ["income", "expenses", "budget", "calendar"], ["emergency", "portfolio", "loans", "networth"], ["optcenter", "savings", "taxes", "investments", "reports"]], "Modern: the same categories, without the Workspace-only Transactions view");
+  // a Free user: the module pages are not offered, every category still has entries
+  assert.deepEqual(modes.navModel("modern", CLASSIC_FREE).map(g => g.routes), [["overview"], ["income", "expenses"], ["emergency", "portfolio", "networth"], ["optcenter", "savings", "reports"]]);
+  // no empty category is shown
+  assert.deepEqual(modes.navModel("modern", ["overview", "income"]).map(g => g.label), ["Overview", "Money management"]);
+  // a menu the user arranged (Pro) keeps its order inside each category; without an arrangement the categories keep the owner's order
+  const own = ["reports", "overview", "expenses", "networth", "income", "savings", "optcenter", "portfolio", "emergency"];
+  assert.deepEqual(modes.navModel("workspace", own, true).map(g => g.routes), [["overview"], ["expenses", "transactions", "income"], ["networth", "portfolio", "emergency"], ["reports", "savings", "optcenter"]]);
+  assert.deepEqual(modes.navModel("workspace", own, false).map(g => g.routes), [["overview"], ["income", "expenses", "transactions"], ["emergency", "portfolio", "networth"], ["optcenter", "savings", "reports"]]);
   const si = modes.navModel("simple", all);
   assert.deepEqual(si.map(h => h.label), ["Home", "My Money", "Plan Ahead", "Savings & Goals", "Tools", "Reports"]);
   assert.deepEqual(si.find(h => h.id === "money").routes, ["income", "expenses", "transactions"]);
