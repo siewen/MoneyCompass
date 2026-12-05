@@ -102,6 +102,11 @@ export const UNREADABLE = "Unreadable";
 // The money settings follow the same rule; other number settings (help button position, exports used) keep the MC-TECH-01 rule (0, record kept).
 const MONEY_SETTINGS = new Set(["MonthlyEssentials", "YearlyCosts", "EmergencyMonths", "BufferPercent", "UsdToPln", "EurToPln"]);
 const isMoney = k => NUMERIC.has(k) || MONEY_SETTINGS.has(k);
+// Build 317: a field name is an amount only where it holds one. "Saved" is the saved amount of a savings goal, but in an imported transfer it is the
+// yes/no marker "moved to savings" and in a savings check the time the check was saved. Those are never turned into numbers or reported as unreadable;
+// a value that 3.1 (builds 315-316) wrongly recorded as unreadable there is put back from its record, unchanged.
+const NOT_AMOUNT = { Transfers: new Set(["Saved"]), SavingsChecks: new Set(["Saved"]) };
+const numericIn = (coll, k) => NUMERIC.has(k) && !NOT_AMOUNT[coll]?.has(k);
 const recordOf = e => e && e[UNREADABLE] && typeof e[UNREADABLE] === "object" && !Array.isArray(e[UNREADABLE]) ? e[UNREADABLE] : null;
 const finite = v => typeof v === "number" && Number.isFinite(v);
 /** The number a stored value stands for, or null when it is not a number at all. */
@@ -118,13 +123,14 @@ function stillUnknown(e, k, bad) {
   if (n !== null && n !== 0) { e[k] = n; delete bad[k]; return false; }
   e[k] = NaN; return true;
 }
-function numericFields(e) {
+function numericFields(e, coll) {
   if (!e || typeof e !== "object") return;
   let bad = recordOf(e);
   if (e[UNREADABLE] !== undefined && !bad) delete e[UNREADABLE];                  // not a record of ours: dropped (it never carries amounts)
-  if (bad) for (const k of Object.keys(bad)) if (!NUMERIC.has(k)) delete bad[k]; else stillUnknown(e, k, bad);
+  if (bad) for (const k of Object.keys(bad)) if (numericIn(coll, k)) stillUnknown(e, k, bad);
+    else { if (NUMERIC.has(k) && (e[k] === null || e[k] === undefined || Number.isNaN(e[k]))) e[k] = bad[k]; delete bad[k]; }   // Build 317: the kept original back
   for (const k of Object.keys(e)) {
-    if (!NUMERIC.has(k) || (bad && k in bad) || e[k] === null || e[k] === undefined || finite(e[k])) continue;
+    if (!numericIn(coll, k) || (bad && k in bad) || e[k] === null || e[k] === undefined || finite(e[k])) continue;
     const n = readNumberValue(e[k]);
     if (n === null) { bad = bad || {}; bad[k] = e[k]; e[k] = NaN; } else e[k] = n;
   }
@@ -170,7 +176,7 @@ export function normalise(d) {
   const out = Object.assign(base, dropProtoKeys(d) || {});
   for (const k of COLLECTIONS)
     if (!Array.isArray(out[k])) out[k] = [];
-    else for (const e of out[k]) numericFields(e);
+    else for (const e of out[k]) numericFields(e, k);
   out.Settings = Object.assign(newSettings(), out.Settings || {});
   const defaults = newSettings(), sb = out.Settings[UNREADABLE] && typeof out.Settings[UNREADABLE] === "object" && !Array.isArray(out.Settings[UNREADABLE]) ? out.Settings[UNREADABLE] : {};
   for (const k of Object.keys(defaults)) if (typeof defaults[k] === "number") {
