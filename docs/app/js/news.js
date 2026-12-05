@@ -6,6 +6,14 @@ import { esc, popup } from "./ui.js";
 import { WEB_BUILD } from "./version.js";
 
 export const NEWS = [
+  { build: 317, date: "2026-12-05", items: {
+    en: [
+      "✨ Fixed: some profiles showed a false warning about values that \"could not be read as numbers\" (Transfers and Savings checks: Saved). Remaining money and the savings rate are shown again, and transfers to savings count again. Nothing in your data was lost."
+    ],
+    pl: [
+      "✨ Poprawka: niektóre profile pokazywały fałszywe ostrzeżenie o wartościach, których \"nie udało się odczytać jako liczb\" (Przelewy i Kontrole oszczędności: Saved). Pozostałe pieniądze i stopa oszczędności są znów widoczne, a przelewy na oszczędności znów się liczą. Żadne Twoje dane nie zostały utracone."
+    ],
+  } },
   { build: 316, date: "2026-12-05", items: {
     en: [
       "✨ The menu is grouped into clear categories: Overview, Money management, Financial planning, and Analysis & tools.",
