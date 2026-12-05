@@ -20,7 +20,12 @@ function frame(months, min, max) {
 }
 
 /** Income and expenses as two bars per month. */
-export function ovBars(months) {
+/** opt.w / opt.h: a wider drawing area (MC-RELEASE-01 visual correction: the new interface modes), so the chart fills its card instead of being letterboxed. */
+export function ovBars(months, opt = {}) {
+  const w0 = W, h0 = H; if (opt.w) W = opt.w; if (opt.h) H = opt.h;
+  try { return ovBars0(months); } finally { W = w0; H = h0; }
+}
+function ovBars0(months) {
   if (unknownIn(months.flatMap(m => [m.income, m.expenses]))) return notAvailable();
   const max = niceMax(Math.max(1, ...months.flatMap(m => [m.income, m.expenses])));
   const f = frame(months, 0, max), bw = Math.min(26, f.inner / f.n / 2.2);

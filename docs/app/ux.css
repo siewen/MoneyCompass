@@ -186,3 +186,262 @@
 /* MC-RELEASE-01 (FR-12), found on GitHub: a table that does not fit (Polish words, a wider font, larger text) scrolls sideways inside its card instead of making
    the page wider; while it fits nothing changes. The padding keeps the focus ring of the buttons at the edge visible. */
 .ux-tscroll { overflow-x: auto; padding: 3px; margin: -3px; }
+
+/* =====================================================================================================================================
+   MC-RELEASE-01 visual correction (owner, 2026-12-05): one application shell and one set of surface tokens for Modern, Workspace and
+   Simple. Classic is not touched: every rule below names the three new modes.
+   Shell: left menu (full height, categories, Settings anchored at the bottom) + full-width toolbar (search | actions | status & account
+   on the right edge) + workspace. Colours: light = white surfaces on #F5F7FA, dark = slate surfaces, one emerald accent.
+   ===================================================================================================================================== */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) {
+  --page: #111827; --side: #101923; --bar: #151E2B; --card: #1B2635; --soft: #1F2B3C; --field: #141D29;
+  --ink: #F1F5F9; --muted: #94A3B8; --border: #2B3747; --grid: rgba(148,163,184,.14); --chip: rgba(148,163,184,.10);
+  --hi: #10B981; --primary: #10B981; --hi-ink: #34D399; --sel: rgba(16,185,129,.14); --on-hi: #052E21;
+  --good: #34D399; --bad: #F87171; --warn: #FBBF24; --info: #60A5FA;
+  --shadow: none; --r-card: 12px; --r-ctl: 8px; --bar-h: 60px; --side-w: 250px;
+  --t-page: 26px; --t-sec: 16px; --t-kpi: 26px; --t-body: 14px; --t-small: 12px;
+}
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] {
+  --page: #F5F7FA; --side: #FFFFFF; --bar: #FFFFFF; --card: #FFFFFF; --soft: #F8FAFC; --field: #FFFFFF;
+  --ink: #172534; --muted: #5B6B7F; --border: #E2E8F0; --grid: #E8EDF3; --chip: #F1F5F9;
+  --hi: #059669; --primary: #059669; --hi-ink: #047857; --sel: #E7F5EF; --on-hi: #FFFFFF;
+  --good: #047857; --bad: #C2312B; --warn: #B45309; --info: #1D4ED8;
+  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04);
+}
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) body { background: var(--page) !important; color: var(--ink); font-size: var(--t-body); letter-spacing: 0; }
+
+/* ---------- left menu ---------- */
+@media (min-width: 700px) {
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) body { padding-left: var(--side-w); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .top { width: var(--side-w); padding: 16px 12px 10px; gap: 6px; background: var(--side) !important; border-right: 1px solid var(--border); box-shadow: none; overflow: hidden; display: flex; flex-direction: column; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .brand { padding: 2px 10px 14px !important; flex: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .brand img { width: 32px !important; height: 32px !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .brand .bn { font-size: 18px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .brand .bn i { color: #172534; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .brand .bn b { color: var(--hi-ink); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tabs { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; gap: 2px; padding: 0 2px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-group { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 0 8px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-group:first-child { padding-top: 0; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-group + .nav-group { border-top: 1px solid var(--border); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-gl { display: block; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 4px 12px 6px; line-height: 1.3; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab { min-height: 38px; padding: 7px 12px; margin: 0; gap: 11px; border: 0; border-radius: var(--r-ctl) !important; font-size: 13.5px; font-weight: 500; line-height: 1.25; color: var(--ink); background: transparent; box-shadow: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab .ti { color: var(--muted); flex: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab .ti svg { width: 18px; height: 18px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab:hover { background: var(--chip); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab.active { background: var(--sel) !important; color: var(--hi-ink) !important; font-weight: 650; box-shadow: inset 3px 0 0 var(--hi) !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab.active .ti { color: var(--hi-ink) !important; }
+  /* Settings: the last entry, at the bottom of the menu; it stays in view when the menu scrolls (laptops, long Polish labels) */
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab-settings { margin-top: auto; position: sticky; bottom: 0; z-index: 1; background: var(--side); border-radius: 0 !important; box-shadow: 0 -1px 0 var(--border) !important; padding-top: 9px; padding-bottom: 9px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab-settings:hover { background: var(--side); color: var(--hi-ink); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-card { margin: 8px 2px 6px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--chip); border: 0; flex-direction: row; align-items: center; gap: 8px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-card b { font-size: 12px; font-weight: 600; color: var(--muted); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-card .sc-ic { color: var(--hi-ink); } :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-card svg { width: 16px; height: 16px; }
+  :root[data-ui="modern"] .side-card { display: none; }
+  /* Simple: few large hub entries */
+  :root[data-ui="simple"][data-design] .tab { min-height: 46px; font-size: 15px; margin-bottom: 2px; padding: 10px 14px; }
+  :root[data-ui="simple"][data-design] .tab .ti svg { width: 20px; height: 20px; }
+  @media (max-height: 820px) {
+    :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab { min-height: 34px; padding-top: 5px; padding-bottom: 5px; }
+    :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-group { padding: 6px 0 5px; }
+    :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-gl { padding: 2px 12px 4px; }
+    :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-card { display: none; }
+  }
+  /* folded menu: icons with tooltips (title), headings become thin separators */
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] body { padding-left: 72px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top:not(.open) { width: 72px; padding-left: 10px; padding-right: 10px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top.open { width: var(--side-w); box-shadow: 18px 0 40px rgba(15,23,42,.18); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top:not(.open) .nav-gl { visibility: hidden; height: 0; padding: 0; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top:not(.open) .nav-group { padding: 6px 0; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top:not(.open) .tab { justify-content: center; padding-left: 0; padding-right: 0; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .side-toggle { left: 58px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-side="auto"] .top.open .side-toggle { left: 236px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .side-toggle { top: 20px; background: var(--card); border-color: var(--border); color: var(--muted); box-shadow: var(--shadow); }
+}
+
+/* ---------- toolbar: full width; search | import, export | status and account on the right edge ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar { max-width: none !important; margin: 0 !important; padding: 0 24px !important; min-height: var(--bar-h); gap: 8px; flex-wrap: nowrap !important; row-gap: 0; justify-content: flex-start;
+  background: var(--bar) !important; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 15; box-sizing: border-box; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-search { flex: 0 1 420px !important; max-width: 420px; min-width: 150px; height: 38px; padding: 0 12px; gap: 8px; border-radius: var(--r-ctl); background: var(--page); border: 1px solid var(--border); color: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-search svg { width: 17px; height: 17px; flex: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-search input { padding: 0; height: 36px; font-size: 13.5px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-search:focus-within { border-color: var(--hi); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hi) 22%, transparent); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn { margin-left: 0 !important; height: 38px; padding: 0 14px !important; gap: 7px; border-radius: var(--r-ctl) !important; border: 1px solid var(--border) !important; background: var(--card) !important; color: var(--ink) !important; font-size: 13.5px; font-weight: 600; box-shadow: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn:hover { border-color: var(--hi) !important; color: var(--hi-ink) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn svg { width: 17px; height: 17px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar [data-act="import"] { margin-left: 4px !important; }
+/* the account group starts at the save status and is pushed to the right edge */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-save { margin-left: auto !important; height: 30px; padding: 0 10px; font-size: 12.5px; color: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-save.bad { color: #fff; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bk { height: 30px; padding: 0 10px; font-size: 12.5px; border-color: var(--border); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-net { height: 26px; display: inline-flex; align-items: center; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-net[hidden] { display: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bell { width: 38px; height: 38px; border-radius: var(--r-ctl); color: var(--muted); flex: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bell:hover { color: var(--ink); background: var(--chip); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .bell-n { top: 3px; right: 3px; background: #DC2626; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row { flex: none; margin-left: 4px; padding: 4px 6px 4px 14px !important; border-left: 1px solid var(--border) !important; border-radius: 0 !important; gap: 10px; height: 44px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row:hover { background: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row:hover .me-text b { color: var(--hi-ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row .avatar { width: 34px !important; height: 34px !important; font-size: 13px !important; box-shadow: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.2; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-text b { font-size: 13.5px; font-weight: 650; color: var(--ink); white-space: nowrap; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-badge, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-badge.pro { margin: 0; padding: 1px 8px; font-size: 11px; font-weight: 650; border-radius: 999px; box-shadow: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-badge.pro { background: var(--sel); color: var(--hi-ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-badge.demo { background: var(--chip); color: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-more { color: var(--muted); font-size: 14px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) :is(.tb-btn, .tb-bell, .tb-bk, .tb-save, .me-row):focus-visible { outline: 3px solid var(--hi); outline-offset: 2px; }
+/* narrower windows: the labels of Import, Export and the backup status give way to their icons (names stay as tooltips / accessible names) */
+@media (max-width: 1279px) {
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar { padding: 0 16px !important; gap: 6px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn .tb-l, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bk .tb-l { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn { padding: 0 11px !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-text { max-width: 120px; } :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-text b { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 700px) and (max-width: 1100px) {
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-search { flex: 1 1 140px !important; min-width: 0; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-text { display: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row { padding-left: 10px !important; }
+}
+@media (max-width: 699px) {
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar { padding: 0 10px !important; min-height: 52px; gap: 4px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-search { display: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn { padding: 0 9px !important; height: 36px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-btn .tb-l, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bk .tb-l { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar [data-act="import"] { margin-left: 0 !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .tb-save { margin-left: auto !important; padding: 0 4px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar .me-row { padding: 0 0 0 8px !important; height: 38px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-group { display: contents; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .nav-gl { display: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .top { background: var(--side) !important; border-bottom: 1px solid var(--border); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tabs { background: var(--side) !important; border-top: 1px solid var(--border); box-shadow: 0 -2px 10px rgba(15,23,42,.06); }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .tab.active { background: var(--sel) !important; color: var(--hi-ink) !important; }
+}
+
+/* ---------- workspace: one content column aligned with the toolbar ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .page-head { max-width: none !important; margin: 0 !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] #page { padding: 20px 24px 72px !important; }
+:root[data-ui="simple"][data-design] #page { max-width: 1360px !important; }
+@media (max-width: 1279px) { :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] #page { padding: 16px 16px 72px !important; } }
+@media (max-width: 699px) { :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] #page { padding: 12px 12px 96px !important; } }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .free-bar { margin: 0; padding: 6px 24px; text-align: left; font-size: 12.5px; background: var(--chip); color: var(--muted); border-bottom: 1px solid var(--border); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .free-bar a { color: var(--hi-ink); font-weight: 600; }
+/* principal data warning (stored amounts that cannot be read): one clear band at the top of the workspace, with its correction */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar { position: static; margin: 16px 24px 0 !important; padding: 10px 14px !important; justify-content: flex-start; text-align: left; font-size: 13.5px !important; opacity: 1 !important; border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--warn) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); color: var(--ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar::before { content: "⚠"; color: var(--warn); font-size: 16px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar span { flex: 1 1 400px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar .btn { border-radius: var(--r-ctl); }
+@media (max-width: 1279px) { :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar { margin: 12px 16px 0 !important; } }
+/* the band and the page-level note say the same: the page keeps a short reference with the action, not a second large warning */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) body:has(#amounts-bar:not([hidden])) .ux-note.bad { padding: 6px 12px; font-size: 12.5px; background: transparent; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .backup-bar:not(#amounts-bar) { margin: 12px 24px 0 !important; justify-content: flex-start; opacity: 1 !important; border-radius: var(--r-ctl); background: var(--chip); color: var(--ink); }
+
+/* ---------- page headers ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title { padding: 0 0 16px; gap: 12px; align-items: center; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title h2 { font-size: var(--t-page) !important; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; color: var(--ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title p { font-size: 13.5px; color: var(--muted) !important; margin-top: 4px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title .pg-ic { width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--sel) !important; display: inline-grid; place-items: center; box-shadow: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title .pg-ic svg { width: 22px !important; height: 22px !important; filter: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page > .ux-panel, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page > .ux-subnav { margin-bottom: 16px; }
+
+/* ---------- surfaces: cards, figures, tables ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] #page :is(.card, .nw-card, .ux-card, .tile),
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .popup :is(.nw-card) {
+  background: var(--card) !important; background-image: none !important; border: 1px solid var(--border) !important; border-radius: var(--r-card) !important; box-shadow: var(--shadow) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] #page :is(.card, .nw-card) :is(.card, .nw-card) { box-shadow: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page :is(.nw-card, .ux-card) { padding: 16px 18px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page :is(.nw-card, .card, .ux-card) h3 { font-size: var(--t-sec); font-weight: 650; color: var(--ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .rp-si svg, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .kpi-ic svg, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) [class*="glow"] { filter: none !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .rp-si svg { width: 20px !important; height: 20px !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ni-fh { gap: 10px; margin-bottom: 8px; }
+/* key figures (Modern: the Overview tiles; all modes: .ux-kpi) */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis { gap: 16px; margin-bottom: 16px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi { min-height: 0; padding: 16px 18px !important; gap: 14px; align-items: center; background: var(--card) !important; background-image: none !important; border: 1px solid var(--border) !important; border-radius: var(--r-card) !important; box-shadow: var(--shadow) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi-ic { width: 42px; height: 42px; border-radius: 10px; display: inline-grid; place-items: center; flex: none; background: var(--sel); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi-ic.out { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi-ic svg { width: 24px !important; height: 24px !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi-l { font-size: 12.5px !important; font-weight: 600; color: var(--muted) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi b { font-size: var(--t-kpi) !important; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi { background: var(--soft); border-color: var(--border); border-radius: 10px; padding: 12px 14px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi small { font-size: 12.5px; color: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi b { font-size: 22px; font-weight: 650; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi span { font-size: 12px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-panel { gap: 16px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-grid2 { gap: 16px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-card { border-radius: var(--r-card); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-card-h h3 { font-size: var(--t-sec); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-btn { border-radius: var(--r-ctl); min-height: 38px; padding: 8px 14px; font-size: 13.5px; background: var(--card); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-btn.main { background: var(--hi); color: var(--on-hi); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-btn.main:hover { background: var(--hi-ink); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-sub { border-radius: var(--r-ctl); min-height: 36px; padding: 6px 14px; font-size: 13.5px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-sub.on { background: var(--sel); color: var(--hi-ink); border-color: color-mix(in srgb, var(--hi) 40%, var(--border)); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-more { border-radius: var(--r-card); background: var(--card); box-shadow: var(--shadow); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-more > summary { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-table th { font-size: 12px; text-transform: none; background: var(--soft); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-table td { padding: 8px; font-size: 13.5px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-list li { padding: 8px 2px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-period { font-size: 12.5px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-note { border-radius: var(--r-ctl); font-size: 13px; background: var(--card); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-note.bad { background: color-mix(in srgb, var(--warn) 10%, var(--card)); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi.good b, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-list b.good, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-table td.good { color: var(--good); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpi.bad b, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-list b.bad, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-table td.bad { color: var(--bad); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .btn.main, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .btn.go { background: var(--hi); color: var(--on-hi); box-shadow: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .btn { border-radius: var(--r-ctl); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] .sv-btn { box-shadow: none !important; text-shadow: none !important; border-radius: var(--r-ctl) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-design] :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { background-color: var(--field); border-color: var(--border); border-radius: var(--r-ctl); color: var(--ink); }
+
+/* ---------- Overview (Modern): proportions ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-ov-modern .ovr2 { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: stretch; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-ov-modern .ovr2 > .nw-card { align-self: stretch; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovr2 .oc { width: 100%; height: auto; max-height: 250px; display: block; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .oc-ax { font-size: 11px; fill: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .oc line[stroke^="rgba(255"] { stroke: var(--grid); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .oc-keys { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovh { padding: 16px 18px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovh-big { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovh-row small, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovb-st small { color: var(--muted); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovh-ch { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovh-ch svg { max-height: 130px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-ov-modern > * { margin-bottom: 16px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-ov-modern > .ux-panel { margin: -4px 0 12px !important; gap: 8px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-soon .ux-list li { padding: 7px 2px; }
+
+/* ---------- light theme: surfaces of the shared pages that hell.css paints grey-green ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] :is(.nw-win .nw-card, .nw-set .card, .nw-imp .card, .nw-opt .card, .nw-gd .g2-panel, .page .nw-card, #page .nw-card, .cmp-grid .nw-card, .cmp-calc .card, .ex-card, .cal-reg-card, .cal-main > .card, .bp-row1 .nw-card, .bp-row2 .nw-card, .em-r2 .nw-card, .em-r3 .nw-card, .bp-manage .card.nw-card, .bp-flat .card, .bp-flat .nw-card, .ov-per, .ow-ring::before) {
+  background: var(--card) !important; border-color: var(--border) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] :is(.popup.nw-win, .import-dlg, .popup) { background: var(--page) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] :is(.cmp-calc input, .cmp-calc select) { background: var(--field) !important; border-color: var(--border) !important; color: var(--ink) !important; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .popup-back.open { background: rgba(15,23,42,.32); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .popup-back.anchor-top-right.open { background: rgba(15,23,42,.06); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .popup { box-shadow: 0 20px 50px rgba(15,23,42,.18); border-color: var(--border); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .btn.main, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"])[data-theme="hell"] .avatar { color: #fff; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup-back.open { background: rgba(2,6,23,.55); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup-back.anchor-top-right.open { background: rgba(2,6,23,.12); }
+
+/* ---------- dialogs ---------- */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup { border-radius: 14px; border: 1px solid var(--border); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup .box-head h2, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup > h2 { font-size: 20px; font-weight: 650; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .popup .box-buttons { gap: 8px; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .data-menu { border-radius: 12px; border-color: var(--border); }
+/* the principal data warning is placed directly under the toolbar (the shell elements keep their order; only the band moves up) */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #app { display: flex; flex-direction: column; min-height: 100vh; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #app > .top { order: -3; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #app > .topbar { order: -2; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #app > #amounts-bar { order: -1; }
+@media (max-width: 699px) {
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .top { padding: 0 !important; min-height: 0; border: 0 !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .top .brand, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .top .side-card { display: none !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .topbar { padding-top: env(safe-area-inset-top) !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi { padding: 12px !important; gap: 8px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi-ic { display: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ov-kpis .kpi b { font-size: 20px !important; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .pg-title .pg-ic { display: none; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) { --t-page: 22px; }
+  :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #amounts-bar { margin: 10px 12px 0 !important; }
+}
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-bk, :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .tb-save { white-space: nowrap; flex: none; }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) #page .ovr2 .oc-ax { font-size: 13px; }
+/* Workspace/Simple panels: the monthly bar chart stays proportionate to its card (it has few months to show) */
+:root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-card svg.months { width: 100%; height: auto; max-height: 230px; display: block; }
+@media (max-width: 1279px) { :root[data-ui]:is([data-ui="modern"], [data-ui="workspace"], [data-ui="simple"]) .ux-ov-modern .ovr2 { grid-template-columns: minmax(0, 1fr); } }

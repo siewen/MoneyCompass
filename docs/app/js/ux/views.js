@@ -238,6 +238,7 @@ export function decorate(el, route) {
     if (route === "overview") modernOverview(el, f);
     else if (route === "income") prepend(el, `<div class="ux-actions">${btn("＋ " + esc(T("Add income")), "add-income", "main")}${btn(esc(T("Income sources")), "income-sources")}${btn(esc(T("Imported income")), "imported-income")}</div>`);
     else if (route === "expenses") prepend(el, `<div class="ux-actions">${btn("＋ " + esc(T("Add expense")), "add-expense", "main")}${btn("⬆ " + esc(T("Import bank statement")) + (license.isPro ? "" : " 🔒"), "import")}</div>`);
+    liftTitle(el);
     return;
   }
   const simple = mode === "simple";
@@ -258,8 +259,16 @@ export function decorate(el, route) {
     if (NOTE[route]) prepend(el, `<p class="ux-note">${esc(T(NOTE[route]))}</p>`);
   }
   el.querySelectorAll(":scope > .ux-more").forEach(x => x.classList.toggle("ux-more-simple", simple));
-  if (demoBar) el.prepend(demoBar);
   subnav(el, route, mode);
+  liftTitle(el);
+  if (demoBar) el.prepend(demoBar);
+}
+/** MC-RELEASE-01 visual correction: every page of the new modes starts with its own header (title, short description, and on the Overview the
+ *  period choice), also when the rest of the page sits in "More details". The element is moved, not copied: its controls keep working. */
+function liftTitle(el) {
+  const t = el.querySelector(".pg-title"); if (!t || t.closest(".popup")) return;
+  if (el.firstElementChild !== t) el.prepend(t);
+  t.classList.add("ux-head");
 }
 
 /** Modern Overview: the existing blocks in a calmer order (summary first, analysis after); nothing is duplicated or removed. */
@@ -311,7 +320,7 @@ export function setRouteSource(fn) { availableRoutes = fn; }
 export const Transactions = {
   route: "transactions", title: "Transactions",
   render(el) {
-    el.innerHTML = `<div class="ux-actions">${btn("＋ " + esc(T("Add income")), "add-income", "main")}${btn("＋ " + esc(T("Add expense")), "add-expense", "main")}${btn("⬆ " + esc(T("Import bank statement")) + (license.isPro ? "" : " 🔒"), "import")}</div>
+    el.innerHTML = `<div class="pg-title ux-head"><div><h2>${esc(T("Transactions"))}</h2><p>${esc(T("All recorded transactions"))}</p></div></div><div class="ux-actions">${btn("＋ " + esc(T("Add income")), "add-income", "main")}${btn("＋ " + esc(T("Add expense")), "add-expense", "main")}${btn("⬆ " + esc(T("Import bank statement")) + (license.isPro ? "" : " 🔒"), "import")}</div>
       ${section(T("All recorded transactions"), txView("all", ["expense", "received", "transfer"]) + `<p class="ux-period">${esc(T("Recorded entries only: expenses you added or imported, money received from imported statements and transfers to savings. Expected payments are in Upcoming payments and the Calendar."))}</p>`)}`;
   },
 };

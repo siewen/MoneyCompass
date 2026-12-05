@@ -10,6 +10,7 @@ import { pageHead, band, si, IC, ring } from "./page-head.js";
 const LOC = () => ({ en: "en-GB", pl: "pl-PL" })[lang()] || "en-GB";
 import { emergencyDash, iconizeCards, dcard, PM, hico } from "./dash.js";
 import { lineChart } from "./ov-charts.js";
+import { uiMode } from "./ux/modes.js";
 import { assess, assessmentHtml, setAssessSource } from "./assessment.js";
 import { collectExtras } from "./engine/collect.js";
 import { hbars, donut, legend, monthBars, progress, waveChart } from "./charts.js";
@@ -237,7 +238,7 @@ export const Overview = {
         <div class="dv clk" data-go="loans"><small>${esc(T("Debt Position"))}</small><b class="ovh-big">${esc(pln0(debt))}</b><small>${esc(debt > 0 ? T("{0} loan(s)", loansAll.length) : T("Debt-free"))}</small></div></div>
       <div class="ovh-ch"><small>${esc(T("Net Worth"))}</small>${nwChart}</div></div>`;
     const ovN = ovRange, mN = months.slice(-ovN);
-    const incExp = `<div class="nw-card dz ovc" data-go="income"><div class="ni-fh"><span class="rp-si i-res">${si(IC.bank, 24)}</span><h3>${esc(T("Income vs Expenses"))}</h3><select class="ni-sel" data-ovr>${[3, 6, 12].map(n => `<option value="${n}"${n === ovN ? " selected" : ""}>${n} ${esc(T("Months"))}</option>`).join("")}</select></div>${legendKeys([{ color: C_IN, label: T("Income") }, { color: C_OUT, label: T("Expenses") }])}${showTrend ? ovBars(mN) : hint(T("Add income and expenses to see this chart."))}</div>`;
+    const incExp = `<div class="nw-card dz ovc" data-go="income"><div class="ni-fh"><span class="rp-si i-res">${si(IC.bank, 24)}</span><h3>${esc(T("Income vs Expenses"))}</h3><select class="ni-sel" data-ovr>${[3, 6, 12].map(n => `<option value="${n}"${n === ovN ? " selected" : ""}>${n} ${esc(T("Months"))}</option>`).join("")}</select></div>${legendKeys([{ color: C_IN, label: T("Income") }, { color: C_OUT, label: T("Expenses") }])}${showTrend ? ovBars(mN, uiMode() === "classic" ? {} : { w: 760, h: 230 }) : hint(T("Add income and expenses to see this chart."))}</div>`;
     const catCard = `<div class="nw-card dz ovc" data-go="expenses">${`<div class="ni-fh"><span class="rp-si i-res">${si(IC.pie, 24)}</span><h3>${esc(T("Expense Categories"))}</h3></div>`}${cats.slices.length ? donutList(cats.slices.slice(0, 6), pln(cats.total), T("/ month"), v => ChartData.share(v, cats.total)) : hint(T("Add expenses to see where your money goes."))}</div>`;
     const efCard = `<div class="nw-card dz ovc ovs" data-go="emergency"><div class="ni-fh"><span class="rp-si i-res">${si(IC.shield, 24)}</span><h3>${esc(T("Emergency Fund"))}</h3></div>${target > 0 ? `<b class="ovh-huge">${esc(fmtNum(covered))} <small>${esc(T("Months"))}</small></b>${progress(Math.min(1, emF), "#2EDC9A")}<small>${esc(emF >= 1 ? T("Goal reached") : emF >= .5 ? T("On track to meet your goal") : T("Still building up"))}</small>` : (es => `<p class="hint" data-em-state="${es.key}"><b>${esc(es.title)}.</b> ${esc(es.text)}</p>`)(Calc.emergencyState(d))}</div>`;
     const loanPay = loansAll.reduce((x, y) => x + (+y.MonthlyPayment || 0), 0);

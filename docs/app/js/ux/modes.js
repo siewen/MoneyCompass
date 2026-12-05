@@ -28,14 +28,17 @@ const LABELS = {
   optcenter: "Financial Insights", savings: "Bank Offers", taxes: "Taxes & Payroll", reports: "Reports",
 };
 /** The menu name of a page in the new modes (Classic keeps its own names). */
-export const routeLabel = (route, mode = uiMode()) => mode === "simple" && route === "overview" ? T("Home") : mode === "modern" && route === "portfolio" ? T("My Savings") : T(LABELS[route] || route);
+export const routeLabel = (route, mode = uiMode()) => mode === "simple" && route === "overview" ? T("Home") : (mode === "modern" || mode === "workspace") && route === "portfolio" ? T("My Savings") : T(LABELS[route] || route);
 
-export const WORKSPACE_GROUPS = [
-  { id: "ws", label: "Workspace", routes: ["overview", "transactions"] },
-  { id: "manage", label: "Manage money", routes: ["income", "expenses", "budget", "calendar"] },
-  { id: "plan", label: "Plan ahead", routes: ["portfolio", "emergency", "loans", "networth", "investments"] },
-  { id: "tools", label: "Tools & analysis", routes: ["optcenter", "savings", "taxes", "reports"] },
+// MC-RELEASE-01 visual correction (owner, 2026-12-05): Modern and Workspace share one categorised menu. Category headings are labels, not entries.
+// Workspace also lists the shared Transactions view under Money management.
+export const NAV_CATEGORIES = [
+  { id: "overview", label: "Overview", routes: ["overview"] },
+  { id: "money", label: "Money management", routes: ["income", "expenses", "transactions", "budget", "calendar"] },
+  { id: "planning", label: "Financial planning", routes: ["emergency", "portfolio", "loans", "networth"] },
+  { id: "analysis", label: "Analysis & tools", routes: ["optcenter", "savings", "taxes", "investments", "reports"] },
 ];
+export const WORKSPACE_GROUPS = NAV_CATEGORIES;
 export const SIMPLE_HUBS = [
   { id: "home", label: "Home", routes: ["overview"] },
   { id: "money", label: "My Money", routes: ["income", "expenses", "transactions"] },
@@ -44,16 +47,18 @@ export const SIMPLE_HUBS = [
   { id: "tools", label: "Tools", routes: ["optcenter", "savings", "taxes"] },
   { id: "reports", label: "Reports", routes: ["reports"] },
 ];
-/** Routes each mode offers: Classic and Modern = the classic menu; Workspace and Simple add the shared Transactions view (a view of existing records). */
+/** Routes each mode offers: Classic and Modern = the pages of the classic menu; Workspace and Simple add the shared Transactions view (a view of existing records). */
 export function modeRoutes(mode, available) {
   return mode === "workspace" || mode === "simple" ? [...available, "transactions"] : [...available];
 }
-/** Navigation of a mode: null for Classic/Modern (the classic menu is kept), else groups/hubs restricted to the available routes. */
-export function navModel(mode, available) {
+/** Navigation of a mode: null for Classic (its own menu is kept), else categories/hubs restricted to the available routes.
+ *  customOrder: the user has arranged the menu (Pro); the entries then keep that order inside each category. Empty categories are left out. */
+export function navModel(mode, available, customOrder = false) {
   const have = new Set(modeRoutes(mode, available));
-  const pick = list => list.map(g => ({ ...g, routes: g.routes.filter(r => have.has(r)) })).filter(g => g.routes.length);
-  if (mode === "workspace") return pick(WORKSPACE_GROUPS);
-  if (mode === "simple") return pick(SIMPLE_HUBS);
+  const pos = r => r === "transactions" ? available.indexOf("expenses") + 0.5 : available.indexOf(r);
+  const pick = (list, sort) => list.map(g => ({ ...g, routes: g.routes.filter(r => have.has(r)).sort(sort ? (x, y) => pos(x) - pos(y) : () => 0) })).filter(g => g.routes.length);
+  if (mode === "modern" || mode === "workspace") return pick(NAV_CATEGORIES, customOrder);
+  if (mode === "simple") return pick(SIMPLE_HUBS, false);
   return null;
 }
 /** The Simple hub a route belongs to. */
