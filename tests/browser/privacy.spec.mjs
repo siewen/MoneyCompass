@@ -107,7 +107,13 @@ test("TC-BRW-249 Delete everything is not offered in Build 318 (a page of an old
   await page.evaluate(() => { localStorage.setItem("unrelated-key", "keep"); localStorage.setItem("mc-planted-test-key", "x"); });
   const card = await privacy(page); await card.locator('[data-pv="delete"]').click();
   const pick = page.locator(".pv-win").last(); await expect(pick.locator('[data-x="profile"]')).toBeEnabled();
-  await pick.locator('[data-x="all"]').click();
+  // not offered at all: no button, the reason instead (owner finding on the Rev2 demo: the entry looked available like "Delete this profile…")
+  await expect(pick.locator('[data-x="all"]'), "no Delete everything button").toHaveCount(0);
+  await expect(pick.locator('[data-unsupported][data-why="older-versions"]')).toContainText("not available in this version");
+  await expect(pick).not.toContainText("Delete everything");
+  // the dialog itself still refuses, also when opened directly
+  await pick.locator("[data-close]").first().click();
+  await page.evaluate(async () => { (await import("/app/js/privacy.js")).openEraseAll(); });
   const w = page.locator(".pv-win").last(); await expect(w.locator("[data-go]")).toBeAttached();
   await expect(w.locator('[data-unsupported][data-why="older-versions"]')).toContainText("not available in this version: a page of an older MoneyCompass version that is still open in another tab or window could save its data again");
   await expect(w.locator("[data-scope]")).toContainText("profile(s)"); await expect(w.locator('[data-x="backup"]')).toBeVisible();

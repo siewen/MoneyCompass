@@ -111,7 +111,10 @@ test("TC-BRW-252 PRIV-02 a tab opened while everything is being deleted waits an
   await b.page.goto(server.url + "/app/"); await ready(b.page); await clearDialogs(b.page); await SEED(b.page);
   const card = await privacy(b.page); await card.locator('[data-pv="delete"]').click();
   const pick = b.page.locator(".pv-win").last(); await expect(pick.locator('[data-x="profile"]')).toBeEnabled();   // single profiles can still be deleted
-  await pick.locator('[data-x="all"]').click();
+  await expect(pick.locator('[data-x="all"]'), "not offered in this browser").toHaveCount(0);
+  await expect(pick.locator('[data-unsupported][data-why="unsupported"]')).toContainText("cannot make sure that MoneyCompass is not open in another tab");
+  await pick.locator("[data-close]").first().click();
+  await b.page.evaluate(async () => { (await import("/app/js/privacy.js")).openEraseAll(); });   // the dialog itself still refuses when opened directly
   const w = b.page.locator(".pv-win").last(); await expect(w.locator("[data-unsupported]")).toContainText("cannot make sure that MoneyCompass is not open in another tab");
   await w.locator('input[name="sure"]').check(); await w.locator('input[name="word"]').fill("DELETE");
   await expect(w.locator("[data-go]"), "not available in this browser").toBeDisabled();
@@ -152,7 +155,7 @@ test("TC-BRW-254 Build 317 against Build 318 with the REAL files of both builds:
   const S1 = r.scenarios.S1_noServiceWorker_pendingChange, S2 = r.scenarios.S2_hardReloadBypass_newChangeAfterErase;
   for (const s of [S1, S2]) {
     expect([s.oldTabBuild, s.newTabBuild]).toEqual([317, 318]);
-    expect(s.erase.dialogAlert).toContain("not available in this version"); expect(s.erase.goEnabled).toBe(false);
+    expect(s.erase.offered, "no Delete everything button at all").toBe(false); expect(s.erase.pickText.join(" ")).toContain("not available in this version"); expect(s.erase.clicked).toBe(false);
     expect(s.findings).toMatchObject({ deletionPerformed: false, successMessageShown: false, deletedRecordsRecreated: false, unrelatedDataKept: true, dataUnchangedWhenNotDeleted: true });
     expect(s.log.errors).toEqual([]);
   }

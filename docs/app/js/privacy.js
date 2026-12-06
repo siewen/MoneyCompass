@@ -111,18 +111,21 @@ export function myData() {
 
 // ---------------------------------------------------------------- delete
 export function openPrivacyDelete() {
+  // Where deleting everything is unavailable (eraseAllUnavailable), it is not offered at all: the reason is shown instead of a button (the dialog refuses it too)
+  const why = eraseAllUnavailable();
   const opt = (k, title, text, btn, danger = false) => `<div class="pv-opt"><div><b>${esc(title)}</b><p class="hint">${esc(text)}</p></div>${btn ? `<button type="button" class="btn ${danger ? "danger" : "second"}" data-x="${k}">${esc(btn)}</button>` : ""}</div>`;
   const p = popup(`<div class="nw-hd"><span class="nw-hi dl-hi">🗑</span><div><h2>${esc(T("Delete data"))}</h2><p class="nw-sub">${esc(T("What MoneyCompass can delete, and what you delete yourself."))}</p></div><button class="nw-x" data-close aria-label="Close">✕</button></div>
     <div class="sc-body pv-body">
       ${opt("entries", T("Single entries or groups of entries"), T("Delete one entry on its page. To delete groups (for example all expenses) of this profile, choose them here."), T("Choose what to delete…"))}
       ${opt("profile", T("This profile"), T("Deletes \"{0}\" from this browser. You can also delete the recovery copies kept of it.", currentName()), T("Delete this profile…"), true)}
-      ${opt("all", T("All MoneyCompass data in this browser"), T("Every profile, every recovery copy, the licence key and all settings of MoneyCompass in this browser."), T("Delete everything…"), true)}
+      ${why ? `<div class="pv-opt" data-unsupported data-why="${why}"><div><b>${esc(T("All MoneyCompass data in this browser"))}</b><p class="hint">${esc(unavailableText(why))}</p></div></div>`
+        : opt("all", T("All MoneyCompass data in this browser"), T("Every profile, every recovery copy, the licence key and all settings of MoneyCompass in this browser."), T("Delete everything…"), true)}
       ${opt("files", T("Files outside the browser"), T("Backup files, exported reports and calendar files are files on your device or in your cloud folder. MoneyCompass does not delete them: delete them in your file manager. Turning off the automatic backup does not delete its files."), "")}
       ${opt("others", T("Information held by others"), T("Events you added to Google Calendar or another calendar are deleted there. MoneyCompass cannot delete what other services received."), "")}
     </div><div class="nw-ft"><button class="btn second" data-close>${esc(T("Close"))}</button></div>`, { width: 640, cls: "nw-win sc-win pv-win" });
   p.el.querySelector('[data-x="entries"]').onclick = async () => { p.close(); (await import("./dialogs.js")).openDelete(); };
   p.el.querySelector('[data-x="profile"]').onclick = async () => { if (await deleteProfileFlow(State.id)) { p.close(); (await import("./app.js")).App.rebuild(); } };
-  p.el.querySelector('[data-x="all"]').onclick = () => { p.close(); openEraseAll(); };
+  const all = p.el.querySelector('[data-x="all"]'); if (all) all.onclick = () => { p.close(); openEraseAll(); };
 }
 /** Why deleting everything at once is not available here (eraseAllUnavailable), for the user. */
 function unavailableText(why) {
