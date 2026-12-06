@@ -140,3 +140,11 @@ Use `--workers 1 --files-parallel` to reproduce the old sequential run.
 | the five groups one after another (44 + 172 + 237 + 58 + 54) | 565 s |
 | typical correction run: one group (G2 privacy and data) | **172 s** |
 | `--release` / `--status` (no execution) | ≈ 3 s |
+
+**GitHub CI** (`.github/workflows/quality.yml`, pull requests and manual runs):
+1. Gate self-test.
+2. All five groups in ONE execution (`run-groups.mjs --all`). The job fails on the baseline verdict, as before; the strict verdict is reported from the same results.
+3. Release verdict: `run-groups.mjs --release --require-one-run`. Only the records of this CI run at this commit count: local results are never CI evidence.
+4. Both reports and the release verdict go to the job summary; the records, run directories and traces are kept as an artifact for 14 days.
+
+Workers: 1 per 2 CPU cores of the runner, between 1 and 4 (a 4-core GitHub runner gets 2).

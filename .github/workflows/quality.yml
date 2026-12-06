@@ -2,6 +2,9 @@
 # touches rates.json or the rates workflow, and has read-only repository access. It needs no secrets.
 # First run on GitHub Actions: pull request 2 (2026-12-04). It found what a local run could not: tests that compare with an older commit need the whole history,
 # the result files are in a hidden folder, and a wider Linux font made two pages wider than a phone (corrected in the app).
+# MC-TEST-PERF-01: every test runs ONCE (all five groups in one execution); the baseline AND the strict verdict are scored from those same results.
+# The job passes or fails on the baseline verdict, as before; the strict verdict is reported next to it. The release verdict uses only the records
+# of THIS run at THIS commit (--require-one-run): local results are never CI evidence (tests/.artifacts is git-ignored and starts empty here).
 name: Quality gate (test only)
 on:
   pull_request:
@@ -28,8 +31,21 @@ jobs:
       - name: Gate self-test (the gate must detect stale, missing, incomplete and unexpected results)
         run: npm run test:gate-selftest
       - run: npx playwright install --with-deps chromium
-      - name: Baseline quality gate (known defects reported; unexpected failures/passes fail the job)
-        run: npm run test:baseline
+      - name: Browser workers for this runner (1 per 2 CPU cores, as measured locally; never more than 4)
+        run: |
+          c=$(nproc); w=$(( c / 2 )); [ "$w" -lt 1 ] && w=1; [ "$w" -gt 4 ] && w=4
+          echo "MC_WORKERS=$w" >> "$GITHUB_ENV"; echo "$c CPU cores -> $w Playwright workers"
+      - name: All five test groups, one execution (baseline and strict scored from the same results; unexpected failures/passes fail the job)
+        run: |
+          rm -rf tests/.artifacts/groups
+          node tests/run-groups.mjs --all --workers "$MC_WORKERS"
+      - name: Release verdict from the records of this run only
+        run: node tests/run-groups.mjs --release --require-one-run
+      - name: Verdicts in the job summary
+        if: always()
+        run: |
+          for f in tests/.artifacts/gate-baseline.md tests/.artifacts/gate-strict.md; do [ -f "$f" ] && { cat "$f"; echo; } >> "$GITHUB_STEP_SUMMARY"; done
+          [ -f tests/.artifacts/groups/release.json ] && { echo "## Release verdict"; echo '```json'; cat tests/.artifacts/groups/release.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
       - name: Keep gate results
         if: always()
         uses: actions/upload-artifact@v4
@@ -39,6 +55,7 @@ jobs:
             tests/.artifacts/gate-*.json
             tests/.artifacts/gate-*.md
             tests/.artifacts/runs/**
+            tests/.artifacts/groups/**
             tests/.artifacts/playwright/**
           include-hidden-files: true    # the results are in tests/.artifacts
           retention-days: 14

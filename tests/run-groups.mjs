@@ -6,6 +6,8 @@
 //   node tests/run-groups.mjs --failed                 run again only the groups whose last record was not accepted
 //   node tests/run-groups.mjs --ids TC-PRV-021,TC-BRW-249   targeted tests (diagnostic: never changes a group record, never a verdict)
 //   node tests/run-groups.mjs --release                the release verdict from the five records, without running anything
+//   --require-one-run  (with --release; used by CI) the five records must come from ONE execution of the checked-out commit without local
+//                      changes, whose run directory exists here: results copied from elsewhere or from an earlier run cannot pass
 //   --workers N   Playwright workers (default below; 1 = the old sequential run). Tests are spread over the workers one by one (--fully-parallel);
 //   --files-parallel keeps all tests of a file in one worker (the previous distribution).
 // Every execution is scored as baseline AND strict from the same run (run-gate.mjs both). The release verdict needs all five records VALID for
@@ -47,6 +49,13 @@ async function release(st) {
     if (s.state !== "VALID") { issues.push(`${g}: record ${s.state}${s.state === "STALE" ? " (" + s.cmp.reasons.slice(0, 3).join("; ") + (s.cmp.reasons.length > 3 ? "; ..." : "") + ")" : ""}`); continue; }
     if (!s.rec.accepted) issues.push(`${g}: last run not accepted (baseline ${s.rec.verdicts.baseline.verdict}, ${s.rec.executedTests}/${s.rec.expectedTests} tests)`);
     rows.push(...s.rec.tests.map(t => ({ ...t, group: g })));
+  }
+  if (has("--require-one-run")) {
+    const runs = [...new Set(rows.map(r => st[r.group].rec.runId))], head = G.gitState(ROOT);
+    if (runs.length !== 1) issues.push("--require-one-run: the records come from " + (runs.length ? runs.length + " different executions" : "no execution"));
+    else if (!existsSync(join(ROOT, "tests", ".artifacts", "runs", runs[0]))) issues.push(`--require-one-run: execution ${runs[0]} did not run here`);
+    for (const g of G.GROUP_IDS) { const rec = st[g].rec; if (rec && (rec.commit !== head.commit || rec.uncommittedChanges?.length)) issues.push(`--require-one-run: ${g} was recorded at ${String(rec.commit).slice(0, 7)}${rec.uncommittedChanges?.length ? " with local changes" : ""}, not at the checked-out commit ${head.commit.slice(0, 7)}`); }
+    if (head.uncommitted.length) issues.push("--require-one-run: the working tree has local changes");
   }
   if (!issues.length) {   // completeness: the five records together are exactly the inventory
     const key = t => t.runner + "\0" + t.title, inv = new Map(inventory.map(t => [key(t), t])), got = new Map();
