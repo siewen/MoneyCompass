@@ -31,6 +31,8 @@ jobs:
       - name: Gate self-test (the gate must detect stale, missing, incomplete and unexpected results)
         run: npm run test:gate-selftest
       - run: npx playwright install --with-deps chromium
+      - name: Let Chromium use its own sandbox on Ubuntu 24.04 (the cross-version test runs Chromium with the sandbox ON; Ubuntu 24.04 blocks the user namespaces it needs; this throwaway runner only)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Browser workers for this runner (1 per 2 CPU cores, as measured locally; never more than 4)
         run: |
           c=$(nproc); w=$(( c / 2 )); [ "$w" -lt 1 ] && w=1; [ "$w" -gt 4 ] && w=4

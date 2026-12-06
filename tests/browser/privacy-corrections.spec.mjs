@@ -148,7 +148,9 @@ test("TC-BRW-254 Build 317 against Build 318 with the REAL files of both builds:
   test.setTimeout(180000);   // a new test: two builds are extracted and three disposable browser contexts run in a separate process
   const { execFileSync } = await import("node:child_process"), { readFileSync: read } = await import("node:fs");
   const out = "tests/.artifacts/cross-version-erase.json";
-  let code = 0; try { execFileSync(process.execPath, ["tests/compat/cross-version-erase.mjs", "--out", out], { stdio: "pipe", timeout: 170000 }); } catch (e) { code = e.status ?? 1; }
+  const { existsSync, rmSync } = await import("node:fs"); rmSync(out, { force: true });   // never read a result left by an earlier run
+  let code = 0, err = ""; try { execFileSync(process.execPath, ["tests/compat/cross-version-erase.mjs", "--out", out], { stdio: "pipe", timeout: 170000 }); } catch (e) { code = e.status ?? 1; err = String(e.stderr || e.message || ""); }
+  if (!existsSync(out)) throw new Error(`tests/compat/cross-version-erase.mjs wrote no result (exit ${code}): ${err.slice(-2000)}`);   // show WHY (first CI run on Linux: hidden)
   const r = JSON.parse(read(out, "utf8"));
   expect(r.old.rev).toBe("2c8a5a1");
   for (const [name, s] of Object.entries(r.scenarios)) expect(s.verdict, name).toMatch(/^PASS/);
