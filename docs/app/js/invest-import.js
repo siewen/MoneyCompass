@@ -147,7 +147,7 @@ export async function openInvestImport(fileObj = null) {
 async function usdRate() {
   const s = D().Settings;
   let usd = s.UsdToPln || Rates.data.Usd || 0, eur = s.EurToPln || Rates.data.Eur || 0;
-  if (!(usd > 0) || !(eur > 0)) {
+  if ((!(usd > 0) || !(eur > 0)) && s.OnlineRates) {   // MC-PRIVACY-01: NBP is asked only while current rates are switched on
     const get = c => fetch(`https://api.nbp.pl/api/exchangerates/rates/a/${c}/?format=json`).then(r => r.json()).then(j => j.rates[0].mid).catch(() => 0);
     const [u, e] = await Promise.all([usd > 0 ? usd : get("usd"), eur > 0 ? eur : get("eur")]);
     usd = u; eur = e;

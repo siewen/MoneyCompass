@@ -13,7 +13,7 @@ export const SETTING_CATS = [
   { id: "security", label: "Security & Privacy", scope: "This profile (fingerprint or face: this device only)", cards: ["Security & Privacy", "Password for profile files"] },
   { id: "backup", label: "Backup & Recovery", scope: "This profile, with a backup file on this device", cards: ["Backup & Restore", "Automatic backup"] },
   { id: "modules", label: "Modules & Navigation", scope: "This profile", cards: ["Modules", "Navigation Order"] },
-  { id: "data", label: "Financial Data", scope: "The whole app (public data, no personal data is sent)", cards: ["Financial Data Sources"] },
+  { id: "data", label: "Privacy & Data", scope: "This profile, and this browser for deleting everything", cards: ["Privacy & Data", "Financial Data Sources"] },
   { id: "licence", label: "Licence & Activation", scope: "This browser", cards: [] },
   { id: "about", label: "About & status", scope: "", cards: ["System Status"] },
   { id: "advanced", label: "Advanced", scope: "Depends on the option", cards: ["Reset"] },

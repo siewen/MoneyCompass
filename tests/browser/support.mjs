@@ -7,6 +7,9 @@ export { expect };
 export const NBP = JSON.stringify({ table: "A", currency: "x", code: "x", rates: [{ no: "1", effectiveDate: "2026-12-01", mid: 4.0 }] });
 export const test = base.extend({
   server: [async ({}, use) => { const s = await startServer(); await use(s); await s.close(); }, { scope: "worker" }],
+  // MC-TEST-PERF-01: every test starts with a clean server (no failure rules, file swaps or request log left by an earlier test of the same worker),
+  // so the result does not depend on which tests ran before it in that worker (parallel workers and --fully-parallel distribute tests differently)
+  cleanServer: [async ({ server }, use) => { await server.ctl("reset"); await use(); }, { auto: true }],
 });
 export const licenceKey = () => process.env.MC_TEST_LICENCE_KEY || "";
 

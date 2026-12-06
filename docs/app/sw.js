@@ -10,9 +10,9 @@
 //    app page in its place (SW-001). A server error, a missing answer or an answer of the wrong type never replaces a cached copy (SW-008).
 //  * Only the files listed below and rates.json are ever stored. rates.json is fetched from the network first and cached under ONE key; an answer
 //    from the cache carries X-MC-Offline, so the app never presents it as new (SW-004, SW-010).
-const CACHE = "moneycompass-v424";
-const BUILD = "sha256:eaa8f4ad6c3a1cc50c48f7128a64f2031de42e246bfea23743dbc7f8f233f801";
-const FILES = ["./", "index.html", "app.css", "hell.css", "manifest.webmanifest", "js/main.js", "js/tax-rates.js", "js/score-info.js", "js/glossary.js", "js/lang-new.js", "js/card-links.js", "js/page-hints.js", "js/tour.js", "js/lang-advisors.js", "js/version.js", "js/core.js", "js/db.js", "js/app.js", "js/ui.js", "js/charts.js",
+const CACHE = "moneycompass-v430";
+const BUILD = "sha256:479a3962a250c578a711353d7799d1340210480c8054658c3dea0f99b05c6961";
+const FILES = ["./", "index.html", "app.css", "hell.css", "manifest.webmanifest", "js/main.js", "js/tax-rates.js", "js/score-info.js", "js/glossary.js", "js/lang-new.js", "js/card-links.js", "js/page-hints.js", "js/tour.js", "js/lang-advisors.js", "js/version.js", "js/privacy.js", "js/core.js", "js/db.js", "js/app.js", "js/ui.js", "js/charts.js",
   "js/csv.js", "js/rates.js", "js/offers.js", "js/pages-main.js", "js/pages-pro.js", "js/dialogs.js", "js/guide.js", "js/news.js", "js/calendar.js", "js/search.js", "js/office.js", "js/ics.js", "js/calendar-export.js", "js/lang-table.js", "js/lang-extra.js",
   "js/advice.js", "js/assessment.js", "js/engine/index.js", "js/engine/state.js", "js/engine/snapshot.js", "js/engine/registry.js", "js/engine/advisors.js", "js/engine/tax-advisor.js", "js/engine/collect.js", "js/engine/wealth-math.js", "js/engine/wealth-advisor.js", "js/engine/invest-advisor.js", "js/engine/goal-advisor.js", "js/networth.js", "js/demo.js", "js/optcenter.js", "js/debts.js", "js/lock.js", "js/crypt.js", "js/savings-check.js", "js/backup.js", "js/import.js", "js/reports.js", "js/investments.js", "js/invest-import.js",
   "js/about-help.js", "js/alive.js", "js/dash.js", "js/export-dialog.js", "js/nw.js", "js/ov-charts.js", "js/page-head.js", "js/taxes.js", "ux.css", "js/ux/modes.js", "js/ux/views.js", "js/ux/picker.js", "js/ux/settings.js",
@@ -56,8 +56,8 @@ self.addEventListener("install", e => e.waitUntil((async () => {
 })()));
 
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  // only older MoneyCompass caches are removed (another app's caches on the same site are never touched)
-  for (const k of await caches.keys()) if (k.startsWith("moneycompass-") && k !== CACHE) await caches.delete(k);
+  // only older MoneyCompass caches (moneycompass-v<N>) are removed: another app's caches on the same site, even one whose name starts the same, are never touched (MC-PRIVACY-01 PRIV-03)
+  for (const k of await caches.keys()) if (/^moneycompass-v\d+$/.test(k) && k !== CACHE) await caches.delete(k);
   await self.clients.claim();
   await tell({ type: "mc-sw-activated", cache: CACHE });
 })()));

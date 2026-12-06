@@ -34,7 +34,7 @@ const MUTANTS = [
     "TC-BRW-207", T.BRW, "the Classic expense category change shows 'NaN %' again for an unknown amount"],
   ["UMUT-11", "control duplicated in Settings", "docs/app/js/ux/settings.js", [["if (card) { dst.append(card); used.add(card); }", "if (card) { dst.append(card.cloneNode(true)); used.add(card); }"]],
     "TC-BRW-212", T.BRW, "the category view copies the cards: every control exists twice, the visible copy has no handler"],
-  ["UMUT-12", "untrue security claim", "docs/app/js/main.js", [['esc(T("Your data stays on this device"))', 'esc(T("Your data is private and always secure"))']],
+  ["UMUT-12", "untrue security claim", "docs/app/js/main.js", [['esc(T("Your entries are stored on this device"))', 'esc(T("Your data is private and always secure"))']],
     "TC-BRW-208", T.BRW, "the side card claims the data is always secure again"],
   ["UMUT-13", "mode stored without the user's choice", "docs/app/js/ux/picker.js", [["  const finish = r => { if (finished) return; finished = true; done(r); };", "  const finish = r => { if (finished) return; finished = true; storeMode(sel); done(r); };"]],
     "TC-BRW-201", T.BRW, "'Skip for now' on a new installation stores the suggested mode anyway"],

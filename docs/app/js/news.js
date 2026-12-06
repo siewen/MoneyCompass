@@ -6,6 +6,18 @@ import { esc, popup } from "./ui.js";
 import { WEB_BUILD } from "./version.js";
 
 export const NEWS = [
+  { build: 318, date: "2026-12-05", items: {
+    en: [
+      "🛡️ New in Settings: Privacy & Data. See where your data is kept, what the app downloads from the internet and what it sends, export all your data (also as machine-readable JSON) and delete single entries or a profile with its recovery copies (deleting all MoneyCompass data at once is not available in this version).",
+      "🛡️ Crypto prices from CoinGecko are now off unless you switch them on in Privacy & Data; the rates and bank offers can be switched off there too. Without current prices, the values you entered or the last known prices are used and marked as possibly out of date.",
+      "🛡️ The privacy policy was rewritten: storage, backups, connections, your rights and how to delete your data."
+    ],
+    pl: [
+      "🛡️ Nowość w Ustawieniach: Prywatność i dane. Zobacz, gdzie są przechowywane Twoje dane, co aplikacja pobiera z internetu i co wysyła, wyeksportuj wszystkie dane (także w formacie JSON) oraz usuń pojedyncze wpisy lub profil wraz z jego kopiami ratunkowymi (usuwanie wszystkich danych MoneyCompass naraz nie jest dostępne w tej wersji).",
+      "🛡️ Ceny kryptoaktywów z CoinGecko są teraz wyłączone, dopóki ich nie włączysz w sekcji Prywatność i dane; tam można też wyłączyć kursy i oferty banków. Bez aktualnych cen używane są wpisane przez Ciebie wartości lub ostatnie znane ceny, oznaczone jako mogące być nieaktualne.",
+      "🛡️ Polityka prywatności została napisana na nowo: przechowywanie, kopie zapasowe, połączenia, Twoje prawa i usuwanie danych."
+    ],
+  } },
   { build: 317, date: "2026-12-05", items: {
     en: [
       "✨ Fixed: some profiles showed a false warning about values that \"could not be read as numbers\" (Transfers and Savings checks: Saved). Remaining money and the savings rate are shown again, and transfers to savings count again. Nothing in your data was lost."

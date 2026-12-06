@@ -49,8 +49,8 @@ test("TC-SW-006 cross-origin and non-GET requests are not intercepted", () => {
 });
 
 test("TC-SW-007 activate deletes only older moneycompass-* caches and takes control", async () => {
-  const env = makeEnv({ fetchImpl: async () => ok("x") }); for (const n of ["moneycompass-v1", cacheName(), "other-app"]) await env.caches.open(n);
-  await env.activate(); assert.deepEqual([...env.stores.keys()].sort(), [cacheName(), "other-app"].sort()); assert.equal(env.claimed, true);
+  const env = makeEnv({ fetchImpl: async () => ok("x") }); for (const n of ["moneycompass-v1", cacheName(), "other-app", "moneycompass-notes"]) await env.caches.open(n);
+  await env.activate(); assert.deepEqual([...env.stores.keys()].sort(), [cacheName(), "other-app", "moneycompass-notes"].sort(), "another cache whose name only starts like MoneyCompass's stays (PRIV-03)"); assert.equal(env.claimed, true);
 });
 
 test("TC-SW-008 SW-001 offline, a missing JavaScript module is not answered with the index.html page and status 200", async () => {
