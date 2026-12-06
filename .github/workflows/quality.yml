@@ -48,6 +48,15 @@ jobs:
         run: |
           for f in tests/.artifacts/gate-baseline.md tests/.artifacts/gate-strict.md; do [ -f "$f" ] && { cat "$f"; echo; } >> "$GITHUB_STEP_SUMMARY"; done
           [ -f tests/.artifacts/groups/release.json ] && { echo "## Release verdict"; echo '```json'; cat tests/.artifacts/groups/release.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Failing tests on the run page (readable without downloading the results)
+        if: always()
+        run: |
+          [ -f tests/.artifacts/gate-baseline.json ] || { echo "::error::no gate result was written"; exit 0; }
+          node -e 'const j=require("./tests/.artifacts/gate-baseline.json");const bad=(j.rows||[]).filter(r=>/^UNEXPECTED_|INFRASTRUCTURE/.test(r.class||""));
+            const clean=s=>String(s||"").replace(/[\r\n%]+/g," ").slice(0,900);
+            for(const r of bad)console.log(`::error title=${clean(r.id)} ${clean(r.class)}::${clean(r.file)}: ${clean(r.message||r.why)}`);
+            for(const i of [...(j.runnerIssues||[]),...(j.registryIssues||[])])console.log(`::error title=gate issue::${clean(typeof i==="string"?i:JSON.stringify(i))}`);
+            console.log(bad.length+" unexpected result(s)")'
       - name: Keep gate results
         if: always()
         uses: actions/upload-artifact@v4

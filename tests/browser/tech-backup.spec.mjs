@@ -228,7 +228,11 @@ test("TC-BRW-143 §8 browser restart: a protected automatic backup pauses until 
   await page.reload(); await page.waitForSelector("#tabs [data-tab]"); await clearDialogs(page, 4); await PREP(page);   // a new page: the session key is gone
   const r = await page.evaluate(async () => { const t = window.__t; const paused = t.bk.backupInfo(); t.bk.drawBackupBar(() => {}); const bar = document.getElementById("backup-bar")?.innerText || "";
     const dir = await t.dir("bk"), n0 = (await t.gens(dir)).length; await t.add("B-2"); await new Promise(r => setTimeout(r, 3800)); const n1 = (await t.gens(dir)).length;
-    await t.crypt.unlockFilePassword("synthetic-pw-restart-1"); const end = Date.now() + 15000; let n2 = n1; while (Date.now() < end && n2 === n1) { await new Promise(r => setTimeout(r, 300)); n2 = (await t.gens(dir)).length; }
+    // n2 counts only COMPLETE generations (the app's own check by name and content): a name alone appears while the browser is still writing the file,
+    // and reading it then fails at random (seen on GitHub's runner). Then wait for the writer's lock, so the write, its read-back and the clean-up are done.
+    const id = t.core.State.id, done = async () => (await t.bk.generations(id, dir)).length;
+    await t.crypt.unlockFilePassword("synthetic-pw-restart-1"); const end = Date.now() + 15000; let n2 = n1; while (Date.now() < end && n2 === n1) { await new Promise(r => setTimeout(r, 300)); n2 = await done(); }
+    await navigator.locks.request("mc-backup-gen:" + t.crypt.profileTag(id), () => {}); n2 = (await t.gens(dir)).length;
     const newest = await t.open(dir, (await t.gens(dir)).at(-1), "synthetic-pw-restart-1");
     return { paused, bar, n0, n1, n2, newest: t.descs(newest), status: t.bk.backupInfo().status }; });
   expect(r.paused.status).toBe("paused"); expect(r.paused.why).toBe("password"); expect(r.bar).toContain("requires your password");
