@@ -193,6 +193,8 @@ test("TC-PRV-018 PRIV-03 the same on a local development server (/app/ at the ro
 test("TC-PRV-019 PRIV-05 crypto prices: no request without a recorded choice, one after switching on, none again after switching off; the choice is stored with the profile", async () => {
   assert.equal(State.data.Settings.OnlinePrices, false, "a new profile starts with prices off");
   assert.equal(await loadPrices(["BTC"], true), false); assert.deepEqual(fetched, []);
+  delete State.data.Settings.OnlinePrices;                          // settings without the choice at all (for example written by an older build): still no request
+  assert.equal(await loadPrices(["BTC"], true), false); assert.deepEqual(fetched, []);
   State.data.Settings.OnlinePrices = true; await save();
   assert.equal(await loadPrices(["BTC"], true), true); assert.equal(fetched.length, 1);
   State.data.Settings.OnlinePrices = false; await save();
