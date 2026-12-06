@@ -635,6 +635,7 @@ function storageProblemText(s) {
     timeout: T("The browser has not opened MoneyCompass's storage yet. Nothing was changed and nothing is written meanwhile. This page continues by itself if the browser answers; otherwise reload the page, or restart the browser."),
     newer: T("A newer version of MoneyCompass has already updated the storage in this browser. Reload the page to use the newer version; this copy writes nothing."),
     quota: T("The browser storage is full, so MoneyCompass could not open your data. Nothing was changed. Free some space, then reload the page."),
+    coordination: T("MoneyCompass could not coordinate with its other open pages in this browser (the browser refused the lock it needs), so it has not opened your data. Your stored data is unchanged. Reload the page; if this continues, close the other MoneyCompass tabs or restart the browser."),
     migration: T("Your data could not be moved safely to the new storage, so nothing was moved and nothing was deleted: it is unchanged in this browser. Reload the page to try again."),
   })[s.reason] || T("The browser storage could not be opened. Nothing was changed. Reload the page; if this continues, restart the browser.");
 }

@@ -100,30 +100,24 @@ test("TC-BRW-248 deleting one profile shows its scope, deletes its recovery copi
   expect(a.errors).toEqual([]); await a.context.close();
 });
 
-test("TC-BRW-249 Delete everything: scope listed, a backup offered, typed confirmation; refused while another tab is open; then everything of MoneyCompass in this browser is gone and nothing comes back", async ({ browser, server }) => {
+test("TC-BRW-249 Delete everything is not offered in Build 318 (a page of an older version could save the data again): the dialog lists the scope, offers a backup and explains why; Delete stays disabled even after the typed confirmation; nothing is deleted; a single profile can still be deleted", async ({ browser, server }) => {
+  // MC-PRIVACY-01 final deletion safety: before, this test deleted everything through the page (Build 318 at 77072f8). That is no longer offered,
+  // because an open Build 317 page writes the deleted data back (TC-BRW-254, real files). The deletion itself stays covered: TC-BRW-252/253, TC-PRV-003..016.
   const a = await existing(browser, server, "simple"), { page } = a;
   await page.evaluate(() => { localStorage.setItem("unrelated-key", "keep"); localStorage.setItem("mc-planted-test-key", "x"); });
-  const other = await a.context.newPage(); await other.goto(server.url + "/app/"); await other.waitForTimeout(1500);   // a second MoneyCompass tab
   const card = await privacy(page); await card.locator('[data-pv="delete"]').click();
-  await page.locator(".pv-win").last().locator('[data-x="all"]').click();
-  const w = page.locator(".pv-win").last();
+  const pick = page.locator(".pv-win").last(); await expect(pick.locator('[data-x="profile"]')).toBeEnabled();
+  await pick.locator('[data-x="all"]').click();
+  const w = page.locator(".pv-win").last(); await expect(w.locator("[data-go]")).toBeAttached();
+  await expect(w.locator('[data-unsupported][data-why="older-versions"]')).toContainText("not available in this version: a page of an older MoneyCompass version that is still open in another tab or window could save its data again");
   await expect(w.locator("[data-scope]")).toContainText("profile(s)"); await expect(w.locator('[data-x="backup"]')).toBeVisible();
   const go = w.locator("[data-go]"); await expect(go).toBeDisabled();
-  await w.locator('input[name="sure"]').check(); await expect(go).toBeDisabled();
-  await w.locator('input[name="word"]').fill("delete"); await expect(go).toBeEnabled();
-  await go.click();
-  const box = page.locator(".popup-back.open .box").last(); await expect(box).toContainText("other tab"); await box.locator("button").first().click();
-  expect(await page.evaluate(async () => { const db = await import("/app/js/db.js"); return (await db.getEntries("profiles")).value.length; }), "nothing deleted while the other tab is open").toBeGreaterThan(0);
-  await other.close(); await page.waitForTimeout(300);
-  await expect(go).toBeEnabled();
-  await Promise.all([page.waitForEvent("load", { timeout: 15000 }), go.click()]);   // the page starts again, empty (the test's start script sets the terms and language again)
-  await page.waitForSelector("#page"); await page.waitForTimeout(800);
-  const left = await page.evaluate(async () => { const db = await import("/app/js/db.js"); const c = async s => (await db.getEntries(s)).value.length;
-    return { profiles: await c("profiles"), recovery: await c("recovery"), keys: Object.keys(localStorage), schema: !!(await db.getOne("meta", "schema")).value }; });
-  expect(left.recovery).toBe(0); expect(left.schema, "the migration mark stays").toBe(true);
-  expect(left.profiles, "at most the new empty start profile").toBeLessThanOrEqual(1);
-  expect(left.keys).not.toContain("mc-planted-test-key"); expect(left.keys).toContain("unrelated-key");   // every key is checked in TC-PRV-003; here the page wrote its start keys again
-  const text = await page.evaluate(async () => { const db = await import("/app/js/db.js"); return (await db.getEntries("profiles")).value.map(([, v]) => v.text).join(""); });
-  expect(text).not.toContain("SYNTH-PRIVACY");
+  await w.locator('input[name="sure"]').check(); await w.locator('input[name="word"]').fill("delete");
+  await expect(go, "not offered, also with the typed confirmation").toBeDisabled();
+  await go.click({ force: true }); await page.waitForTimeout(500);
+  const left = await page.evaluate(async () => { const db = await import("/app/js/db.js"); return { profiles: (await db.getEntries("profiles")).value.map(([, v]) => v.text).join(""), keys: Object.keys(localStorage) }; });
+  expect(left.profiles, "nothing deleted").toContain("SYNTH-PRIVACY");
+  expect(left.keys).toContain("mc-planted-test-key"); expect(left.keys).toContain("unrelated-key");
+  expect(await page.evaluate(() => document.querySelector("#toast")?.textContent || ""), "no success message").not.toContain("was deleted");
   expect(a.errors).toEqual([]); await a.context.close();
 });

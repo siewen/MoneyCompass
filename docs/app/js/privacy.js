@@ -2,7 +2,7 @@
 // It reuses the existing workflows (profile file, export window, Delete data, profile deletion, file password) and adds only what was missing:
 // a switch for the crypto prices, a machine-readable export of everything stored for a profile, and deleting all MoneyCompass data of this browser.
 // Free and Pro: every function here is available without a licence (essential data protection, MC-TECH-01 Rev2 R02).
-import { T, State, store, save, lang, license, profiles, deleteProfile, deleteRecoveryCopiesOf, recoveryCopiesLeft, recoveryCopies, eraseAllLocalData, canEraseAll, profileJSON, picture, currentName } from "./core.js";
+import { T, State, store, save, lang, license, profiles, deleteProfile, deleteRecoveryCopiesOf, recoveryCopiesLeft, recoveryCopies, eraseAllLocalData, eraseAllUnavailable, profileJSON, picture, currentName } from "./core.js";
 import { esc, popup, confirmBox, alertBox, toast, download, stamp } from "./ui.js";
 import { ico } from "./nw.js";
 import { fileProtected, forgetFileKeys } from "./crypt.js";
@@ -124,6 +124,12 @@ export function openPrivacyDelete() {
   p.el.querySelector('[data-x="profile"]').onclick = async () => { if (await deleteProfileFlow(State.id)) { p.close(); (await import("./app.js")).App.rebuild(); } };
   p.el.querySelector('[data-x="all"]').onclick = () => { p.close(); openEraseAll(); };
 }
+/** Why deleting everything at once is not available here (eraseAllUnavailable), for the user. */
+function unavailableText(why) {
+  if (why === "unsupported") return T("This browser cannot make sure that MoneyCompass is not open in another tab or window, so deleting everything is not available here. You can delete single profiles, or delete the data of this website in the browser settings.");
+  if (why === "coordination") return T("MoneyCompass could not coordinate with its other open pages in this browser, so deleting everything is not available on this page. Nothing was deleted. Reload the page to try again.");
+  return T("Deleting all MoneyCompass data at once is not available in this version: a page of an older MoneyCompass version that is still open in another tab or window could save its data again after the deletion, and this version cannot detect such a page reliably. You can delete single profiles together with their recovery copies, or delete the data of this website in the browser settings.");
+}
 /** PRIV-01: delete a profile and, if chosen, its recovery copies. Says exactly what happened, never more:
  *  { profile: "deleted" | "failed", copies: "kept" | "deleted" | "failed", left: copies of this profile still in this browser (null: unknown) }. */
 export async function removeProfile(id, { copies = false } = {}) {
@@ -187,8 +193,9 @@ export async function openEraseAll() {
     </div>
     <div class="nw-ft"><button class="btn second" data-close>${esc(T("Cancel"))}</button><button class="btn danger" data-go disabled>${esc(T("Delete everything"))}</button></div>`, { width: 640, cls: "nw-win sc-win pv-win" });
   const go = p.el.querySelector("[data-go]"), sure = p.el.querySelector('input[name="sure"]'), w = p.el.querySelector('input[name="word"]');
-  const supported = canEraseAll();   // PRIV-02: without a guarantee that no other MoneyCompass page is open, deleting everything is not offered
-  if (!supported) p.el.querySelector(".pv-body").insertAdjacentHTML("afterbegin", `<div class="alert bad" data-unsupported><p>${esc(T("This browser cannot make sure that MoneyCompass is not open in another tab or window, so deleting everything is not available here. You can delete single profiles, or delete the data of this website in the browser settings."))}</p></div>`);
+  // PRIV-02: without a guarantee that no other MoneyCompass page can save the data again, deleting everything is not offered; the reason is shown
+  const why = eraseAllUnavailable(), supported = !why;
+  if (why) p.el.querySelector(".pv-body").insertAdjacentHTML("afterbegin", `<div class="alert bad" data-unsupported data-why="${why}"><p>${esc(unavailableText(why))}</p></div>`);
   const upd = () => { go.disabled = !(supported && sure.checked && w.value.trim().toLocaleUpperCase() === word.toLocaleUpperCase()); };
   sure.onchange = upd; w.oninput = upd;
   p.el.querySelector('[data-x="backup"]').onclick = async () => (await import("./dialogs.js")).saveProfileFile();
@@ -198,7 +205,7 @@ export async function openEraseAll() {
     if (!r.ok) {
       upd();
       await alertBox(T("Nothing was deleted"), r.error === "other-pages" ? (r.count ? T("MoneyCompass is open in {0} other tab(s) or window(s). Close them first: they could otherwise save their data again.", r.count) : T("MoneyCompass was opened in another tab or window. Close it first: it could otherwise save its data again."))
-        : r.error === "unsupported" ? T("This browser cannot make sure that MoneyCompass is not open in another tab or window, so deleting everything is not available here. You can delete single profiles, or delete the data of this website in the browser settings.")
+        : r.error === "unsupported" ? unavailableText("unsupported")
         : r.error === "coordination" ? T("MoneyCompass could not check whether it is open in another tab or window. Nothing was deleted. Close the other MoneyCompass pages and try again.")
         : T("The browser did not allow the deletion. Nothing was deleted."));
       return;

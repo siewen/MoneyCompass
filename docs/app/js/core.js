@@ -445,7 +445,11 @@ export async function startStorage() {
   queue = Promise.resolve(true); dirty = false; saving = 0; saveFailed = false; rev = 0; baseText = null; clearTimeout(retryTimer);
   State.recovery = null; State.conflict = null; State.notices = []; State.list = []; State.id = ""; State.data = newData();
   State.storage = { state: "starting", reason: "" };
-  await holdAccess();                                                 // PRIV-02: waits while another page deletes everything
+  coordination = await holdAccess();                                  // PRIV-02: waits while another page deletes everything
+  // never silently without it: a page whose lock request FAILED (the browser offers Web Locks but refused them) would be invisible to "delete
+  // everything" in another page, so it does not open the storage at all. Without Web Locks ("unsupported") every page of this browser runs as
+  // before and deleting everything is not offered anywhere.
+  if (coordination === "failed") return failStorage("coordination");
   const o = await openDb();
   if (!o.ok) return failStorage(o.reason);
   const s = await getOne("meta", "schema");
@@ -770,23 +774,44 @@ export async function recoveryCopyData(key) {
 // any other MoneyCompass page is open, and a page opened during the deletion waits before it touches the storage until the deletion has finished
 // (it then starts empty, it cannot write the deleted records back). Without Web Locks nothing can guarantee this: deleting everything is then not
 // offered at all (canEraseAll), and an error of the lock manager refuses it. The revision check of every save stays in force as before.
+// Final deletion safety (MC-PRIVACY-01 Rev2): the result of taking the lock is never ignored. "held": as described; "unsupported" (no Web Locks):
+// the page works as before, deleting everything is not offered; "failed" (Web Locks present, the request refused or thrown, also after one retry):
+// the page does not open the storage (startStorage), and a page that does not hold the lock never deletes everything.
+// Older versions: a page of Build 317 or earlier knows nothing of this lock. Shown with the real files (tests/compat/cross-version-erase.mjs): when
+// such a page is still open (without a service worker, or after a hard reload of the other tab) it saves the deleted data again, as a recovery copy,
+// after the deletion. This version cannot detect such a page reliably, so deleting everything at once is NOT OFFERED (eraseAllUnavailable); the
+// operation itself stays as it is, unchanged and tested, until a later version can offer it safely.
+const OLDER_VERSIONS_SAFE = false;
 const ACCESS = "mc-access";
 let access = null;                                                       // { release, done } while this page holds the shared lock
+let coordination = "";                                                   // the result of this page's last attempt: "held" | "unsupported" | "failed"
 const lockManager = () => globalThis.navigator?.locks;
 /** True when this browser can guarantee exclusive access (Web Locks with query): only then is "delete everything" offered. */
 export const canEraseAll = () => typeof lockManager()?.request === "function" && typeof lockManager()?.query === "function";
-/** Take the shared lock of an open MoneyCompass page (waits while a deletion holds it exclusively). True when it is held. */
-function holdAccess() {
-  if (access) return Promise.resolve(true);
-  if (!canEraseAll()) return Promise.resolve(false);
+/** Take the shared lock of an open MoneyCompass page (waits while a deletion holds it exclusively): "held", "unsupported" (no Web Locks in this
+ *  browser) or "failed" (the browser refused the request, also when asked once more). */
+async function holdAccess() {
+  if (access) return "held";
+  if (!canEraseAll()) return "unsupported";
+  for (let attempt = 0; attempt < 2; attempt++) if (await requestShared()) return "held";
+  return "failed";
+}
+function requestShared() {
   return new Promise(resolve => {
     try {
-      let release; const held = new Promise(r => { release = r; });
-      const done = lockManager().request(ACCESS, { mode: "shared" }, () => { access = { release, done }; resolve(true); return held; });
-      done.catch(() => { access = null; resolve(false); });
+      const me = { release: null, done: null }, held = new Promise(r => { me.release = r; });
+      // (the callback may run before request() returns: it must not use the promise request() returns)
+      me.done = lockManager().request(ACCESS, { mode: "shared" }, () => { access = me; resolve(true); return held; });
+      me.done.then(() => resolve(false), () => {
+        resolve(false);
+        if (access === me) { access = null; coordination = "failed"; if (storageReady()) failStorage("coordination"); }   // the browser took the lock away: never go on without it
+      });
     } catch { resolve(false); }
   });
 }
+/** Why deleting everything at once is not offered on this page: "unsupported" (no Web Locks), "coordination" (this page could not take part in
+ *  the coordination), "older-versions" (pages of older versions cannot be detected, see above); "" when it is offered. */
+export function eraseAllUnavailable() { return !canEraseAll() ? "unsupported" : !access ? "coordination" : OLDER_VERSIONS_SAFE ? "" : "older-versions"; }
 async function dropAccess() { const a = access; if (!a) return; access = null; a.release(); try { await a.done; } catch { /* released anyway */ } }
 /** The number of OTHER MoneyCompass pages open in this browser (holders of the shared lock); null when the browser cannot tell. */
 export async function otherPages() {
@@ -820,10 +845,15 @@ export async function removeAppFiles(base = globalThis.location?.href) {
  */
 export async function eraseAllLocalData({ appFiles = false, onLocked = null } = {}) {
   if (!canEraseAll()) return { ok: false, error: "unsupported" };
+  if (!access) return { ok: false, error: "coordination" };             // this page does not hold its shared lock: it cannot take part safely
   const was = State.storage;
   State.storage = { state: "erasing", reason: "" };                      // no new save starts (writable() is false from here)
   clearTimeout(retryTimer); try { await queue; } catch { /* a failed save stays failed */ }
-  const undo = async r => { State.storage = was; await holdAccess(); if (dirty && writable()) persist(false); return r; };   // nothing deleted: this page goes on as before
+  const undo = async r => {                                               // nothing deleted: this page goes on as before, once it holds its lock again
+    State.storage = was;
+    if ((coordination = await holdAccess()) !== "held") { failStorage("coordination"); return r; }   // never without it (the page asks to be reloaded)
+    if (dirty && writable()) persist(false); return r;
+  };
   const others = await otherPages();
   if (others === null) return undo({ ok: false, error: "coordination" });
   if (others > 0) return undo({ ok: false, error: "other-pages", count: others });

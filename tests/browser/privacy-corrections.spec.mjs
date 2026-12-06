@@ -139,3 +139,41 @@ test("TC-BRW-253 PRIV-03 deleting everything with the offline copy removes Money
   await server.reset();
   expect(a.errors).toEqual([]); await a.context.close();
 });
+
+// ---------------------------------------------------------------- final deletion safety (Rev2)
+test("TC-BRW-254 Build 317 against Build 318 with the REAL files of both builds: on the normal update path 318 does not start next to an open 317 tab; where it does (no service worker, hard reload), deleting everything is not offered, nothing is deleted, no success is shown, the old tab with a pending change keeps working and unrelated data stays", async () => {
+  test.setTimeout(180000);   // a new test: two builds are extracted and three disposable browser contexts run in a separate process
+  const { execFileSync } = await import("node:child_process"), { readFileSync: read } = await import("node:fs");
+  const out = "tests/.artifacts/cross-version-erase.json";
+  let code = 0; try { execFileSync(process.execPath, ["tests/compat/cross-version-erase.mjs", "--out", out], { stdio: "pipe", timeout: 170000 }); } catch (e) { code = e.status ?? 1; }
+  const r = JSON.parse(read(out, "utf8"));
+  expect(r.old.rev).toBe("2c8a5a1");
+  for (const [name, s] of Object.entries(r.scenarios)) expect(s.verdict, name).toMatch(/^PASS/);
+  const S1 = r.scenarios.S1_noServiceWorker_pendingChange, S2 = r.scenarios.S2_hardReloadBypass_newChangeAfterErase;
+  for (const s of [S1, S2]) {
+    expect([s.oldTabBuild, s.newTabBuild]).toEqual([317, 318]);
+    expect(s.erase.dialogAlert).toContain("not available in this version"); expect(s.erase.goEnabled).toBe(false);
+    expect(s.findings).toMatchObject({ deletionPerformed: false, successMessageShown: false, deletedRecordsRecreated: false, unrelatedDataKept: true, dataUnchangedWhenNotDeleted: true });
+    expect(s.log.errors).toEqual([]);
+  }
+  expect(S1.afterOldSave.profiles.filter(p => p.synthetic).length, "the old tab's data is still there").toBe(2);
+  expect(code).toBe(0);
+});
+
+test("TC-BRW-255 a page whose lock request fails does not open the data (it says why and offers a reload) while a normal page of the same browser works; nothing is written by the failed page", async ({ browser, server }) => {
+  const a = await openApp(browser, server, { seed: { "mc-terms": "2026-11-01", "mc-ui-mode": "classic" } });
+  await ready(a.page); await clearDialogs(a.page); await SEED(a.page);
+  const id = await a.page.evaluate(async () => (await import("/app/js/core.js")).State.id);
+  const bad = await a.context.newPage(); const errors = []; bad.on("pageerror", e => errors.push(e.message));
+  await bad.addInitScript(() => { const real = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = (name, ...rest) => name === "mc-access" ? Promise.reject(new DOMException("SYNTH refused", "AbortError")) : real(name, ...rest); });
+  await bad.goto(server.url + "/app/");
+  await expect(bad.locator("body")).toContainText("could not coordinate with its other open pages");
+  await expect(bad.locator('[data-bv="reload"]')).toBeVisible();
+  expect(await bad.evaluate(async () => { const c = await import("/app/js/core.js"); return [c.State.storage.state, c.State.storage.reason, c.State.id, c.eraseAllUnavailable()]; })).toEqual(["failed", "coordination", "", "coordination"]);
+  const text = await a.page.evaluate(async id => { const db = await import("/app/js/db.js"); return (await db.getOne("profiles", id)).value.text; }, id);
+  expect(text).toContain("SYNTH-PRIVACY groceries");
+  await a.page.evaluate(async () => { const c = await import("/app/js/core.js"); c.State.data.Expenses.push({ Id: "pv2", Date: "2026-11-04T00:00:00", Amount: 1, Category: "Food & groceries", Description: "SYNTH-PRIVACY still works", Essential: true }); if (!(await c.save())) throw new Error("save"); });
+  expect(await a.page.evaluate(async () => (await import("/app/js/core.js")).State.storage.state)).toBe("ready");
+  expect(errors).toEqual([]); expect(a.errors).toEqual([]); await a.context.close();
+});
