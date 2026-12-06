@@ -9,12 +9,12 @@ export const NEWS = [
   { build: 318, date: "2026-12-05", items: {
     en: [
       "🛡️ New in Settings: Privacy & Data. See where your data is kept, what the app downloads from the internet and what it sends, export all your data (also as machine-readable JSON) and delete one profile or all MoneyCompass data in this browser.",
-      "🛡️ Crypto prices from CoinGecko can now be switched off, like the rates and bank offers. When a download is off, the last known values are used and marked as possibly out of date.",
+      "🛡️ Crypto prices from CoinGecko are now off unless you switch them on in Privacy & Data; the rates and bank offers can be switched off there too. Without current prices, the values you entered or the last known prices are used and marked as possibly out of date.",
       "🛡️ The privacy policy was rewritten: storage, backups, connections, your rights and how to delete your data."
     ],
     pl: [
       "🛡️ Nowość w Ustawieniach: Prywatność i dane. Zobacz, gdzie są przechowywane Twoje dane, co aplikacja pobiera z internetu i co wysyła, wyeksportuj wszystkie dane (także w formacie JSON) i usuń jeden profil lub wszystkie dane MoneyCompass w tej przeglądarce.",
-      "🛡️ Ceny kryptoaktywów z CoinGecko można teraz wyłączyć, tak jak kursy i oferty banków. Gdy pobieranie jest wyłączone, używane są ostatnie znane wartości, oznaczone jako mogące być nieaktualne.",
+      "🛡️ Ceny kryptoaktywów z CoinGecko są teraz wyłączone, dopóki ich nie włączysz w sekcji Prywatność i dane; tam można też wyłączyć kursy i oferty banków. Bez aktualnych cen używane są wpisane przez Ciebie wartości lub ostatnie znane ceny, oznaczone jako mogące być nieaktualne.",
       "🛡️ Polityka prywatności została napisana na nowo: przechowywanie, kopie zapasowe, połączenia, Twoje prawa i usuwanie danych."
     ],
   } },

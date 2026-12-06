@@ -424,7 +424,7 @@ export function openOptions(cat) {
       <div class="nw-card st-c">${hd("trend", T("Financial Data Sources"))}
         ${rowI("trend", T("Current rates"), s.OnlineRates ? T("On") : T("Off: switched off in Privacy & Data"), s.OnlineRates)}
         ${[T("Exchange rates (NBP)"), T("NBP reference rate"), T("Treasury bond rates"), T("Market reference data")].map(x => `<div class="st-src">${ok}<span>${esc(x)}</span></div>`).join("")}
-        <p class="hint">${esc(T("Public numbers are downloaded; your entries are not sent. Switch the downloads on or off in Privacy & Data."))}</p></div>
+        <p class="hint">${esc(T("Public numbers are downloaded. The requests contain none of your entries, but, like any web request, your IP address. Switch the downloads on or off in Privacy & Data."))}</p></div>
       <div class="nw-card st-c st-sys ${secOk && bkOn && fileProtected() ? "" : "warn"}">${hd("check", T("System Status"))}
         <p>${esc(secOk && bkOn && fileProtected() ? T("Screen lock, automatic backup and the file password are on.") : T("Not everything is on: {0}.", [secOk ? "" : T("no PIN (screen lock)"), bkOn ? "" : T("automatic backup: {0}", bkW), fileProtected() ? "" : T("no file password")].filter(Boolean).join(", ")))}</p>
         <div class="st-sl">${[[T("Language"), (LANGS.find(x => x[0] === lang()) || [0, lang()])[1]], [T("Currency"), s.Currency || "PLN"], [T("Security"), pinOn ? T("Screen lock on") : T("No PIN")], [T("Automatic Backup"), bkW], [T("Modules"), modsOn === MODULES.length ? T("All Active") : modsOn + "/" + MODULES.length]].map((x, i) => `<div>${[true, true, secOk, bkOn, true][i] ? ok : warnI}<span>${esc(x[0])}: ${esc(x[1])}</span></div>`).join("")}</div>

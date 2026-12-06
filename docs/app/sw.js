@@ -10,8 +10,8 @@
 //    app page in its place (SW-001). A server error, a missing answer or an answer of the wrong type never replaces a cached copy (SW-008).
 //  * Only the files listed below and rates.json are ever stored. rates.json is fetched from the network first and cached under ONE key; an answer
 //    from the cache carries X-MC-Offline, so the app never presents it as new (SW-004, SW-010).
-const CACHE = "moneycompass-v425";
-const BUILD = "sha256:537f95ff904593b09ddf23373b7ea15e7a6f443e53ebf046162d33168a643a6e";
+const CACHE = "moneycompass-v427";
+const BUILD = "sha256:9907416807c8da35fc75f7a4ca26eaf5452759225b490a0955172d2edc14d50a";
 const FILES = ["./", "index.html", "app.css", "hell.css", "manifest.webmanifest", "js/main.js", "js/tax-rates.js", "js/score-info.js", "js/glossary.js", "js/lang-new.js", "js/card-links.js", "js/page-hints.js", "js/tour.js", "js/lang-advisors.js", "js/version.js", "js/privacy.js", "js/core.js", "js/db.js", "js/app.js", "js/ui.js", "js/charts.js",
   "js/csv.js", "js/rates.js", "js/offers.js", "js/pages-main.js", "js/pages-pro.js", "js/dialogs.js", "js/guide.js", "js/news.js", "js/calendar.js", "js/search.js", "js/office.js", "js/ics.js", "js/calendar-export.js", "js/lang-table.js", "js/lang-extra.js",
   "js/advice.js", "js/assessment.js", "js/engine/index.js", "js/engine/state.js", "js/engine/snapshot.js", "js/engine/registry.js", "js/engine/advisors.js", "js/engine/tax-advisor.js", "js/engine/collect.js", "js/engine/wealth-math.js", "js/engine/wealth-advisor.js", "js/engine/invest-advisor.js", "js/engine/goal-advisor.js", "js/networth.js", "js/demo.js", "js/optcenter.js", "js/debts.js", "js/lock.js", "js/crypt.js", "js/savings-check.js", "js/backup.js", "js/import.js", "js/reports.js", "js/investments.js", "js/invest-import.js",
@@ -56,8 +56,8 @@ self.addEventListener("install", e => e.waitUntil((async () => {
 })()));
 
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  // only older MoneyCompass caches are removed (another app's caches on the same site are never touched)
-  for (const k of await caches.keys()) if (k.startsWith("moneycompass-") && k !== CACHE) await caches.delete(k);
+  // only older MoneyCompass caches (moneycompass-v<N>) are removed: another app's caches on the same site, even one whose name starts the same, are never touched (MC-PRIVACY-01 PRIV-03)
+  for (const k of await caches.keys()) if (/^moneycompass-v\d+$/.test(k) && k !== CACHE) await caches.delete(k);
   await self.clients.claim();
   await tell({ type: "mc-sw-activated", cache: CACHE });
 })()));

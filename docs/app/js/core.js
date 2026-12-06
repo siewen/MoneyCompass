@@ -63,7 +63,7 @@ export function newSettings() {
   return {
     MonthlyEssentials: 0, YearlyCosts: 0, EmergencyMonths: 3, BufferPercent: 10, UsdToPln: 0, EurToPln: 0, Currency: "PLN",
     HelpButtonX: 0, HelpButtonY: 0, Language: "", AutoSaveProfile: true, CloseChoice: "", AskOnStart: true,
-    MenuPosition: "top", ExportCharts: true, Design: "light", OnlineRates: true, OnlinePrices: true,
+    MenuPosition: "top", ExportCharts: true, Design: "light", OnlineRates: true, OnlinePrices: false,
     LastUpdateCheck: null, AutoExchangeRates: true, LicenseKey: "", Modules: [], CardOrder: {},
     LayoutIncluded: true, FreeExportsUsed: 0, LastProfileSaved: null, ProfileName: "", ProfilePicture: "", GuideHidden: false, NewsHidden: false, HintsOff: false, HintsHidden: [],
   };
@@ -445,6 +445,7 @@ export async function startStorage() {
   queue = Promise.resolve(true); dirty = false; saving = 0; saveFailed = false; rev = 0; baseText = null; clearTimeout(retryTimer);
   State.recovery = null; State.conflict = null; State.notices = []; State.list = []; State.id = ""; State.data = newData();
   State.storage = { state: "starting", reason: "" };
+  await holdAccess();                                                 // PRIV-02: waits while another page deletes everything
   const o = await openDb();
   if (!o.ok) return failStorage(o.reason);
   const s = await getOne("meta", "schema");
@@ -472,7 +473,7 @@ export async function startStorage() {
     id = c.value; await refreshList();
   }
   State.storage = { state: "ready", reason: "" };
-  listen(); holdPageLock();
+  listen();
   await openProfile(id);
   say("mc-storage", State.storage);
 }
@@ -529,8 +530,6 @@ function listen() {
 const broadcast = m => { try { channel?.postMessage({ ...m, tab: TAB }); } catch { /* closed */ } };
 async function onRemote(m) {
   if (!m || m.tab === TAB) return;
-  if (m.type === "ping") { broadcast({ type: "pong", to: m.tab }); return; }                  // MC-PRIVACY-01: "is another MoneyCompass page open?"
-  if (m.type === "pong") { if (m.to === TAB) pongs.add(m.tab); return; }
   if (m.type === "erased") { State.storage = { state: "erased", reason: "" }; dirty = false; clearTimeout(retryTimer); say("mc-erased"); return; }   // never saved again
   if (!storageReady()) return;
   if (m.type === "profiles") { await refreshList(); say("mc-profiles-changed"); return; }
@@ -765,55 +764,97 @@ export async function recoveryCopyData(key) {
   const raw = await readRecoveryCopy(key); if (raw === null) return null;
   try { const d = JSON.parse(raw); return profileProblem(d) === "" ? d : null; } catch { return null; }
 }
-// ---------- MC-PRIVACY-01: other open pages, and deleting all MoneyCompass data in this browser ----------
-// Every MoneyCompass page holds the Web Lock "mc-page:<tab>" while it is open, so a page can tell whether other pages are open: such a page could
-// otherwise save its data again after everything was deleted. Without Web Locks the pages answer a question on the BroadcastChannel.
-let pageLock = false; const pongs = new Set();
-function holdPageLock() {
-  if (pageLock) return; pageLock = true;
-  try { globalThis.navigator?.locks?.request?.("mc-page:" + TAB, () => new Promise(() => {})).catch(() => {}); } catch { /* no Web Locks */ }
+// ---------- MC-PRIVACY-01: exclusive access, and deleting all MoneyCompass data in this browser ----------
+// PRIV-02 (fail safe). Every MoneyCompass page holds the Web Lock "mc-access" in SHARED mode, taken BEFORE it opens the storage and kept until the
+// page is closed. Deleting everything needs the same lock in EXCLUSIVE mode, and only if it is free at that moment: so the deletion is refused while
+// any other MoneyCompass page is open, and a page opened during the deletion waits before it touches the storage until the deletion has finished
+// (it then starts empty, it cannot write the deleted records back). Without Web Locks nothing can guarantee this: deleting everything is then not
+// offered at all (canEraseAll), and an error of the lock manager refuses it. The revision check of every save stays in force as before.
+const ACCESS = "mc-access";
+let access = null;                                                       // { release, done } while this page holds the shared lock
+const lockManager = () => globalThis.navigator?.locks;
+/** True when this browser can guarantee exclusive access (Web Locks with query): only then is "delete everything" offered. */
+export const canEraseAll = () => typeof lockManager()?.request === "function" && typeof lockManager()?.query === "function";
+/** Take the shared lock of an open MoneyCompass page (waits while a deletion holds it exclusively). True when it is held. */
+function holdAccess() {
+  if (access) return Promise.resolve(true);
+  if (!canEraseAll()) return Promise.resolve(false);
+  return new Promise(resolve => {
+    try {
+      let release; const held = new Promise(r => { release = r; });
+      const done = lockManager().request(ACCESS, { mode: "shared" }, () => { access = { release, done }; resolve(true); return held; });
+      done.catch(() => { access = null; resolve(false); });
+    } catch { resolve(false); }
+  });
 }
-/** The number of OTHER MoneyCompass pages open in this browser; null when the browser cannot tell. */
+async function dropAccess() { const a = access; if (!a) return; access = null; a.release(); try { await a.done; } catch { /* released anyway */ } }
+/** The number of OTHER MoneyCompass pages open in this browser (holders of the shared lock); null when the browser cannot tell. */
 export async function otherPages() {
+  if (!canEraseAll()) return null;
+  try { const q = await lockManager().query(); return Math.max(0, (q.held || []).filter(l => l.name === ACCESS).length - (access ? 1 : 0)); }
+  catch { return null; }
+}
+/** MoneyCompass's own caches: exactly the names its service worker gives them ("moneycompass-v<number>"); never another cache of the website. */
+export const APP_CACHE = /^moneycompass-v\d+$/;
+/** PRIV-03: remove the offline copy of MoneyCompass only: its version caches, and only the service worker registered for the app's own folder with
+ *  the app's own script (other applications of the same website keep theirs). Returns what was removed. */
+export async function removeAppFiles(base = globalThis.location?.href) {
+  const out = { caches: [], registrations: [] };
+  try { for (const k of await caches.keys()) if (APP_CACHE.test(k) && (await caches.delete(k))) out.caches.push(k); } catch { /* no Cache Storage */ }
   try {
-    if (globalThis.navigator?.locks?.query) {
-      const q = await navigator.locks.query();
-      return new Set((q.held || []).map(l => l.name).filter(n => typeof n === "string" && n.startsWith("mc-page:") && n !== "mc-page:" + TAB)).size;
+    const scope = new URL("./", base).href, script = new URL("sw.js", base).href;
+    for (const reg of await navigator.serviceWorker.getRegistrations()) {
+      const url = (reg.active || reg.waiting || reg.installing)?.scriptURL;
+      if (reg.scope === scope && url === script && (await reg.unregister())) out.registrations.push(reg.scope);
     }
-  } catch { /* fall back to the channel */ }
-  if (!channel) return null;
-  pongs.clear(); broadcast({ type: "ping" }); await new Promise(r => setTimeout(r, 600)); return pongs.size;
+  } catch { /* no service worker */ }
+  return out;
 }
 /**
  * Delete ALL MoneyCompass data of this website in this browser: every profile, every recovery copy, the links to backup files, and every
  * MoneyCompass setting in the local storage (preferences, licence key, profile pictures, downloaded rates and prices, older copies of the data).
- * With appFiles, also the offline copy of the program (Cache Storage) and the service worker. Files outside the browser (backups, exports) are
- * NOT touched. Refused while another MoneyCompass page is open. After it, this page saves nothing any more; the caller reloads it.
- * Result: { ok: true, keys } or { ok: false, error: "other-pages" (count) | "storage" }.
+ * With appFiles, also the offline copy of the program (removeAppFiles). Files outside the browser (backups, exports) are NOT touched.
+ * Only with exclusive access (see above); refused otherwise. After it, this page saves nothing any more; the caller reloads it.
+ * onLocked: called once exclusive access is held, before anything is deleted (tests use it to open another page at that moment).
+ * Result: { ok: true, keys, appFiles } or { ok: false, error: "unsupported" | "coordination" | "other-pages" (count, or null) | "storage" }.
  */
-export async function eraseAllLocalData({ appFiles = false } = {}) {
+export async function eraseAllLocalData({ appFiles = false, onLocked = null } = {}) {
+  if (!canEraseAll()) return { ok: false, error: "unsupported" };
+  const was = State.storage;
+  State.storage = { state: "erasing", reason: "" };                      // no new save starts (writable() is false from here)
+  clearTimeout(retryTimer); try { await queue; } catch { /* a failed save stays failed */ }
+  const undo = async r => { State.storage = was; await holdAccess(); if (dirty && writable()) persist(false); return r; };   // nothing deleted: this page goes on as before
   const others = await otherPages();
-  if (others) return { ok: false, error: "other-pages", count: others };
-  const was = State.storage; State.storage = { state: "erasing", reason: "" };   // no new save starts (writable() is false from here)
-  clearTimeout(retryTimer); await queue.catch?.(() => {}); dirty = false;
-  const r = await run(["profiles", "recovery", "handles", "meta"], "readwrite", t => {
-    const M = t.objectStore("meta"), g = M.get("schema");
-    g.onsuccess = () => { const schema = g.result; for (const n of ["profiles", "recovery", "handles", "meta"]) t.objectStore(n).clear(); if (schema) M.put(schema, "schema"); };
-  });
-  if (!r.ok) { State.storage = was; return { ok: false, error: "storage" }; }      // the transaction failed as a whole: nothing was deleted
-  State.storage = { state: "erased", reason: "" };
-  const keys = (store.keys() || []).filter(k => k.startsWith("mc-")); keys.forEach(k => store.remove(k));   // the migration-complete mark stays in the database: old copies are never imported again
-  broadcast({ type: "erased" });
-  if (appFiles) {
-    try { for (const k of await caches.keys()) if (k.startsWith("moneycompass-")) await caches.delete(k); } catch { /* no Cache Storage */ }
-    try { for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister(); } catch { /* no service worker */ }
-  }
-  return { ok: true, keys: keys.length };
+  if (others === null) return undo({ ok: false, error: "coordination" });
+  if (others > 0) return undo({ ok: false, error: "other-pages", count: others });
+  await dropAccess();
+  let result;
+  try {
+    result = await lockManager().request(ACCESS, { mode: "exclusive", ifAvailable: true }, async lock => {
+      if (!lock) return { ok: false, error: "other-pages", count: null };   // another page took the lock in the meantime
+      if (onLocked) await onLocked();
+      const r = await run(["profiles", "recovery", "handles", "meta"], "readwrite", t => {
+        const M = t.objectStore("meta"), g = M.get("schema");
+        g.onsuccess = () => { const schema = g.result; for (const n of ["profiles", "recovery", "handles", "meta"]) t.objectStore(n).clear(); if (schema) M.put(schema, "schema"); };
+      });
+      if (!r.ok) return { ok: false, error: "storage" };                    // the transaction failed as a whole: nothing was deleted
+      State.storage = { state: "erased", reason: "" }; dirty = false;
+      const keys = (store.keys() || []).filter(k => k.startsWith("mc-")); keys.forEach(k => store.remove(k));   // the migration-complete mark stays in the database: old copies are never imported again
+      broadcast({ type: "erased" });
+      return { ok: true, keys: keys.length, appFiles: appFiles ? await removeAppFiles() : null };
+    });
+  } catch { result = { ok: false, error: "coordination" }; }
+  return result?.ok ? result : undo(result || { ok: false, error: "coordination" });
 }
-/** Delete all recovery copies of one profile (the user's explicit choice, e.g. after deleting the profile). */
+/** How many recovery copies of a profile are kept in this browser; null when they cannot be read. */
+export async function recoveryCopiesLeft(id) { const r = await getEntries("recovery"); return r.ok ? r.value.filter(([, c]) => c?.profileId === id).length : null; }
+/** PRIV-01: delete all recovery copies of one profile (the user's explicit choice). { ok: true } only when the transaction completed AND none of
+ *  that profile's copies is left; left = how many are still there (null: could not be checked). Copies of other profiles are never touched. */
 export async function deleteRecoveryCopiesOf(id) {
-  const r = await run(["recovery"], "readwrite", t => { const R = t.objectStore("recovery"), all = R.getAll(); all.onsuccess = () => all.result.filter(c => c.profileId === id).forEach(c => R.delete(c.rid)); });
-  await refreshList(); return r.ok;
+  const r = await run(["recovery"], "readwrite", t => { const R = t.objectStore("recovery"), all = R.getAll(); all.onsuccess = () => all.result.filter(c => c?.profileId === id).forEach(c => R.delete(c.rid)); });
+  await refreshList();
+  const left = await recoveryCopiesLeft(id);
+  return { ok: !!r.ok && left === 0, left };
 }
 /** Remove one recovery copy (the user's explicit choice). */
 export async function deleteRecoveryCopy(key) { const r = await run(["recovery"], "readwrite", t => { t.objectStore("recovery").delete(key); }); await refreshList(); return r.ok; }

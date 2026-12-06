@@ -34,7 +34,7 @@ test("TC-BRW-245 Privacy & Data is in Settings in all four interfaces, in Englis
     await expect(card.locator("h3")).toHaveText(lang === "pl" ? "Prywatność i dane" : "Privacy & Data");
     await expect(card).toContainText(lang === "pl" ? "Brak (pamięć przeglądarki)" : "None (browser storage)");   // the browser storage is never called encrypted
     await expect(card.locator('[data-persist]')).not.toHaveText(/Checking|Sprawdzanie/);
-    await expect(card.locator('input[name="online"]')).toBeChecked(); await expect(card.locator('input[name="online-prices"]')).toBeChecked();
+    await expect(card.locator('input[name="online"]')).toBeChecked(); await expect(card.locator('input[name="online-prices"]'), "crypto prices are off without a recorded choice (PRIV-05)").not.toBeChecked();
     await card.locator(".pv-conn summary").click();
     await expect(card.locator("[data-conn]")).toHaveCount(5);
     for (const h of ["api.nbp.pl", "api.coingecko.com", "calendar.google.com", "siewen.github.io"]) await expect(card.locator(".pv-list")).toContainText(h);
@@ -47,7 +47,8 @@ test("TC-BRW-245 Privacy & Data is in Settings in all four interfaces, in Englis
 
 test("TC-BRW-246 switched-off connections stay off after a reload and nothing is requested from NBP, CoinGecko or the rates file; the crypto value is marked as not updated", async ({ browser, server }) => {
   const a = await existing(browser, server, "classic"), { page } = a;
-  // control: while switched on, both connections are really made (so their absence below means something)
+  // control: while switched on, both connections are really made (so their absence below means something); crypto prices are off until switched on (PRIV-05)
+  const on = await privacy(page); await on.locator('input[name="online-prices"]').check(); await expect.poll(() => settingsOf(page)).toEqual({ rates: true, prices: true }); await page.keyboard.press("Escape");
   await drawInvestments(page); await expect.poll(() => [...a.external].filter(h => /nbp|coingecko/.test(h)).sort()).toEqual(["api.coingecko.com", "api.nbp.pl"]);
   const card = await privacy(page);
   await card.locator('input[name="online"]').uncheck(); await card.locator('input[name="online-prices"]').uncheck();

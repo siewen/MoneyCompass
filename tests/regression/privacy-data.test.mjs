@@ -10,6 +10,8 @@ import * as core from "../../docs/app/js/core.js";
 import { closeDb } from "../../docs/app/js/db.js";
 import { myData, CONNECTIONS } from "../../docs/app/js/privacy.js";
 import { loadPrices } from "../../docs/app/js/investments.js";
+import { installLocks } from "../helpers/fake-locks.mjs";
+const locks = installLocks();   // MC-PRIVACY-01 PRIV-02: deleting everything needs Web Locks (the browser tests use the real ones)
 
 const { State, save, createProfile, deleteProfile, deleteRecoveryCopiesOf, eraseAllLocalData, store } = core;
 const exp = (id, amount = 12.5) => ({ Id: id, Date: "2026-11-03T00:00:00", Amount: amount, Category: "Food & groceries", Description: "SYNTH " + id, Essential: true });
@@ -42,7 +44,7 @@ test("TC-PRV-002 deleting a profile keeps a recovery copy unless the user also d
   assert.equal(await createProfile("SYNTH B"), true); const b = State.id; State.data.Expenses.push(exp("b1")); await save();
   assert.equal(await deleteProfile(b), true);
   assert.ok(recoveryRecords().some(r => r.profileId === b && r.reason === "deleted"), "the deletion keeps a copy (MC-DATA-01)");
-  assert.equal(await deleteRecoveryCopiesOf(b), true);
+  assert.deepEqual(await deleteRecoveryCopiesOf(b), { ok: true, left: 0 });
   assert.equal(recoveryRecords().filter(r => r.profileId === b).length, 0, "the user's choice: the copies of B are gone");
   assert.deepEqual(storedIds(), [a]); assert.ok(stored(a).includes("SYNTH a1"), "profile A is untouched");
 });
@@ -74,14 +76,16 @@ test("TC-PRV-004 deleting all data is all or nothing: when the browser refuses t
   assert.notEqual(State.storage.state, "erased"); State.data.Expenses.push(exp("a2")); assert.equal(await save(), true);
 });
 
-test("TC-PRV-005 deleting all data is refused while another MoneyCompass page is open (it could write its data back)", async () => {
+test("TC-PRV-005 deleting all data is refused while another MoneyCompass page is open (it could write its data back); that page keeps its data and keeps working", async () => {
   State.data.Expenses.push(exp("a1")); await save();
-  const locks = globalThis.navigator?.locks; const nav = globalThis.navigator;
-  Object.defineProperty(globalThis, "navigator", { value: { ...(nav || {}), locks: { request: () => new Promise(() => {}), query: async () => ({ held: [{ name: "mc-page:other-tab" }, { name: "mc-page:third-tab" }] }) } }, configurable: true });
+  const B = await import("../../docs/app/js/core.js?window=B"); await B.startStorage();
   try {
-    assert.deepEqual(await eraseAllLocalData(), { ok: false, error: "other-pages", count: 2 });
+    assert.deepEqual(await eraseAllLocalData(), { ok: false, error: "other-pages", count: 1 });
     assert.ok(stored(State.id).includes("SYNTH a1"), "nothing deleted");
-  } finally { Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true }); void locks; }
+    assert.equal(State.storage.state, "ready", "this page goes on as before");
+    State.data.Expenses.push(exp("a2")); assert.equal(await save(), true);
+    assert.equal(locks.held().filter(l => l.name === "mc-access" && l.mode === "shared").length, 2, "both pages hold their shared lock again; no exclusive lock is left");
+  } finally { B.State.storage = { state: "closed", reason: "" }; }
 });
 
 test("TC-PRV-006 with crypto prices switched off no request goes to CoinGecko, and the prices are not replaced", async () => {
@@ -93,10 +97,12 @@ test("TC-PRV-006 with crypto prices switched off no request goes to CoinGecko, a
   assert.equal(fetched.length, 1); assert.match(fetched[0], /^https:\/\/api\.coingecko\.com\/api\/v3\/simple\/price\?ids=bitcoin&vs_currencies=pln$/, "only coin ids and the currency are sent");
 });
 
-test("TC-PRV-007 the new switches default to on for existing profiles (no silent change of behaviour) and every connection the app makes is listed", async () => {
+test("TC-PRV-007 a stored rates choice is kept, crypto prices are off without a recorded choice (PRIV-05), and every connection the app makes is listed", async () => {
   const d = core.normalise({ Incomes: [], Expenses: [], Settings: { ProfileName: "SYNTH old", OnlineRates: false } });
   assert.equal(d.Settings.OnlineRates, false, "a stored choice is kept");
-  assert.notEqual(d.Settings.OnlinePrices, false, "absent means on, as before Build 318");
+  assert.equal(d.Settings.OnlinePrices, false, "PRIV-05: no stored choice means off (not consent)");
+  const on = core.normalise({ Incomes: [], Expenses: [], Settings: { ProfileName: "SYNTH on", OnlinePrices: true } });
+  assert.equal(on.Settings.OnlinePrices, true, "a recorded choice to switch it on is kept");
   assert.deepEqual(CONNECTIONS.map(c => c.id), ["site", "nbp", "coingecko", "google", "links"]);
   for (const c of CONNECTIONS) for (const k of ["host", "what", "when", "sends", "control"]) assert.ok(c[k], c.id + "." + k);
 });

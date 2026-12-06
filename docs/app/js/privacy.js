@@ -2,7 +2,7 @@
 // It reuses the existing workflows (profile file, export window, Delete data, profile deletion, file password) and adds only what was missing:
 // a switch for the crypto prices, a machine-readable export of everything stored for a profile, and deleting all MoneyCompass data of this browser.
 // Free and Pro: every function here is available without a licence (essential data protection, MC-TECH-01 Rev2 R02).
-import { T, State, store, save, lang, license, profiles, deleteProfile, deleteRecoveryCopiesOf, recoveryCopies, eraseAllLocalData, profileJSON, picture, currentName } from "./core.js";
+import { T, State, store, save, lang, license, profiles, deleteProfile, deleteRecoveryCopiesOf, recoveryCopiesLeft, recoveryCopies, eraseAllLocalData, canEraseAll, profileJSON, picture, currentName } from "./core.js";
 import { esc, popup, confirmBox, alertBox, toast, download, stamp } from "./ui.js";
 import { ico } from "./nw.js";
 import { fileProtected, forgetFileKeys } from "./crypt.js";
@@ -20,8 +20,8 @@ export const CONNECTIONS = [
     when: "While current rates are on: when the app is opened (at most once an hour) and when a Nexo file is imported without known rates.",
     sends: "Your IP address and browser details. None of your entries.", control: "Switch: Rates and bank offers.", setting: "OnlineRates" },
   { id: "coingecko", host: "api.coingecko.com (CoinGecko)", what: "Prices of crypto assets you entered.",
-    when: "Only if you entered crypto assets: on the Investments page (at most every 10 minutes), when you save such an entry or import a Nexo file.",
-    sends: "The names of your coins (for example bitcoin) and the currency PLN, with your IP address and browser details. No amounts, no names.", control: "Switch: Crypto prices.", setting: "OnlinePrices" },
+    when: "Only after you switch crypto prices on, and only if you entered crypto assets: on the Investments page (at most every 10 minutes), when you save such an entry or import a Nexo file.",
+    sends: "The names of your coins (for example bitcoin) and the currency PLN, with your IP address and browser details. No amounts, no names.", control: "Switch: Crypto prices (off unless you switch it on).", setting: "OnlinePrices" },
   { id: "google", host: "calendar.google.com (Google)", what: "Opens the event form of Google Calendar.",
     when: "Only when you press \"Open Google Calendar\" in the calendar export.",
     sends: "Date and title; names, categories, accounts and amounts only if you switch them on (off each time). Google processes them in your Google account.", control: "Your click, each time." },
@@ -50,8 +50,9 @@ export function privacyCard() {
     ${row("folder", T("Kept by the browser"), T("Checking…"))}
     <div class="st-sub">${esc(T("Internet connections"))}</div>
     <label class="check"><input type="checkbox" name="online"${s.OnlineRates ? " checked" : ""}><span>${esc(T("Rates and bank offers (this website, NBP)"))}</span></label>
-    <label class="check"><input type="checkbox" name="online-prices"${s.OnlinePrices !== false ? " checked" : ""}><span>${esc(T("Crypto prices (CoinGecko): sends the names of your coins"))}</span></label>
-    <p class="hint">${esc(T("Your entries are never sent. Opening the app and looking for updates always contacts this website. These switches apply to this profile."))}</p>
+    <label class="check"><input type="checkbox" name="online-prices"${s.OnlinePrices === true ? " checked" : ""}><span>${esc(T("Crypto prices (CoinGecko): sends the names of your coins"))}</span></label>
+    <p class="hint" data-prices-hint>${esc(T("Crypto prices are off unless you switch them on. When on, and only if you entered crypto assets, the names of your coins (for example bitcoin) are sent to CoinGecko with your IP address; no amounts. Off: the prices you entered, or the last prices downloaded, are used and marked as possibly out of date."))}</p>
+    <p class="hint">${esc(T("The app does not send your financial entries by itself; they leave this device only when you choose to, for example in a backup file, an export or the Google Calendar form. Switching these downloads off does not stop the essential connections: opening the app and looking for updates always contacts this website. These switches apply to this profile."))}</p>
     <details class="pv-conn"><summary>${esc(T("What leaves this device"))}</summary>${connectionTable()}</details>
     <div class="st-btns"><button type="button" class="btn second" data-pv="export">${ico("down")} ${esc(T("Export my data…"))}</button><button type="button" class="btn second" data-pv="delete">🗑 ${esc(T("Delete data…"))}</button></div>
     <p class="hint"><a href="${esc(policyUrl())}" target="_blank" rel="noopener">${esc(T("Privacy policy"))} ↗</a></p>
@@ -123,7 +124,26 @@ export function openPrivacyDelete() {
   p.el.querySelector('[data-x="profile"]').onclick = async () => { if (await deleteProfileFlow(State.id)) { p.close(); (await import("./app.js")).App.rebuild(); } };
   p.el.querySelector('[data-x="all"]').onclick = () => { p.close(); openEraseAll(); };
 }
-/** Delete one profile after a clear question; optionally also its recovery copies. True when it was deleted. Used by Profile and Privacy & Data. */
+/** PRIV-01: delete a profile and, if chosen, its recovery copies. Says exactly what happened, never more:
+ *  { profile: "deleted" | "failed", copies: "kept" | "deleted" | "failed", left: copies of this profile still in this browser (null: unknown) }. */
+export async function removeProfile(id, { copies = false } = {}) {
+  if (!(await deleteProfile(id))) return { profile: "failed", copies: "kept", left: await recoveryCopiesLeft(id) };
+  forgetBackup(id);
+  if (!copies) return { profile: "deleted", copies: "kept", left: await recoveryCopiesLeft(id) };
+  const r = await deleteRecoveryCopiesOf(id);
+  return { profile: "deleted", copies: r.ok ? "deleted" : "failed", left: r.left };
+}
+/** The message for a result of removeProfile: success only when everything that was chosen was deleted. { kind: "good" | "bad" | "", text } */
+export function removalMessage(r, name) {
+  if (r.profile !== "deleted") return { kind: "bad", text: T("The profile could not be deleted. Nothing was changed.") };
+  if (r.copies === "deleted") return { kind: "good", text: T("Profile and its recovery copies deleted.") };
+  if (r.copies === "failed") return { kind: "bad", text: r.left === null
+    ? T("\"{0}\" was deleted, but its recovery copies could not be deleted, and MoneyCompass could not check how many are still in this browser.", name)
+    : T("\"{0}\" was deleted, but its recovery copies could not be deleted: {1} still in this browser.", name, r.left) };
+  return { kind: "", text: T("Profile deleted. Its recovery copy stays in this browser until you delete it.") };
+}
+/** Delete one profile after a clear question; optionally also its recovery copies. True when the profile was deleted. Used by Profile and Privacy & Data.
+ *  When the copies could not be deleted, the user is told what is still there and can try again (deleting them again is safe: only this profile's copies). */
 export async function deleteProfileFlow(id) {
   const x = profiles().find(y => y.id === id); if (!x) return false;
   const copies = (await recoveryCopies()).filter(c => c.id === id).length;
@@ -136,11 +156,14 @@ export async function deleteProfileFlow(id) {
     p.el.querySelector("[data-go]").onclick = () => { const c = p.el.querySelector('input[name="copies"]').checked; res({ copies: c }); p.close(); };
   });
   if (!ok) return false;
-  if (!(await deleteProfile(id))) { toast(T("The profile could not be deleted. Nothing was changed."), "bad"); return false; }
-  forgetBackup(id);
-  if (ok.copies && !(await deleteRecoveryCopiesOf(id))) toast(T("The recovery copies could not be deleted. You can delete them in Profile & Security → Recovery copies."), "bad");
-  toast(ok.copies ? T("Profile and its recovery copies deleted.") : T("Profile deleted. Its recovery copy stays in this browser until you delete it."));
-  return true;
+  let r = await removeProfile(id, ok.copies ? { copies: true } : {});
+  while (r.profile === "deleted" && r.copies === "failed") {
+    const again = await confirmBox(T("Recovery copies not deleted"), removalMessage(r, x.name).text + "\n" + T("The profile itself is deleted. Try again now, or delete the copies later in Profile & Security → Recovery copies."), T("Try again"), T("Not now"), true);
+    if (!again) break;
+    const c = await deleteRecoveryCopiesOf(id); r = { ...r, copies: c.ok ? "deleted" : "failed", left: c.left };
+  }
+  const m = removalMessage(r, x.name); toast(m.text, m.kind || undefined);
+  return r.profile === "deleted";
 }
 /** Delete ALL MoneyCompass data in this browser: scope shown, a backup offered, typed confirmation, refused while other MoneyCompass pages are open. */
 export async function openEraseAll() {
@@ -164,7 +187,9 @@ export async function openEraseAll() {
     </div>
     <div class="nw-ft"><button class="btn second" data-close>${esc(T("Cancel"))}</button><button class="btn danger" data-go disabled>${esc(T("Delete everything"))}</button></div>`, { width: 640, cls: "nw-win sc-win pv-win" });
   const go = p.el.querySelector("[data-go]"), sure = p.el.querySelector('input[name="sure"]'), w = p.el.querySelector('input[name="word"]');
-  const upd = () => { go.disabled = !(sure.checked && w.value.trim().toLocaleUpperCase() === word.toLocaleUpperCase()); };
+  const supported = canEraseAll();   // PRIV-02: without a guarantee that no other MoneyCompass page is open, deleting everything is not offered
+  if (!supported) p.el.querySelector(".pv-body").insertAdjacentHTML("afterbegin", `<div class="alert bad" data-unsupported><p>${esc(T("This browser cannot make sure that MoneyCompass is not open in another tab or window, so deleting everything is not available here. You can delete single profiles, or delete the data of this website in the browser settings."))}</p></div>`);
+  const upd = () => { go.disabled = !(supported && sure.checked && w.value.trim().toLocaleUpperCase() === word.toLocaleUpperCase()); };
   sure.onchange = upd; w.oninput = upd;
   p.el.querySelector('[data-x="backup"]').onclick = async () => (await import("./dialogs.js")).saveProfileFile();
   go.onclick = async () => {
@@ -172,7 +197,10 @@ export async function openEraseAll() {
     const r = await eraseAllLocalData({ appFiles: p.el.querySelector('input[name="appfiles"]').checked });
     if (!r.ok) {
       upd();
-      await alertBox(T("Nothing was deleted"), r.error === "other-pages" ? T("MoneyCompass is open in {0} other tab(s) or window(s). Close them first: they could otherwise save their data again.", r.count) : T("The browser did not allow the deletion. Nothing was deleted."));
+      await alertBox(T("Nothing was deleted"), r.error === "other-pages" ? (r.count ? T("MoneyCompass is open in {0} other tab(s) or window(s). Close them first: they could otherwise save their data again.", r.count) : T("MoneyCompass was opened in another tab or window. Close it first: it could otherwise save its data again."))
+        : r.error === "unsupported" ? T("This browser cannot make sure that MoneyCompass is not open in another tab or window, so deleting everything is not available here. You can delete single profiles, or delete the data of this website in the browser settings.")
+        : r.error === "coordination" ? T("MoneyCompass could not check whether it is open in another tab or window. Nothing was deleted. Close the other MoneyCompass pages and try again.")
+        : T("The browser did not allow the deletion. Nothing was deleted."));
       return;
     }
     forgetFileKeys(); p.close();
