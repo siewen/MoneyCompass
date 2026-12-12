@@ -1,0 +1,288 @@
+{
+  "schema": "mc-test-groups/1",
+  "about": "MC-TEST-PERF-01: every test file belongs to exactly one of five groups. A group's recorded result stays valid while the fingerprints of its sources, its test files, the shared test dependencies and the environment are unchanged. Paths are relative to the repository; '**' matches any depth. See tests/README.md (Test groups).",
+  "groups": {
+    "G1": {
+      "name": "Financial calculations and business logic",
+      "tests": [
+        "unit/calc-accuracy.test.mjs",
+        "unit/calc-reference.test.mjs",
+        "unit/release-emergency.test.mjs",
+        "unit/release-finance.test.mjs",
+        "unit/tax-reference.test.mjs",
+        "regression/calc-convert-persist.test.mjs",
+        "regression/release-dates.test.mjs",
+        "regression/tech-tax-limits.test.mjs",
+        "browser/calc-input.spec.mjs",
+        "browser/release-profile.spec.mjs"
+      ],
+      "sources": [
+        "docs/app/js/engine/**",
+        "docs/app/js/tax-rates.js",
+        "docs/app/js/taxes.js",
+        "docs/app/js/networth.js",
+        "docs/app/js/nw.js",
+        "docs/app/js/debts.js",
+        "docs/app/js/savings-check.js",
+        "docs/app/js/assessment.js",
+        "docs/app/js/advice.js",
+        "docs/app/js/score-info.js",
+        "docs/app/js/investments.js",
+        "docs/app/js/reports.js",
+        "docs/app/js/charts.js",
+        "docs/app/js/dash.js",
+        "docs/app/js/optcenter.js",
+        "docs/app/js/alive.js",
+        "docs/app/js/csv.js"
+      ]
+    },
+    "G2": {
+      "name": "Data integrity, storage, migration, concurrency, backup, recovery, privacy and security",
+      "tests": [
+        "regression/data-backup-files.test.mjs",
+        "regression/data-concurrency.test.mjs",
+        "regression/data-migration.test.mjs",
+        "regression/data-recovery.test.mjs",
+        "regression/data-review-rev2.test.mjs",
+        "regression/data-storage.test.mjs",
+        "regression/deletion-safety.test.mjs",
+        "regression/privacy-corrections.test.mjs",
+        "regression/privacy-data.test.mjs",
+        "regression/saved-marker-317.test.mjs",
+        "regression/tech-backup-format.test.mjs",
+        "regression/tech-rev2-numbers.test.mjs",
+        "regression/tech-storage-numbers.test.mjs",
+        "browser/backup.spec.mjs",
+        "browser/data-hotfix-backup.spec.mjs",
+        "browser/data-hotfix-ui.spec.mjs",
+        "browser/data-review-rev2-backup.spec.mjs",
+        "browser/data-safety.spec.mjs",
+        "browser/data-storage-mc-data-01.spec.mjs",
+        "browser/privacy-corrections.spec.mjs",
+        "browser/privacy.spec.mjs",
+        "browser/tech-backup.spec.mjs",
+        "browser/tech-rev2.spec.mjs"
+      ],
+      "sources": [
+        "docs/app/js/backup.js",
+        "docs/app/js/crypt.js",
+        "docs/app/js/lock.js",
+        "docs/app/js/import.js",
+        "docs/app/js/privacy.js",
+        "docs/app/js/investments.js",
+        "docs/app/sw.js",
+        "docs/privacy.html",
+        "docs/legal.css",
+        "docs/legal.js",
+        "tests/compat/**"
+      ]
+    },
+    "G3": {
+      "name": "User interface, navigation, accessibility, localization, themes and interface modes",
+      "tests": [
+        "regression/ux-modes.test.mjs",
+        "regression/not-compared.test.mjs",
+        "browser/ux-modes.spec.mjs",
+        "browser/smoke.spec.mjs",
+        "browser/release-features.spec.mjs"
+      ],
+      "sources": [
+        "docs/app/js/ux/**",
+        "docs/app/js/dash.js",
+        "docs/app/js/ov-charts.js",
+        "docs/app/js/charts.js",
+        "docs/app/js/page-head.js",
+        "docs/app/js/page-hints.js",
+        "docs/app/js/tour.js",
+        "docs/app/js/guide.js",
+        "docs/app/js/glossary.js",
+        "docs/app/js/search.js",
+        "docs/app/js/news.js",
+        "docs/app/js/about-help.js",
+        "docs/app/js/card-links.js",
+        "docs/app/js/demo.js",
+        "docs/app/js/optcenter.js",
+        "docs/app/js/alive.js",
+        "docs/app/js/calendar.js",
+        "docs/app/js/offers.js",
+        "docs/app/brand.svg",
+        "docs/index.html",
+        "docs/terms.html",
+        "docs/legal.css",
+        "docs/legal.js",
+        "docs/logo.svg",
+        "docs/brand/**",
+        "docs/shots/**",
+        "docs/readme-banner.png",
+        "docs/.nojekyll",
+        "tools/hell-extra.css",
+        "tools/make-hell.py"
+      ]
+    },
+    "G4": {
+      "name": "External services, banking data, exchange rates, crypto prices and calendar integrations",
+      "tests": [
+        "unit/calendar-export.test.mjs",
+        "unit/rates-dataset.test.mjs",
+        "unit/rates-offers.test.mjs",
+        "unit/rates-sources.test.mjs",
+        "integration/rates-collector.test.mjs",
+        "integration/rates-workflow.test.mjs",
+        "browser/rates-expanded.spec.mjs",
+        "browser/rates-status.spec.mjs",
+        "browser/pro-gated.spec.mjs"
+      ],
+      "sources": [
+        "docs/app/js/rates.js",
+        "docs/app/js/offers.js",
+        "docs/app/rates.json",
+        "docs/app/js/investments.js",
+        "docs/app/js/calendar.js",
+        "docs/app/js/calendar-export.js",
+        "docs/app/js/ics.js",
+        "tools/rates/**",
+        "tools/update-rates.mjs",
+        "tools/validate-rates.mjs",
+        ".github/workflows/rates.yml"
+      ]
+    },
+    "G5": {
+      "name": "Application platform, PWA, service workers, updates, offline, licensing, imports and exports",
+      "tests": [
+        "unit/csv-import.test.mjs",
+        "unit/calc-statement-import.test.mjs",
+        "unit/office-files.test.mjs",
+        "unit/service-worker.test.mjs",
+        "unit/gate-registry.test.mjs",
+        "unit/gate-groups.test.mjs",
+        "regression/tech-statement-import.test.mjs",
+        "regression/tech-rev2-entitlement.test.mjs",
+        "browser/service-worker.spec.mjs",
+        "browser/tech-offline.spec.mjs"
+      ],
+      "sources": [
+        "docs/app/sw.js",
+        "docs/app/manifest.webmanifest",
+        "docs/app/icons/**",
+        "docs/app/brand.svg",
+        "docs/logo.svg",
+        "docs/app/js/csv.js",
+        "docs/app/js/invest-import.js",
+        "docs/app/js/office.js",
+        "docs/app/js/export-dialog.js",
+        "docs/app/js/reports.js",
+        "docs/app/js/import.js",
+        "docs/app/js/backup.js",
+        "docs/app/js/crypt.js",
+        "docs/app/js/charts.js",
+        "tools/sw-stamp.mjs",
+        ".github/workflows/quality.yml",
+        "tests/run-gate.mjs",
+        "tests/run-groups.mjs",
+        "tests/groups.json",
+        "tests/known-failures.json",
+        "tests/scripts/**"
+      ]
+    }
+  },
+  "shared": {
+    "about": "Loaded by every page or used by tests of every group: a change invalidates ALL groups.",
+    "sources": [
+      "docs/app/index.html",
+      "docs/app/app.css",
+      "docs/app/hell.css",
+      "docs/app/ux.css",
+      "docs/app/js/core.js",
+      "docs/app/js/db.js",
+      "docs/app/js/main.js",
+      "docs/app/js/app.js",
+      "docs/app/js/ui.js",
+      "docs/app/js/dialogs.js",
+      "docs/app/js/pages-main.js",
+      "docs/app/js/pages-pro.js",
+      "docs/app/js/version.js",
+      "docs/app/js/lang-new.js",
+      "docs/app/js/lang-table.js",
+      "docs/app/js/lang-extra.js",
+      "docs/app/js/lang-advisors.js"
+    ],
+    "testDependencies": [
+      "tests/helpers/**",
+      "tests/fixtures/**",
+      "tests/browser/support.mjs",
+      "playwright.config.mjs",
+      "package.json",
+      "package-lock.json",
+      ".nvmrc",
+      "tests/run-gate.mjs",
+      "tests/known-failures.json",
+      "tests/groups.json",
+      "tests/browser/edge.config.mjs"
+    ]
+  },
+  "ignored": {
+    "about": "Not loaded by the application, the tools or any test (checked: no file in docs/, tools/ or tests/ names them).",
+    "paths": [
+      "README.md",
+      "OWNER_DECISIONS.md",
+      "modules-archive/**",
+      ".gitignore",
+      "tests/README.md"
+    ]
+  },
+  "dependencies": {
+    "about": "Cross-group dependencies. Each is enforced through the fingerprints: the files of the depended-on area are part of the dependent group's sources (declared here or found automatically).",
+    "items": [
+      {
+        "from": "all",
+        "to": "shared",
+        "why": "core.js (profiles, settings, licence), db.js, the app shell, the page renderers, the language tables and the styles are used by every group; any change reruns all groups"
+      },
+      {
+        "from": "G1",
+        "to": "G2",
+        "why": "TC-CAL-059..061 (calc-convert-persist) need the storage transaction of a currency conversion: through core.js/db.js (shared)"
+      },
+      {
+        "from": "G1",
+        "to": "G4",
+        "why": "investment values use downloaded crypto prices: investments.js is in G1, G2 and G4"
+      },
+      {
+        "from": "G2",
+        "to": "G5",
+        "why": "the privacy tests remove MoneyCompass's own service worker and caches (PRIV-03) and the cross-version test uses the real update path: sw.js is in G2 and G5"
+      },
+      {
+        "from": "G3",
+        "to": "G1",
+        "why": "the dashboard, the advisors (optcenter, alive) and the charts show calculation results: dash.js, optcenter.js, alive.js, charts.js are in G1 and G3"
+      },
+      {
+        "from": "G3",
+        "to": "G4",
+        "why": "the reminders and the Compare Offers page (TC-UX not-compared) use calendar.js and offers.js: in G3 and G4"
+      },
+      {
+        "from": "G5",
+        "to": "G2",
+        "why": "imports and exports of backups (import.js, backup.js, crypt.js) are in G2 and G5"
+      },
+      {
+        "from": "G5",
+        "to": "G1",
+        "why": "reports (reports.js, charts.js) and the CSV statement import (csv.js) carry calculated amounts: in G1 and G5"
+      },
+      {
+        "from": "every group with browser tests",
+        "to": "the start-up modules",
+        "why": "a browser test starts the whole app, so a load error in any start-up module fails it. Rule (checked by validateGroups): every file loaded at start-up is either shared or belongs to a group that has browser tests, so such an error is always caught by the rerun of the group that owns the file"
+      },
+      {
+        "from": "each group",
+        "to": "automatic",
+        "why": "the full import graph of the group's Node test files and every app module a group's browser spec loads by URL are added to the group's sources automatically, so a mapping mistake cannot hide a dependency"
+      }
+    ]
+  }
+}

@@ -21,6 +21,12 @@
     "test:gate-selftest": "node tests/scripts/gate-selftest.mjs",
     "test:gate-mutation": "node tests/scripts/gate-mutation-check.mjs",
     "test:diagnostic:node": "node tests/run-gate.mjs baseline --diagnostic --no-browser",
-    "test:diagnostic:browser": "node tests/run-gate.mjs baseline --diagnostic --browser-only"
+    "test:diagnostic:browser": "node tests/run-gate.mjs baseline --diagnostic --browser-only",
+    "test:groups": "node tests/run-groups.mjs --affected",
+    "test:groups:status": "node tests/run-groups.mjs --status",
+    "test:groups:all": "node tests/run-groups.mjs --all",
+    "test:groups:failed": "node tests/run-groups.mjs --failed",
+    "test:release": "node tests/run-groups.mjs --release",
+    "test:both": "node tests/run-gate.mjs both"
   }
 }

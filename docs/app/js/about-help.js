@@ -34,7 +34,7 @@ export function openAbout({ install, installed } = {}) {
     <div class="nw-card"><div class="nw-ch">${ico("bars")}<h3>${esc(T("Account Health"))}</h3></div>
       <div class="nw-ah"><div>
         <p><span>${esc(T("Subscription"))}</span>${ok}<em>${esc(pro ? T("Active") : T("Free version"))}</em></p>
-        <p><span>${esc(T("Security"))}</span>${ok}<em>${esc(hasPin() ? T("Protected") : T("No PIN"))}</em></p>
+        <p><span>${esc(T("Security"))}</span>${ok}<em>${esc(hasPin() ? T("Screen lock on") : T("No PIN"))}</em></p>
         <p><span>${esc(T("Backup"))}</span>${ok}<em>${esc(backupInfo().status === "on" ? T("Enabled") : T("Off"))}</em></p></div>
         <div class="nw-ov">${ico("check", "ring big")}<b>${esc(T("Excellent"))}</b></div></div></div>
   </div>

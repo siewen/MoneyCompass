@@ -81,3 +81,70 @@ tests/
 - Exit 2 with `RESULT_*` / `RUNNER_*` → see `tests/.artifacts/runs/<runId>/<runner>.log`; fix the environment and re-run. Do not treat it as a product result.
 - Many browser timeouts → close stray `chrome-headless-shell` processes; re-run.
 - Unexpected pass → confirm the defect is really fixed, then update `scripts/build-known-failures.mjs` and regenerate the registry (`node tests/scripts/build-known-failures.mjs`).
+
+## Test groups (MC-TEST-PERF-01, mandatory from 2026-12-06)
+Every test file belongs to exactly one of five groups (`tests/groups.json`):
+
+| Group | Area | Tests | Time alone (8 workers) |
+|---|---|---|---|
+| G1 | financial calculations and business logic | 143 | 44 s |
+| G2 | data integrity, storage, migration, concurrency, backup, recovery, privacy, security | 321 | 172 s |
+| G3 | UI, navigation, accessibility, localization, themes, interface modes | 52 | 237 s |
+| G4 | external services, bank data, rates, crypto prices, calendar | 123 | 58 s |
+| G5 | platform, PWA, service worker, updates, offline, licensing, imports, exports | 94 | 54 s |
+
+| Command | What it does |
+|---|---|
+| `npm run test:groups` (`run-groups.mjs --affected`) | **normal command after a change**: runs only the groups whose inputs changed |
+| `npm run test:groups:status` | each group VALID / STALE (which files changed) / MISSING, its verdicts, the release verdict |
+| `node tests/run-groups.mjs --groups G2,G4` | any combination of groups |
+| `npm run test:groups:all` | all five groups in one execution (≈ 8 min) |
+| `npm run test:groups:failed` | only the groups whose last record was not accepted |
+| `node tests/run-groups.mjs --ids TC-PRV-021,TC-BRW-249` | targeted tests (diagnostic: never changes a record, never a verdict) |
+| `npm run test:release` | the release verdict from the five records, **without running anything** |
+| `npm run test:both` | the full gate once, scored as baseline AND strict |
+
+**One execution, two verdicts.** Every run is scored as baseline and strict from the same results. Running the suite a second time for strict is never needed.
+
+**Retention and invalidation.** After a run, each group gets a record `tests/.artifacts/groups/<G>.json` holding:
+- run id, date, commit, branch and uncommitted files;
+- SHA-256 of every input file;
+- configuration, environment (Node, OS, Playwright, Chromium) and duration;
+- every test's outcome and class;
+- the baseline and strict verdicts, and whether the group was accepted.
+
+A record stays VALID only while every input is byte-for-byte unchanged. The inputs are:
+- the group's declared sources, plus the shared files (`shared.sources`);
+- **any file no group claims** (if the impact is unclear, every group reruns);
+- the files the group's tests load, found automatically (the import graph of the Node tests and the `/app/...` modules named in the browser specs);
+- the group's test files, plus the shared test infrastructure (helpers, fixtures, configs, `known-failures.json`, `groups.json`);
+- the environment.
+
+`sw.js` counts as changed by a new cache version and BUILD hash only when that hash is wrong for the files.
+
+The release verdict needs all five records VALID and accepted, and they must cover the inventory exactly once.
+
+**Parallel browser runs.** `run-groups.mjs` uses 8 Playwright workers and spreads single tests over them (`--fully-parallel`). Each worker has its own loopback server and every test has a fresh browser context. The server is reset before every test (`tests/browser/support.mjs`). Measured on 2026-12-06 (16 cores):
+- results were identical to the 1-worker run;
+- the slowest test with the default 60 s limit used 42 s.
+
+Use `--workers 1 --files-parallel` to reproduce the old sequential run.
+
+| Measurement (commit d23bacc / 0ad3410) | Duration |
+|---|---|
+| before: full baseline gate, 1 worker | 1861 s |
+| before: full strict gate, 1 worker (second execution) | 2115 s |
+| before: baseline + strict | **3976 s (66 min)** |
+| all groups, one execution, both verdicts, 8 workers, files kept together | 651 s |
+| all groups, one execution, both verdicts, 8 workers, single tests spread | **476 s (8 min)** |
+| the five groups one after another (44 + 172 + 237 + 58 + 54) | 565 s |
+| typical correction run: one group (G2 privacy and data) | **172 s** |
+| `--release` / `--status` (no execution) | ≈ 3 s |
+
+**GitHub CI** (`.github/workflows/quality.yml`, pull requests and manual runs):
+1. Gate self-test.
+2. All five groups in ONE execution (`run-groups.mjs --all`). The job fails on the baseline verdict, as before; the strict verdict is reported from the same results.
+3. Release verdict: `run-groups.mjs --release --require-one-run`. Only the records of this CI run at this commit count: local results are never CI evidence.
+4. Both reports and the release verdict go to the job summary; the records, run directories and traces are kept as an artifact for 14 days.
+
+Workers: 1 per 2 CPU cores of the runner, between 1 and 4 (a 4-core GitHub runner gets 2).

@@ -46,7 +46,7 @@ const MUTANTS = [
     "TC-SWB-017", T.OFF, "'Update now' switches versions while another tab still runs the old one"],
   ["TMUT-17", "docs/app/js/main.js", [[`      act: async () => { await flush(); updating = true; reg.waiting?.postMessage({ type: "mc-activate" }); } });`, `      act: async () => { updating = true; reg.waiting?.postMessage({ type: "mc-activate" }); } });`]],
     "TC-SWB-019", T.OFF, "data lost on update: the page is reloaded into the new version before a pending save is stored"],
-  ["TMUT-18", "docs/app/sw.js", [[`for (const k of await caches.keys()) if (k.startsWith("moneycompass-") && k !== CACHE) await caches.delete(k);`, `for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);`]],
+  ["TMUT-18", "docs/app/sw.js", [[`for (const k of await caches.keys()) if (/^moneycompass-v\\d+$/.test(k) && k !== CACHE) await caches.delete(k);`, `for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);`]],
     "TC-SWB-016", T.OFF, "the update removes caches that do not belong to MoneyCompass"],
   ["TMUT-19", "docs/app/sw.js", [[`  if (!self.registration?.active) await self.skipWaiting();`, `  await self.skipWaiting();`]],
     "TC-SW-015", T.SW, "a new version takes over at once instead of waiting (mixed versions in open pages)"],

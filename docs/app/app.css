@@ -2803,3 +2803,14 @@ input[aria-invalid="true"] { border-color: var(--bad) !important; outline-color:
 @media (max-width: 560px) { .em-r2 { grid-template-columns: 1fr; } }   /* phones: the four cards one below the other, so that no heading is broken inside a word */
 /* found by the second run on GitHub: Classic in Polish at 1024 px was 1 px too wide with the Linux font. The top bar may also wrap above 940 px when it does not fit; while it fits it is one row as before */
 @media (min-width: 941px) { .topbar { flex-wrap: wrap; row-gap: 8px; } }
+
+/* MC-PRIVACY-01: Privacy & Data (Settings, all interfaces; dark and light) */
+.st-priv .st-sub { margin: 12px 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+.st-v.warn { color: #F5B649; } :root[data-theme="hell"] .st-v.warn { color: #B45309; }
+.pv-conn { margin: 8px 0; } .pv-conn > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.pv-list { display: grid; gap: 8px; margin: 6px 0 10px; } .pv-c { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid rgba(148,163,184,.25); border-radius: 10px; font-size: 13px; } .pv-c small { opacity: .85; line-height: 1.4; }
+.pv-tp a, .st-priv .hint a { color: inherit; text-decoration: underline; }
+.pv-body { display: grid; gap: 12px; } .pv-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid rgba(148,163,184,.25); border-radius: 12px; } .pv-opt > div { flex: 1; min-width: 0; } .pv-opt p { margin: 4px 0 0; } .pv-opt .btn { flex: none; }
+.pv-scope { margin: 0 0 4px 18px; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.pv-body .field input[name="word"] { max-width: 220px; text-transform: uppercase; }
+@media (max-width: 600px) { .pv-opt { flex-direction: column; align-items: stretch; } }

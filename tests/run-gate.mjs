@@ -1,6 +1,12 @@
 // MC-TEST-01 quality gate runner (Rev2).
 //   node tests/run-gate.mjs baseline    known defects are reported; fails on anything unexpected, incomplete, stale or broken
 //   node tests/run-gate.mjs strict      correct-behaviour gate: ANY known failure or blocked test fails it (it fails on the current baseline by design)
+//   node tests/run-gate.mjs both        MC-TEST-PERF-01: ONE execution, scored twice (baseline and strict reports; the exit code is the baseline verdict)
+// Options (MC-TEST-PERF-01):
+//   --groups G1,G3 | all   run only the test files of these groups (tests/groups.json) and write one result record per group to
+//                          tests/.artifacts/groups/<G>.json (fingerprints, environment, outcomes, both verdicts). Use tests/run-groups.mjs.
+//   --workers N            Playwright workers (each worker has its own loopback server and fresh browser contexts)
+//   --fully-parallel       spread the tests of one file over the workers too (each test has its own browser context and a reset server)
 // Scope:
 //   full         no flags: both runners, every discovered test. The only scope whose PASS is a gate verdict.
 //   diagnostic   --diagnostic with --no-browser | --browser-only | --filter <regex>. Never a gate verdict: a clean diagnostic run exits 3.
@@ -16,20 +22,32 @@ import { randomBytes } from "node:crypto";
 import { idOf, collapse, validateResult } from "./helpers/gate-result.mjs";
 import { validateRegistry, matchesSignature } from "./helpers/registry.mjs";
 import { scanNodeSuite, listPlaywright } from "./helpers/inventory.mjs";
+import * as G from "./helpers/groups.mjs";
 
 // ---------------------------------------------------------------- arguments and configuration
 const argv = process.argv.slice(2), REPO = fileURLToPath(new URL("..", import.meta.url));
 const opt = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
 const has = n => argv.includes(n);
 const die = m => { console.error("run-gate: " + m); process.exit(2); };
-if (!["baseline", "strict"].includes(argv[0])) die("usage: run-gate.mjs <baseline|strict> [--diagnostic [--no-browser|--browser-only|--filter <regex>]] [--root <dir>] [--config <file>] [--registry <file>]");
-const mode = argv[0], filter = opt("--filter"), diagnostic = has("--diagnostic");
+if (!["baseline", "strict", "both"].includes(argv[0])) die("usage: run-gate.mjs <baseline|strict|both> [--groups <G1,..|all>] [--workers <n>] [--diagnostic [--no-browser|--browser-only|--filter <regex>]] [--root <dir>] [--config <file>] [--registry <file>]");
+let mode = argv[0]; const modes = mode === "both" ? ["baseline", "strict"] : [mode], filter = opt("--filter"), diagnostic = has("--diagnostic");
+const workers = opt("--workers"); if (workers !== undefined && !/^[1-9]\d?$/.test(workers)) die("--workers needs a number from 1 to 99");
 const partial = has("--no-browser") || has("--browser-only") || !!filter;
 if (partial && !diagnostic) die("a partial run (--no-browser, --browser-only, --filter) must be requested explicitly with --diagnostic; it is never a gate verdict");
 if (has("--no-browser") && has("--browser-only")) die("--no-browser and --browser-only exclude each other");
 const ROOT = opt("--root") ? resolve(opt("--root")) : REPO;
 const fixture = !!(opt("--root") || opt("--config") || opt("--registry"));
-const scope = partial ? "diagnostic" : fixture ? "fixture" : "full";
+// groups: the selected groups' test files only; a result record per group (never with a diagnostic filter)
+let groupDoc = null, groupSel = null, groupFileSet = null;
+if (opt("--groups")) {
+  try { groupDoc = G.loadGroups(ROOT); } catch (e) { die("tests/groups.json: " + e.message); }
+  const bad = G.validateGroups(groupDoc, ROOT); if (bad.length) die("tests/groups.json is not valid:\n  " + bad.join("\n  "));
+  groupSel = opt("--groups") === "all" ? [...G.GROUP_IDS] : opt("--groups").split(",").map(x => x.trim().toUpperCase());
+  for (const g of groupSel) if (!G.GROUP_IDS.includes(g)) die("unknown group " + g);
+  groupFileSet = new Set(groupSel.flatMap(g => groupDoc.groups[g].tests));
+}
+const inGroups = t => !groupFileSet || groupFileSet.has(G.fileKey(t));
+const scope = partial ? "diagnostic" : fixture ? "fixture" : groupSel ? "group" : "full";
 const DEFAULT = {
   requestedRunners: ["node", "playwright"],
   requiredSuites: [{ name: "unit", dir: "tests/unit", runner: "node" }, { name: "regression", dir: "tests/regression", runner: "node" }, { name: "integration", dir: "tests/integration", runner: "node" }, { name: "browser", dir: "tests/browser", runner: "playwright" }],
@@ -43,7 +61,7 @@ const INFRA = /ECONNREFUSED|ECONNRESET|EADDRINUSE|ETIMEDOUT|Test timeout of|brow
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "-" + randomBytes(4).toString("hex");
 const startMs = Date.now(), ART = join(ROOT, "tests", ".artifacts"), RUNS = join(ART, "runs"), runDir = join(RUNS, runId);
 mkdirSync(runDir, { recursive: true });
-for (const f of [`gate-${mode}.json`, `gate-${mode}.md`]) rmSync(join(ART, f), { force: true });   // a crashed gate must not leave a previous verdict behind
+for (const m of modes) for (const f of [`gate-${m}.json`, `gate-${m}.md`]) rmSync(join(ART, f), { force: true });   // a crashed gate must not leave a previous verdict behind
 try { const old = readdirSync(RUNS).filter(d => d !== runId && /^d{14}-[0-9a-f]{8}$/.test(d)).sort().slice(0, -19); for (const d of old) rmSync(join(RUNS, d), { recursive: true, force: true }); } catch {}   // only gate run directories, newest 20 kept
 
 const runnerIssues = [], completeness = [], registryIssues = [], notes = [];   // runnerIssues -> exit 2; the others -> exit 1
@@ -82,14 +100,14 @@ if (runners.includes("playwright") && requiredSuites.some(s => s.runner === "pla
   if (!existsSync(PW_CLI)) issue(runnerIssues, "RUNNER_START_FAILURE", "Playwright is not installed (run npm ci)");
   else { const r = await listPlaywright({ root: ROOT, execPath: process.execPath, cli: PW_CLI }); inventory.push(...r.tests.map(t => ({ ...t, suite: requiredSuites.find(s => s.runner === "playwright")?.name }))); r.problems.forEach(p => issue(runnerIssues, "INVENTORY_FAILED", p)); }
 }
-const expected = inventory.filter(t => inFilter(t.title));
+const expected = inventory.filter(t => inFilter(t.title) && inGroups(t));
 if (!partial) for (const s of requiredSuites) if (!inventory.some(t => t.suite === s.name)) issue(completeness, "REQUIRED_SUITE_MISSING", `suite '${s.name}' (${s.dir}) contains no tests`);
 { const seen = new Map(); for (const t of inventory) { if (!t.id) { issue(completeness, "UNIDENTIFIED_TEST", `'${t.title}' (${t.file}) has no TC-XXX-000 identifier`); continue; } if (seen.has(t.id)) issue(completeness, "DUPLICATE_TEST_ID", `${t.id} is declared in ${seen.get(t.id)} and ${t.file}`); else seen.set(t.id, t.file); } }
 
 // ---------------------------------------------------------------- run
 const results = [], runnerMeta = {};
 for (const name of runners) {
-  if (filter && !expected.some(t => t.runner === name)) { runnerMeta[name] = { runner: name, skipped: "no test of this runner matches the filter" }; continue; }   // diagnostic filter only
+  if ((filter || groupSel) && !expected.some(t => t.runner === name)) { runnerMeta[name] = { runner: name, skipped: groupSel ? "no test of this runner in the selected groups" : "no test of this runner matches the filter" }; continue; }   // diagnostic filter or group selection only
   const suites = requiredSuites.filter(s => s.runner === name), file = join(runDir, name + "-results.json"), meta = runnerMeta[name] = { runner: name, resultFile: file };
   const env = { ...process.env, MC_GATE_RUN_ID: runId, MC_GATE_RESULT_FILE: file, MC_GATE_RUNNER: name };
   let command, args; const o = cfg.runners[name];
@@ -97,8 +115,12 @@ for (const name of runners) {
   else if (name === "node") {
     const dirs = suites.map(s => join(ROOT, s.dir)).filter(existsSync);
     if (!dirs.length) { issue(completeness, "REQUIRED_SUITE_MISSING", "no node suite directory exists"); meta.skipped = "no suite directory"; continue; }
-    command = process.execPath; args = ["--test", "--test-reporter=" + pathToFileURL(join(REPO, "tests/helpers/json-reporter.mjs")).href, ...(filter ? ["--test-name-pattern=" + filter] : []), ...dirs];
-  } else { command = process.execPath; args = [PW_CLI, "test", "--forbid-only", "--reporter=list," + join(REPO, "tests/helpers/pw-gate-reporter.mjs"), ...(filter ? ["-g", filter] : [])]; }
+    const groupFiles = groupSel ? [...new Set(expected.filter(t => t.runner === "node").map(t => join(ROOT, "tests", t.file)))] : null;   // the selected groups' files instead of whole directories
+    command = process.execPath; args = ["--test", "--test-reporter=" + pathToFileURL(join(REPO, "tests/helpers/json-reporter.mjs")).href, ...(filter ? ["--test-name-pattern=" + filter] : []), ...(groupFiles || dirs)];
+  } else {
+    const specs = groupSel ? [...new Set(expected.filter(t => t.runner === "playwright").map(t => "tests/browser/" + G.fileKey(t).slice(8)))] : [];
+    command = process.execPath; args = [PW_CLI, "test", "--forbid-only", "--reporter=list," + join(REPO, "tests/helpers/pw-gate-reporter.mjs"), ...(filter ? ["-g", filter] : []), ...(workers ? ["--workers=" + workers] : []), ...(has("--fully-parallel") ? ["--fully-parallel"] : []), ...specs];
+  }
   console.error(`[gate ${runId}] running ${name} ...`);
   const r = Object.assign(meta, await runChild(command, args, { cwd: ROOT, env, timeoutMs: o.timeoutMs, logFile: join(runDir, name + ".log") }));
   const why = (r.error ? `could not start: ${r.error}` : r.timedOut ? `timed out after ${o.timeoutMs} ms` : r.signal ? `terminated by signal ${r.signal}` : ![0, 1].includes(r.code) ? `exit status ${r.code}` : null);
@@ -161,9 +183,10 @@ const rows = results.map(r => {
 });
 const count = c => rows.filter(r => r.class === c).length, known = rows.filter(r => r.class === "KNOWN_FAILURE");
 const blockedBy = {}; for (const r of rows.filter(r => r.class === "BLOCKED")) blockedBy[r.blockedReason] = (blockedBy[r.blockedReason] || 0) + 1;
-const finished = Date.now();
+const finished = Date.now(), verdicts = {};
+for (mode of modes) {   // MC-TEST-PERF-01: the tests ran ONCE; each mode only scores the same classified rows
 const summary = {
-  mode, scope, runId, total: rows.length, expectedTests: expected.length, pass: count("PASS"),
+  mode, scope, runId, ...(groupSel ? { groups: groupSel.join(",") } : {}), ...(modes.length > 1 ? { scoredFromOneExecution: modes.join("+") } : {}), ...(workers ? { workers: +workers } : {}), ...(has("--fully-parallel") ? { fullyParallel: true } : {}), total: rows.length, expectedTests: expected.length, pass: count("PASS"),
   knownFailures: known.length, confirmedDefectFailures: known.filter(r => r.regStatus !== "reference-pending-validation").length, referencePendingFailures: known.filter(r => r.regStatus === "reference-pending-validation").length,
   blocked: count("BLOCKED"), blockedByReason: blockedBy, unexpectedFailures: count("UNEXPECTED_FAILURE"), unexpectedPasses: count("UNEXPECTED_PASS"), unexpectedSkips: count("UNEXPECTED_SKIP"),
   infrastructureErrors: count("INFRASTRUCTURE_ERROR"), runnerFailures: runnerIssues.length, completenessIssues: completeness.length, registryIssues: registryIssues.length - (stale.length ? 1 : 0), staleRegistryEntries: stale.length,
@@ -193,4 +216,29 @@ lines.push(`Result: ${code === 0 ? "GATE PASSED" : code === 3 ? "DIAGNOSTIC RUN 
 const md = lines.join("\n"); console.log(md);
 const doc = { summary, exitCode: code, verdictExitCode: verdictCode, startedAt: new Date(startMs).toISOString(), finishedAt: new Date(finished).toISOString(), runners: runnerMeta, runnerIssues, completeness, registryIssues, stale, outOfScopeRegistryEntries: outOfScope, rows };
 for (const dir of [runDir, ART]) { writeFileSync(join(dir, `gate-${mode}.json`), JSON.stringify(doc, null, 1)); writeFileSync(join(dir, `gate-${mode}.md`), md + "\n"); }
-process.exit(code);
+verdicts[mode] = { code, verdictCode, summary };
+}
+
+// ---------------------------------------------------------------- group records (MC-TEST-PERF-01)
+if (groupSel && scope === "group") {
+  const env = G.environment(ROOT), files = G.repoFiles(ROOT), cache = {}, git = G.gitState(ROOT), gdir = join(ART, "groups"), byFile = G.groupOfFile(groupDoc);
+  mkdirSync(gdir, { recursive: true });
+  const issues = { runnerIssues: runnerIssues.length, completeness: completeness.length, registry: registryIssues.length };
+  for (const g of groupSel) {
+    const own = rows.filter(r => byFile.get(G.fileKey(r)) === g), fp = G.fingerprint(groupDoc, ROOT, g, { files, env, cache });
+    const want = expected.filter(t => byFile.get(G.fileKey(t)) === g).length;
+    const v = Object.fromEntries(["baseline", "strict"].map(m => { const c = G.scoreRows(m, own, issues); return [m, { exitCode: c, verdict: G.verdictText(c) }]; }));
+    const rec = { schema: G.RECORD_SCHEMA, group: g, name: groupDoc.groups[g].name, runId, recordedAt: new Date(finished).toISOString(), startedAt: new Date(startMs).toISOString(),
+      commit: git.commit, branch: git.branch, uncommittedChanges: git.uncommitted, source: "tests/run-gate.mjs " + argv.join(" "),
+      fingerprints: { sources: fp.sources, tests: fp.tests, deps: fp.deps, environment: fp.environment, all: fp.all, counts: fp.counts, files: fp.files },
+      configuration: { playwrightWorkers: workers ? +workers : "config default", fullyParallel: has("--fully-parallel"), runnerTimeoutsMs: { node: cfg.runners.node.timeoutMs, playwright: cfg.runners.playwright.timeoutMs }, groupsRunTogether: groupSel },
+      environment: env, durationMs: own.reduce((s, r) => s + (r.durationMs || 0), 0), runWallClockMs: finished - startMs, runnerMs: Object.fromEntries(Object.values(runnerMeta).map(m => [m.runner, m.ms || 0])),
+      expectedTests: want, executedTests: own.length, counts: G.counts(own), verdicts: v,
+      runIssues: { runner: runnerIssues, completeness, registry: registryIssues },
+      accepted: v.baseline.exitCode === 0 && own.length === want && want > 0,
+      tests: own.map(r => ({ id: r.id, title: r.title, runner: r.runner, file: G.fileKey(r), status: r.status, class: r.class, durationMs: r.durationMs, ...(r.class !== "PASS" ? { why: r.why, message: collapse(r.message).slice(0, 400), finding: r.finding } : {}) })) };
+    writeFileSync(join(gdir, g + ".json"), JSON.stringify(rec, null, 1)); writeFileSync(join(runDir, "group-" + g + ".json"), JSON.stringify(rec, null, 1));
+    console.log(`[group ${g}] ${rec.executedTests}/${want} tests, baseline ${v.baseline.verdict}, strict ${v.strict.verdict}${rec.accepted ? "" : " (NOT ACCEPTED)"}`);
+  }
+}
+process.exit(verdicts[modes[0]].code);

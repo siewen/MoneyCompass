@@ -66,10 +66,13 @@ export const COIN_LIST = Object.keys(COINS);
 const PRICE_KEY = "mc-prices";
 let prices = null, loading = false;
 const cache = () => prices || (prices = (() => { try { return JSON.parse(store.get(PRICE_KEY) || "null") || { at: 0, pln: {} }; } catch { return { at: 0, pln: {} }; } })());
-/** Prices in złoty for the coins you hold (refreshed at most every 10 minutes). True when new prices arrived. */
+/** MC-PRIVACY-01: crypto prices are requested from CoinGecko only while "Crypto prices (CoinGecko)" is on in Privacy & Data (this profile). */
+export const pricesOn = () => D().Settings.OnlinePrices === true;   // MC-PRIVACY-01 PRIV-05: off unless the user switched it on (no stored choice is not consent)
+/** Prices in złoty for the coins you hold (refreshed at most every 10 minutes). True when new prices arrived. Nothing is requested while
+ *  crypto prices are switched off: the last prices stay as they were (shown with their date), never replaced by 0. */
 export async function loadPrices(symbols, force = false) {
   const ids = [...new Set(symbols.map(s => COINS[s]).filter(Boolean))], c = cache();
-  if (!ids.length || loading) return false;
+  if (!ids.length || loading || !pricesOn()) return false;
   if (!force && Date.now() - c.at < 10 * 60000 && ids.every(id => c.pln[id] > 0)) return false;
   loading = true;
   try {
@@ -92,10 +95,14 @@ const pct = v => (v >= 0 ? "+" : "−") + (Math.round(Math.abs(v) * 100) / 100).
 const cur = p => p.Currency || "PLN";
 const inPln = (v, p) => Calc.toPln(+v || 0, cur(p), D().Settings);
 const coinsOf = p => (p.Assets || []).filter(x => +x.Amount > 0);
-/** Value now: with coins and known prices, from the live prices; otherwise the amount you entered. */
+/** Coins entered, but no current price known for any of them (prices switched off or not loaded). */
+export const unpriced = p => coinsOf(p).length > 0 && !coinsOf(p).some(x => priceOf(x.Coin) > 0);
+/** Value now: with coins and known prices, from the live prices; otherwise the amount you entered. Coins without any known price count with what
+ *  you paid for them, as a coin without a price already did next to priced ones: a missing price never makes the value 0 (PRIV-05). */
 export function positionValue(p) {
   const a = coinsOf(p);
   if (a.length && a.some(x => priceOf(x.Coin) > 0)) return a.reduce((s, x) => s + (priceOf(x.Coin) > 0 ? x.Amount * priceOf(x.Coin) : (+x.Cost || 0)), 0);
+  if (a.length && !(+p.Value > 0)) return a.reduce((s, x) => s + (+x.Cost || 0), 0);
   return inPln(p.Value, p);
 }
 export function positionInvested(p) {
@@ -104,7 +111,7 @@ export function positionInvested(p) {
 }
 function result(p) {
   const inv = positionInvested(p), val = positionValue(p);
-  const ret = inv > 0 ? (val - inv) / inv * 100 : null;
+  const ret = inv > 0 && !unpriced(p) ? (val - inv) / inv * 100 : null;   // no current price: no return is claimed
   const h = p.History || [], prev = h.length >= 2 ? h[h.length - 2].Value : null;
   const trend = prev !== null ? (val > prev ? "up" : val < prev ? "down" : "flat") : (ret === null ? "flat" : ret > 0 ? "up" : ret < 0 ? "down" : "flat");
   return { inv, val, ret, gain: val - inv, trend, since: prev ? (val - prev) / prev * 100 : null };
@@ -113,7 +120,7 @@ const trendChip = t => t === "up" ? `<span class="trend up">▲ ${esc(T("Rising"
 /** Remember today's value (one point per day), so the history line can be drawn. */
 function notePoint(p) {
   const v = Math.round(positionValue(p) * 100) / 100, day = isoDate(today());
-  if (!(v > 0)) return false;
+  if (!(v > 0) || unpriced(p)) return false;   // what you paid is not a market value: not drawn in the history
   const h = p.History || (p.History = []), last = h[h.length - 1];
   if (last && last.Date === day) { if (last.Value === v) return false; last.Value = v; } else h.push({ Date: day, Value: v });
   if (h.length > 400) h.splice(0, h.length - 400);
@@ -150,7 +157,9 @@ export const Investments = {
     const isCrypto = p => !!BROKERS.find(b => b.id === p.Broker)?.crypto || coinsOf(p).length > 0;
     const gainOf = list => list.reduce((s, p) => s + (positionValue(p) - positionInvested(p)), 0);
     const cryptoGain = gainOf(all.filter(isCrypto)), otherGain = gainOf(all.filter(p => !isCrypto(p)));
-    const c = cache(), pricesLine = syms.length ? hint(c.at ? T("Crypto prices from CoinGecko, {0}.", new Date(c.at).toLocaleString(lang(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })) : T("Crypto prices could not be loaded – the values you entered are used.")) : "";
+    const c = cache(), when = c.at ? new Date(c.at).toLocaleString(lang(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    const pricesLine = !syms.length ? "" : !pricesOn() ? hint(when ? T("Crypto prices are not updated: switched off in Settings → Privacy & Data. The last prices from CoinGecko ({0}) are used and may be out of date.", when) : T("Crypto prices are switched off in Settings → Privacy & Data, so the values you entered are used."))
+      : hint(when ? T("Crypto prices from CoinGecko, {0}.", when) : T("Crypto prices could not be loaded – the values you entered are used."));
 
     const assetRows = p => (p.Assets || []).map((a, i) => {
       const price = priceOf(a.Coin), val = price * a.Amount, avg = a.Amount > 0 && a.Cost > 0 ? a.Cost / a.Amount : 0;
@@ -172,7 +181,7 @@ export const Investments = {
         <hr><h3 class="sub-h">${esc(T("Your position"))}</h3>
         ${has ? `<div class="inv-result"><div><span>${esc(T("Return"))}</span><b class="${r.ret === null ? "" : r.ret >= 0 ? "in" : "out"}">${r.ret === null ? "–" : pct(r.ret)}</b></div>${trendChip(r.trend)}</div>` +
           spark(p.History || []) +
-          row(T("Invested"), pln(r.inv)) + row(T("Current value"), pln(r.val)) +
+          row(T("Invested"), pln(r.inv)) + row(T("Current value"), pln(r.val)) + (unpriced(p) ? hint(T("No current price for these coins: the value shown is what you paid.")) : "") +
           row(T("Profit / loss"), (r.gain >= 0 ? "+" : "−") + pln(Math.abs(r.gain)), r.gain >= 0 ? "in" : "out") +
           (r.since !== null ? row(T("Since your last update"), pct(r.since), r.since >= 0 ? "in" : "out") : "") +
           (+p.Monthly > 0 ? row(T("Regular investing"), T("{0} per month", pln(inPln(p.Monthly, p)))) : "") +
