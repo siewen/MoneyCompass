@@ -1,6 +1,6 @@
 {
  "SchemaVersion": 2,
- "GeneratedAt": "2026-12-15T13:19:28.567Z",
+ "GeneratedAt": "2026-12-16T01:07:32.845Z",
  "Policy": {
   "CurrentHours": 36,
   "AgingHours": 72,
@@ -45,32 +45,32 @@
    "Rate": 5.6
   }
  ],
- "MarketCheckedAt": "2026-12-15T13:19:28.567Z",
- "Updated": "2026-12-15T13:19:28.567Z",
- "LastRunAt": "2026-12-15T13:19:28.567Z",
+ "MarketCheckedAt": "2026-12-16T01:07:32.845Z",
+ "Updated": "2026-12-16T01:07:32.845Z",
+ "LastRunAt": "2026-12-16T01:07:32.845Z",
  "Categories": {
   "deposit": {
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Status": "partial",
-   "SourcesOk": 7,
+   "SourcesOk": 6,
    "Sources": 8,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
-   "LastOfficialSuccessAt": "2026-12-15T13:19:28.567Z"
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
+   "LastOfficialSuccessAt": "2026-12-16T01:07:32.845Z"
   },
   "savings": {
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Status": "partial",
-   "SourcesOk": 7,
+   "SourcesOk": 6,
    "Sources": 9,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
-   "LastOfficialSuccessAt": "2026-12-15T13:19:28.567Z"
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
+   "LastOfficialSuccessAt": "2026-12-16T01:07:32.845Z"
   },
   "loan": {
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Status": "partial",
    "SourcesOk": 1,
    "Sources": 2,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "LastOfficialSuccessAt": null
   }
  },
@@ -80,11 +80,11 @@
    "Category": "deposit",
    "Url": "https://www.toyotabank.pl/lokata-plus",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 7,
    "Rejected": 0
   },
@@ -93,11 +93,11 @@
    "Category": "deposit",
    "Url": "https://www.toyotabank.pl/lokata-standard",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 7,
    "Rejected": 0
   },
@@ -106,7 +106,7 @@
    "Category": "savings",
    "Url": "https://www.toyotabank.pl/indeksowane-konto-oszczednosciowe",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "failed",
    "Problem": "error-page: error page returned with HTTP 200",
@@ -119,11 +119,11 @@
    "Category": "savings",
    "Url": "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 1,
    "Rejected": 0
   },
@@ -132,7 +132,7 @@
    "Category": "savings",
    "Url": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "failed",
    "Problem": "access-denied: block or challenge page",
@@ -145,11 +145,11 @@
    "Category": "deposit",
    "Url": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 8,
    "Rejected": 0
   },
@@ -158,12 +158,12 @@
    "Category": "deposit",
    "Url": "https://www.santanderconsumer.pl/oszczednosci/lokaty-przez-internet",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
-   "Attempts": 1,
-   "Status": "ok",
-   "Problem": null,
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
+   "Attempts": 2,
+   "Status": "failed",
+   "Problem": "network: fetch failed",
    "LastSuccessAt": "2026-12-15T13:19:28.567Z",
-   "Accepted": 4,
+   "Accepted": 0,
    "Rejected": 0
   },
   {
@@ -171,11 +171,11 @@
    "Category": "deposit",
    "Url": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 3,
    "Rejected": 0
   },
@@ -184,11 +184,11 @@
    "Category": "deposit",
    "Url": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 2,
    "Rejected": 0
   },
@@ -197,7 +197,7 @@
    "Category": "deposit",
    "Url": "https://www.pocztowy.pl/indywidualni/inwestycje-i-oszczednosci/lokaty-terminowe",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "failed",
    "Problem": "structure: a single-rate deposit table that is not the named promotional deposit",
@@ -210,11 +210,11 @@
    "Category": "savings",
    "Url": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 1,
    "Rejected": 0
   },
@@ -223,12 +223,12 @@
    "Category": "savings",
    "Url": "https://www.velobank.pl/klienci-indywidualni/oszczednosci/konto-oszczednosciowe.html",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
-   "Status": "ok",
-   "Problem": null,
+   "Status": "failed",
+   "Problem": "structure: rates for new and other customers or the joining deadline not found",
    "LastSuccessAt": "2026-12-15T13:19:28.567Z",
-   "Accepted": 2,
+   "Accepted": 0,
    "Rejected": 0
   },
   {
@@ -236,11 +236,11 @@
    "Category": "savings",
    "Url": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": "promotion rules not applied: Konto Oszczędnościowe Plus: the product page now differs from the reviewed rules on: Rate, ValidTo; needs a new review",
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 1,
    "Rejected": 0
   },
@@ -249,11 +249,11 @@
    "Category": "savings",
    "Url": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 1,
    "Rejected": 0
   },
@@ -262,11 +262,11 @@
    "Category": "savings",
    "Url": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
    "SourceClass": "official",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 1,
    "Rejected": 0
   },
@@ -275,11 +275,11 @@
    "Category": "savings",
    "Url": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceClass": "secondary",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 8,
    "Rejected": 0
   },
@@ -288,11 +288,11 @@
    "Category": "deposit",
    "Url": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceClass": "secondary",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 10,
    "Rejected": 0
   },
@@ -301,11 +301,11 @@
    "Category": "loan",
    "Url": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceClass": "secondary",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "ok",
    "Problem": null,
-   "LastSuccessAt": "2026-12-15T13:19:28.567Z",
+   "LastSuccessAt": "2026-12-16T01:07:32.845Z",
    "Accepted": 8,
    "Rejected": 0
   },
@@ -314,7 +314,7 @@
    "Category": "loan",
    "Url": "https://www.totalmoney.pl/kredyty_hipoteczne",
    "SourceClass": "secondary",
-   "AttemptedAt": "2026-12-15T13:19:28.567Z",
+   "AttemptedAt": "2026-12-16T01:07:32.845Z",
    "Attempts": 1,
    "Status": "failed",
    "Problem": "structure: no loan offers with an RRSO found",
@@ -355,8 +355,8 @@
    "SourceUrl": "https://www.aliorbank.pl/klienci-indywidualni/oszczednosci/konto-max-oszczednosciowe.html",
    "SourceId": "alior-konto-max",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [],
    "Notes": [
@@ -393,7 +393,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -433,7 +433,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -478,8 +478,8 @@
    "SourceUrl": "https://www.bankmillennium.pl/klienci-indywidualni/produkty-oszczednosciowe/rachunki-oszczednosciowe/konto-oszczednosciowe-profit",
    "SourceId": "millennium-konto-profit",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "standard rate after the promotion"
@@ -521,8 +521,8 @@
    "SourceUrl": "https://www.pekao.com.pl/klient-indywidualny/oszczedzam-i-inwestuje/programy-oszczednosciowe/konto-oszczednosciowe.html",
    "SourceId": "pekao-konto-oszczednosciowe",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [],
    "Notes": [
@@ -562,7 +562,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -766,7 +766,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -806,7 +806,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -847,8 +847,8 @@
    "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
    "SourceId": "bnp-lokata-nowe-srodki",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement"
@@ -887,8 +887,8 @@
    "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
    "SourceId": "bnp-lokata-nowe-srodki",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement"
@@ -927,8 +927,8 @@
    "SourceUrl": "https://www.bnpparibas.pl/klienci-indywidualni/oszczednosci-i-inwestycje/lokata-na-nowe-srodki",
    "SourceId": "bnp-lokata-nowe-srodki",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement"
@@ -966,7 +966,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1005,7 +1005,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1044,7 +1044,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1084,7 +1084,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1122,8 +1122,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1161,8 +1161,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1200,8 +1200,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1239,8 +1239,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1278,8 +1278,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1317,8 +1317,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1356,8 +1356,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1395,8 +1395,8 @@
    "SourceUrl": "https://inbank.pl/lokaty/lokata-bankowa",
    "SourceId": "inbank-lokata-bankowa",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1436,7 +1436,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1445,62 +1445,6 @@
     "account requirement"
    ],
    "Notes": []
-  },
-  {
-   "Id": "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings",
-   "BankId": "ing-bank-slaski",
-   "Bank": "ING Bank Śląski",
-   "Product": "Otwarte Konto Oszczędnościowe Bonus",
-   "Type": "savings",
-   "Currency": "PLN",
-   "Rate": 4.5,
-   "RateKind": "conditional",
-   "StandardRate": 0.5,
-   "PromoRate": 4.5,
-   "MinAmount": null,
-   "MaxAmount": 300000,
-   "MaxAmountUnlimited": false,
-   "TermMonths": null,
-   "PromoMonths": 3,
-   "ValidFrom": "2026-11-13",
-   "ValidTo": "2026-12-15",
-   "NewCustomers": false,
-   "NewFunds": true,
-   "AccountRequired": true,
-   "Conditions": [
-    "4,5% po spełnieniu wszystkich warunków oferty, 3,5% bez dodatkowych warunków",
-    "Bądź posiadaczem OKO Bonus przez 3 miesiące od założenia rachunku Wpłać na OKO Bonus pieniądze, tzw. Nowe środki Załóż lub posiadaj Konto osobiste w ING zgodnie z Regulaminem oferty Miej rozliczonych min. 15 transakcji bezgotówkowych , wykonanych Kartą wydaną do Konta (również dodanej do Portfela mobilnego) lub BLIKIEM w sklepach stacjonarnych i internetowych Zaloguj się do Mojego ING mobile min. 3 razy w trakcie trwania Umowy Miej saldo końcowe wyższe od Salda początkowego.",
-    "Regulamin: oferta dla posiadaczy Otwartego Konta Oszczędnościowego, OKO Direct, OKO Premium lub Dream Saver w PLN, z umową o Moje ING; OKO Bonus zakłada się w Moje ING od 13.11.2026 do 15.12.2026; umowa na 3 miesiące, po niej OKO Bonus jest automatycznie zamykane.",
-    "Regulamin: nowe środki to nadwyżka łącznego salda produktów depozytowych w banku ponad saldo początkowe, do 300 000 zł; oprocentowanie bonusowe wymaga utrzymania OKO Bonus przez 3 miesiące i salda końcowego wyższego od początkowego.",
-    "Regulamin: oprocentowanie premiowe dodatkowo wymaga konta osobistego, aplikacji Moje ING z co najmniej 3 logowaniami i co najmniej 15 transakcji bezgotówkowych kartą do konta osobistego lub BLIKIEM (osoby małoletnie są z tych warunków zwolnione)."
-   ],
-   "ConditionsStatus": "verified",
-   "OfficialUrl": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
-   "SourceUrl": "https://www.ing.pl/indywidualni/inwestycje-i-oszczednosci/otwarte-konto-oszczednosciowe-bonus",
-   "SourceId": "ing-oko-bonus",
-   "SourceClass": "official",
-   "RetrievedAt": "2026-12-04T23:06:20.662Z",
-   "VerifiedAt": "2026-12-04T23:06:20.662Z",
-   "Verification": "verified",
-   "Missing": [],
-   "Notes": [
-    "the headline rate needs all extra conditions; without them 3,5% applies",
-    "only for customers who already hold an ING savings account (Otwarte Konto Oszczędnościowe or Dream Saver)",
-    "conditions completed from the official promotion rules (Regulamin oferty Otwarte Konto Oszczędnościowe Bonus (ING Bank Śląski), obowiązuje od 13.11.2026), reviewed 2026-12-03; document SHA-256 confirmed in this run",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)",
-    "rankomat-savings lists 3.5% (ranking; the official page prevails)"
-   ]
   },
   {
    "Id": "nest-bank-nest-lokata-lojalna-deposit-12m",
@@ -1531,7 +1475,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1570,7 +1514,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1611,8 +1555,8 @@
    "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/konta/konto-oszczednosciowe",
    "SourceId": "pko-konto-oszczednosciowe-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -1653,7 +1597,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1695,8 +1639,8 @@
    "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
    "SourceId": "pko-lokata-nowe-srodki",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement"
@@ -1736,8 +1680,8 @@
    "SourceUrl": "https://www.pkobp.pl/klient-indywidualny/oszczedzanie-inwestycje/lokata-na-nowe-srodki",
    "SourceId": "pko-lokata-nowe-srodki",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement"
@@ -1776,7 +1720,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1816,7 +1760,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1854,7 +1798,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -1893,7 +1837,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-lokat-na-12-miesiecy/",
    "SourceId": "rankomat-deposits-12m",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -2095,7 +2039,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -2174,8 +2118,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2212,8 +2156,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2250,8 +2194,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2288,8 +2232,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2326,8 +2270,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2364,8 +2308,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2402,8 +2346,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-plus",
    "SourceId": "toyota-lokata-plus",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2440,8 +2384,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2478,8 +2422,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2516,8 +2460,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2554,8 +2498,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2592,8 +2536,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2630,8 +2574,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2668,8 +2612,8 @@
    "SourceUrl": "https://www.toyotabank.pl/lokata-standard",
    "SourceId": "toyota-lokata-standard",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "new-customer requirement",
@@ -2707,7 +2651,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -2830,7 +2774,7 @@
    "SourceUrl": "https://rankomat.pl/finanse/poradniki/ranking-kont-oszczednosciowych-bez-konta-osobistego/",
    "SourceId": "rankomat-savings",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -2870,7 +2814,7 @@
    "SourceUrl": "https://www.totalmoney.pl/kredyty_gotowkowe",
    "SourceId": "totalmoney-cash-loans",
    "SourceClass": "secondary",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
    "VerifiedAt": null,
    "Verification": "secondary-only",
    "Missing": [
@@ -2914,8 +2858,8 @@
    "SourceUrl": "https://www.vwfs.pl/klienci-indywidualni/oszczednosci/rachunek-oszczednosciowy-4,5-bez-limitu.html",
    "SourceId": "vw-plus-konto",
    "SourceClass": "official",
-   "RetrievedAt": "2026-12-15T13:19:28.567Z",
-   "VerifiedAt": "2026-12-15T13:19:28.567Z",
+   "RetrievedAt": "2026-12-16T01:07:32.845Z",
+   "VerifiedAt": "2026-12-16T01:07:32.845Z",
    "Verification": "verified",
    "Missing": [
     "standard rate after the promotion"
@@ -2983,60 +2927,15 @@
   },
   {
    "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-12m",
-   "Change": "updated",
-   "Fields": [
-    "Conditions"
-   ],
-   "From": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 30 listopada 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   },
-   "To": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 9 grudnia 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   }
+   "Change": "reverified"
   },
   {
    "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-3m",
-   "Change": "updated",
-   "Fields": [
-    "Conditions"
-   ],
-   "From": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 30 listopada 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   },
-   "To": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 9 grudnia 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   }
+   "Change": "reverified"
   },
   {
    "Id": "bnp-paribas-lokata-na-nowe-srodki-deposit-6m",
-   "Change": "updated",
-   "Fields": [
-    "Conditions"
-   ],
-   "From": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 30 listopada 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   },
-   "To": {
-    "Conditions": [
-     "Na nowe środki: nadwyżka ponad saldo rachunków depozytowych w banku z końca 9 grudnia 2026 r.",
-     "Lokatę otwierasz do konta osobistego w Banku BNP Paribas."
-    ]
-   }
+   "Change": "reverified"
   },
   {
    "Id": "bos-bank-konto-oszczednosciowe-savings",
@@ -3092,8 +2991,8 @@
   },
   {
    "Id": "ing-bank-slaski-otwarte-konto-oszczednosciowe-bonus-savings",
-   "Change": "retained",
-   "Reason": "source failed: access-denied: block or challenge page"
+   "Change": "expired",
+   "Reason": "valid until 2026-12-15"
   },
   {
    "Id": "nest-bank-nest-lokata-lojalna-deposit-12m",
@@ -3118,35 +3017,11 @@
   },
   {
    "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-3m",
-   "Change": "updated",
-   "Fields": [
-    "ValidFrom",
-    "ValidTo"
-   ],
-   "From": {
-    "ValidFrom": "2026-11-15",
-    "ValidTo": "2026-12-14"
-   },
-   "To": {
-    "ValidFrom": null,
-    "ValidTo": null
-   }
+   "Change": "reverified"
   },
   {
    "Id": "pko-bank-polski-lokata-na-nowe-srodki-deposit-6m",
-   "Change": "updated",
-   "Fields": [
-    "ValidFrom",
-    "ValidTo"
-   ],
-   "From": {
-    "ValidFrom": "2026-11-15",
-    "ValidTo": "2026-12-14"
-   },
-   "To": {
-    "ValidFrom": null,
-    "ValidTo": null
-   }
+   "Change": "reverified"
   },
   {
    "Id": "raiffeisen-digital-bank-kredyt-gotowkowy-loan-cash",
@@ -3171,19 +3046,23 @@
   },
   {
    "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-12m",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: network: fetch failed"
   },
   {
    "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-3m",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: network: fetch failed"
   },
   {
    "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-4m",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: network: fetch failed"
   },
   {
    "Id": "santander-consumer-bank-lokata-online-nowe-srodki-deposit-6m",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: network: fetch failed"
   },
   {
    "Id": "santander-consumer-bank-rachunek-oszczednosciowy-savings",
@@ -3266,11 +3145,13 @@
   },
   {
    "Id": "velobank-elastyczne-konto-oszczednosciowe-nowi-klienci-savings",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: structure: rates for new and other customers or the joining deadline not found"
   },
   {
    "Id": "velobank-elastyczne-konto-oszczednosciowe-pozostali-klienci-savings",
-   "Change": "reverified"
+   "Change": "retained",
+   "Reason": "source failed: structure: rates for new and other customers or the joining deadline not found"
   },
   {
    "Id": "velobank-elstyczne-konto-oszczednosciowe-savings",
